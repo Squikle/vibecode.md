@@ -2,6 +2,7 @@
 import contextlib
 import os
 import re
+import sys
 import stat
 import tempfile
 import types
@@ -9,11 +10,12 @@ from datetime import datetime
 from pathlib import Path
 
 import common
-from branch import state
+from branch import records, state
 
 GIT = (2, 38)  # the first with `merge-tree --write-tree`
 GIT_S = 120  # seconds for one git command
 SHOWN = 5  # names of files in one refusal
+BUNDLE = state.BUNDLE
 MARK = b"# kit: a link in its lanes; this line goes with the last one"
 LITTER = (".ds_store", "thumbs.db", "desktop.ini")  # the system writes them by itself
 
@@ -26,8 +28,14 @@ def folder(batch: str) -> Path:
     return common.work() / batch
 
 
+def whose(batch: str) -> None:
+    """From here on this process works in the repository that the job is of: its record says which, and nothing else does."""
+    common.OF = (records.whole(folder(batch) / "batch.json", "batch") or {}).get("of")
+
+
 def need(batch: str, broken=False) -> dict:
     """The batch. One with a record that cannot be read is refused; `broken`: only when `batch.json` is that record."""
+    whose(batch)
     found = state.of(batch)
     if not found or found["id"] != batch:  # Windows finds `a` for `A`
         common.refuse(f"no batch {batch}", "kit batch lists them")
@@ -39,8 +47,9 @@ def need(batch: str, broken=False) -> dict:
 
 
 def git(*args, cwd=None, env=None, wait=GIT_S):
-    """git with its exit code left to the caller; from the main checkout unless `cwd` says where."""
-    return common.run(["git", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", *args], wait,
+    """git with its exit code left to the caller; from the main checkout unless `cwd` says where. With long paths: without
+    them git on Windows does not list a file on a path of over 259 signs, and the kit would take it for not there."""
+    return common.run(["git", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "core.longpaths=true", *args], wait,
                       cwd=cwd or common.main_checkout(), env=env)
 
 
@@ -69,10 +78,30 @@ def in_main(commit: str) -> bool:
     return within(commit, "refs/heads/main")
 
 
+def tip(b: dict) -> str | None:
+    """The commit a job stands at: that of its folder. Without one: what `kit drop` kept, else what was ready last."""
+    if b["batch"] and (head := state.head(b["batch"])):
+        return head
+    here = folder(b["id"])
+    kept = git("bundle", "list-heads", here / BUNDLE).stdout.split() if (here / BUNDLE).is_file() else []
+    last = kept[:1] or [(records.whole(here / "ready.json", "ready") or {}).get("head")]
+    return sha(last[0]) if last[0] else None
+
+
 def kit(*args, timeout: float = 300, cwd=None):
-    """Another part's command, by the main checkout's copy. It starts no tick of its own: the caller ends with one."""
-    return common.run([*common.kit_cmd(), *args], timeout, cwd=cwd or common.main_checkout(),
+    """Another part's command, by the copy in `home()`. It starts no tick of its own: the caller ends with one."""
+    return common.run([*common.kit_cmd(), *args], timeout, cwd=cwd or common.home(),
                       env={**os.environ, "KIT_TICK": "1"})
+
+
+def of() -> list[str]:
+    """What `kit gate` is told of a job on vibecode: a gate of its own."""
+    return ["--of", common.OF] if common.OF else []
+
+
+def part(name: str) -> bool:
+    """That part of the kit stands in the copy that `kit` runs. One that does not is left out, and all goes on without it."""
+    return (Path(common.kit_cmd()[-1]).parent / name / "cli.py").is_file()
 
 
 def said(done) -> str:
@@ -82,9 +111,12 @@ def said(done) -> str:
 
 
 def tick() -> None:
-    """The last act of each command that wrote a record: the next step does not wait for the clock."""
+    """The last act of each command that wrote a record: what went on is noted, and the next step does not wait for the clock."""
+    from branch import steps  # it needs this file
+    for lost in steps.note():
+        print(f"kit: {lost}", file=sys.stderr)
     if not os.environ.get("KIT_TICK"):
-        common.detach([*common.kit_cmd(), "tick", "once"], cwd=common.main_checkout())
+        common.detach([*common.kit_cmd(), "tick", "once"], cwd=common.home())
 
 
 def names(files) -> str:
@@ -94,7 +126,7 @@ def names(files) -> str:
 
 
 def modern_git() -> None:
-    text = git("version").stdout
+    text = git("version", cwd=Path.cwd()).stdout
     found = re.search(r"(\d+)\.(\d+)(\.\d+)*", text)
     if not found or (int(found[1]), int(found[2])) < GIT:
         common.refuse(f"git {found[0] if found else text.strip()} cannot compose a merge",
@@ -103,17 +135,24 @@ def modern_git() -> None:
 
 def compose(ours: str, theirs: str) -> tuple[str, list[str]]:
     """(tree, files in conflict) of a merge that touches no checkout. git exits 1 for a conflict and for a commit it
-    does not have: only the first names a tree."""
-    done = git("-c", "merge.renormalize=true", "merge-tree", "--write-tree", "--name-only", "-z", ours, theirs)
+    does not have: only the first names a tree. Rows that both added to one list are no conflict (`union.py`)."""
+    done = git("-c", "merge.renormalize=true", "merge-tree", "--write-tree", "-z", ours, theirs)
     tree, *rest = done.stdout.split("\0")
     if done.returncode not in (0, 1) or not re.fullmatch(r"[0-9a-f]{40,64}", tree):
         common.refuse(f"git merge-tree {ours[:12]} {theirs[:12]}: {said(done)}", "see git's message")
-    return tree, rest[:rest.index("")] if done.returncode else []
+    if not done.returncode:
+        return tree, []
+    clash = {}
+    for row in rest[:rest.index("")]:
+        (mode, blob, stage), name = row.split("\t", 1)[0].split(), row.split("\t", 1)[1]
+        clash.setdefault(name, {})[int(stage)] = mode, blob
+    from branch import union
+    return union.settle(tree, clash)
 
 
 def hook(name: str):
-    """A function of the project's `.kit/profile.py`, main's copy, or None."""
-    path = common.main_checkout() / ".kit" / "profile.py"
+    """A function of `.kit/profile.py`, or None."""
+    path = common.home() / ".kit" / "profile.py"
     if not path.is_file():
         return None
     module = types.ModuleType("kit_profile")
@@ -125,8 +164,16 @@ def hook(name: str):
 # --- a lane's folder
 
 def lane(batch: str) -> Path:
-    tree = common.main_tree()
-    return tree.parent / f"{tree.name}-wt" / batch
+    return common.home() / "jobs" / batch
+
+
+def stands(batch: str, tree: Path, commit: str | None = None) -> None:
+    """A refusal when the lane is gone, or its folder has no `.git` of its own any more, as a drop leaves it that was stopped
+    half way: git in it would speak for the project around it."""
+    if not tree.is_dir():
+        common.refuse(f"the lane {tree} is gone", f"git worktree add -f -f --detach {tree} {commit or '<its commit>'}")
+    if not (tree / ".git").exists():
+        common.refuse(f"{tree} is no lane any more, git's own file is not in it", f'kit drop {batch} --keep-branch "<why>"')
 
 
 def is_junction(path) -> bool:
@@ -199,6 +246,37 @@ def hidden(tree: Path, commit: str) -> list[str]:
         rows = told("ls-files", "-z", "--others", "--exclude-per-directory=.gitignore", "--", ".",
                     *_no_links(tree), cwd=tree, env=env).split("\0")
     return [x for x in rows if x and x.rsplit("/", 1)[-1].casefold() not in LITTER]
+
+
+def ignored(tree: Path, commit: str) -> tuple[list[str], list[str]]:
+    """(each file in `tree` that a .gitignore names, the files of `commit`)"""
+    with _beside(tree, commit) as env:
+        rows = told("ls-files", "-z", "--others", "--ignored", "--exclude-per-directory=.gitignore", "--", ".",
+                    *_no_links(tree), cwd=tree, env=env).split("\0")
+        return [x for x in rows if x], told("ls-files", "-z", cwd=tree, env=env).split("\0")[:-1]
+
+
+def refuse_open(tree: Path, files, why: str, fix: str, code=1) -> None:
+    """Refuse for `files`, which are not committed. Nobody can commit one that differs in its line ends alone: git calls
+    it changed and finds nothing in it. For such a one: the line that frees it. Never `git restore`, which would take a
+    real edit that comes meanwhile."""
+    ends = _line_ends(tree, files)
+    rest, said = [x for x in files if x not in ends], ""
+    if ends:
+        said = (f"only line ends differ in {names(ends)}, so there is nothing to commit. To go on: "
+                f'git -C "{tree.as_posix()}" add -- ' + " ".join(f'"{x}"' for x in ends[:SHOWN]))
+    if not rest:
+        common.refuse(said, "then run this again", code)
+    common.refuse(f"{why}: {names(rest)}" + f". O{said[1:]}" * bool(ends), fix, code)
+
+
+def _line_ends(tree: Path, files) -> list[str]:
+    changed = {name for code, name in status(tree, "--no-renames") if code == " M"}
+    if not changed.intersection(files):
+        return []
+    done = git("-c", "diff.autoRefreshIndex=true", "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", cwd=tree)
+    real = changed if done.returncode else set(done.stdout.split("\0"))
+    return [x for x in files if x in changed - real and not set(x) & set('"$`\\')]  # those would not outlive a shell
 
 
 def unsaved(tree: Path, commit: str) -> list[str]:

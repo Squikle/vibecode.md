@@ -2,7 +2,8 @@
 // answer. The rules, and what happens when `roles.json` cannot be read, stand there.
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { guarded, judge, start } from "./git_guard.mjs"
+import { guarded, judge, LEFT_OUT, start } from "./git_guard.mjs"
+import { refused } from "./refused.mjs"
 import { root as rootOf } from "./root.mjs"
 
 const agentName = (a) => (typeof a === "string" ? a : String(a?.id ?? a?.name ?? ""))
@@ -33,14 +34,22 @@ export const plugin = ({ root = rootOf(), roles = fileURLToPath(new URL("../role
   async setup(ctx) {
     const table = guarded(roles, kit)
     if (table.broken) console.error(`[git-guard] ${table.broken}`)
-    const said = begin(root)
+    let said = begin(root), next = 0
     if (said) console.error(`[git-guard] ${said}`)
+    const again = () => {  // a start that left main's hooks out: at the next call, then once a minute (a hanging git costs 10 s)
+      if (!said.startsWith(LEFT_OUT) || Date.now() < next) return
+      const now = begin(root)
+      if (now !== said) console.error(`[git-guard] ${now || "main hook: current"}`)
+      said = now
+      next = Date.now() + 60000
+    }
     await ctx.tool.hook("execute.before", async (e) => {
       if (e?.tool !== "shell" && e?.tool !== "bash") return
+      again()
       const why = await judge(table, root, { agent: agentName(e.agent), command: String(e.input?.command ?? ""),
         workdir: e.input?.workdir, session: e.sessionID, dir: () => sessionDir(ctx, e.sessionID, root),
         chat: () => ownerChat(ctx, e.sessionID) })
-      if (why) throw new Error(why)
+      if (why) throw new Error(refused(root, "git-guard", { tool: e.tool, role: agentName(e.agent), session: e.sessionID, input: e.input }, why))
     })
   },
 })

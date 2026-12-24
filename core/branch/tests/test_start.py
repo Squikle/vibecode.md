@@ -1,11 +1,13 @@
 """`kit start`: a lane is made and linked, or what is there already is taken over, never written over."""
+import json
 import os
 import shutil
+import time
 import unittest
 from unittest import mock
 
 import common
-from branch import shared
+from branch import shared, state
 from scratch import Working
 
 
@@ -21,11 +23,11 @@ class Start(Working):
     def test_a_batch_gets_its_lane_and_its_builder(self):
         text = self.start("a", touch="./web/, a\\b")
         tree = self.wt / "a"
-        self.assertEqual(text, f"STARTED a {tree.as_posix()} on a")
+        self.assertEqual(text, f"STARTED a {tree.as_posix()}")
         rec = self.record("a/batch.json")
         self.assertEqual((rec["tree"], rec["base"], rec["touch"]),
                          (tree.as_posix(), common.git("rev-parse", "main"), ["web/", "a/b"]))
-        self.assertEqual(common.read(self.work / "a/brief.md"), "Do it.")
+        self.assertEqual(common.read(self.work / "a/brief.md"), common.read(self.work / "brief.md"))
         self.assertTrue(shared.is_link(tree / "web/modules") and (tree / "web/modules/pkg.txt").is_file())
         self.assertEqual((shared.dirty(tree), self.state()), ([], "building"))
         (tree / ".gitignore").write_bytes(b".work/\n")  # as `modules/` in it misses a symlink
@@ -33,6 +35,19 @@ class Start(Working):
         self.assertEqual(shared.dirty(tree), [])
         self.assertEqual(self.kit("start", "a")[0], 0)  # again: the builder's message has the same text, so the same key
         self.assertEqual(self.calls("spawn"), ["spawn builder a"] * 2)
+
+    def test_a_batch_in_the_place_of_another(self):
+        self.start("a")
+        self.start("b", "--replaces", "a", "--goal", "Größe", touch="b")
+        self.assertEqual((self.record("b/batch.json")["replaces"], "replaces" in self.record("a/batch.json")), ("a", False))
+        self.assertEqual((self.record("b/batch.json")["goal"], "goal" in self.record("a/batch.json")), ("Größe", False))
+        new = ("c", "--title", "C", "--brief", self.work / "a/brief.md", "--touch", "c", "--goal")
+        for args, says in (((*new, "two words"), "is not one word"), ((*new, "-"), "is not one word"), (("b", "--goal", "x"), "belong to a new batch"),
+                           (("c", "--title", "C", "--brief", self.work / "a/brief.md", "--touch", "c", "--replaces", "nope"), "no such batch"),
+                           (("b", "--replaces", "a"), "belong to a new batch")):
+            with self.subTest(says):
+                code, said = self.kit("start", *map(str, args))
+                self.assertEqual((code, says in said), (2, True), said)
 
     def test_a_link_is_never_committed(self):
         """`git add -A` takes in a symlink, which `folder/` in .gitignore misses, and all that lies behind a junction no
@@ -64,7 +79,7 @@ class Start(Working):
                 self.assertEqual(self.kit("drop", "b", "--keep-branch", "x")[0], 0)
                 self.assertIn(path.read_bytes(), ((his or b""), (his or b"") + b"\n"))
                 for name in "ab":
-                    common.git("branch", "-D", name), shutil.rmtree(self.work / name)
+                    shutil.rmtree(self.work / name)
 
     def test_ids_at_the_edge_of_the_rule(self):
         for name in ("0", "con-1", "a_b.c-9", "x" * 60):
@@ -84,20 +99,28 @@ class Start(Working):
         self.assertIn("STARTED d", self.start("d", "--no-spawn"))  # no slot, no builder
         self.assertEqual(self.calls("spawn"), [f"spawn builder {x}" for x in "abc"])
 
+    def test_near_the_usage_limit_a_start_by_hand_waits_too(self):
+        said = {"ok": True, "at": time.time(), "usage": {"h5": {"pct": 96, "reset": time.time() + 3600}}}
+        self.put("kit/limit.txt", json.dumps(said))
+        self.assertIn("QUEUED a: 96 % of the 5-hour usage limit is gone, so nothing new starts until", self.start("a"))
+        with mock.patch("tick.limit.stops", side_effect=ValueError):  # an answer nobody can read is no number
+            self.assertEqual(state.queue(), {"a": None})
+        self.assertIn("STARTED b", self.start("b", "--no-spawn"))  # nobody works there
+        self.put("kit/owner.json", {"set": {"stop_at": {"value": 97}}})  # his word lets it through
+        self.assertIn("STARTED a", self.kit("start", "a")[1])
+
     def test_refusals_make_nothing(self):
         self.start("a", touch="src")
-        common.git("branch", "old")
         (self.wt / "there").mkdir()
         self.put("c/brief.md", "someone's")
-        common.git("branch", "deep/er")
         self.put("e/report.md", "of an earlier one")
         self.put("file", "x")
         brief = ["--title", "t", "--brief", str(self.work / "brief.md"), "--touch"]
         for name, argv, code, word in [
                 ("taken", ["a", *brief, "x"], 1, "a batch a already"),
-                ("a branch", ["old", *brief, "x"], 1, "a branch old already"),
                 ("a folder", ["there", *brief, "x"], 1, "in the way"),
                 ("the id of main", ["main", *brief, "x"], 2, "is no name"),
+                ("the folder of the docs", ["docs", *brief, "x"], 2, "is no name"),
                 ("a path as id", ["../x", *brief, "x"], 2, "cannot name"),
                 ("a capital", ["Login", *brief, "x"], 2, "cannot name"),
                 ("61 signs", ["a" * 61, *brief, "x"], 2, "1-60 of a-z"),
@@ -112,7 +135,6 @@ class Start(Working):
                 ("no such base", ["b", *brief, "x", "--from", "nowhere"], 2, "no commit nowhere"),
                 ("no brief", ["b", "--title", "t", "--brief", "none.md", "--touch", "x"], 1, "no text"),
                 ("another brief is there", ["c", *brief, "x"], 1, "brief.md already"),
-                ("a branch below its name", ["deep", *brief, "x"], 1, "a branch deep/er"),
                 ("records of an earlier batch", ["e", *brief, "x"], 1, "report.md of an earlier batch"),
                 ("a file where its records go", ["file", *brief, "x"], 1, "is a file"),
                 ("half a batch", ["b", "--title", "t"], 2, "needs --title"),
@@ -128,12 +150,30 @@ class Start(Working):
         for _ in ("nothing there", "a file there"):
             self.assertIn("no web/modules", self.kit("start", "b", *brief, "x")[1])
             self.shared.write_text("x", encoding="utf-8")
-        self.assertFalse((self.work / "b").exists() or (self.wt / "b").exists() or shared.sha("refs/heads/b"))
-        self.assertFalse(any((self.work / x / "batch.json").exists() for x in ("deep", "e")))
+        self.assertFalse((self.work / "b").exists() or (self.wt / "b").exists())
+        self.assertFalse((self.work / "e/batch.json").exists())
+
+    def test_a_stranger_s_commit_starts_by_a_take_alone(self):
+        theirs = common.git("commit-tree", "main^{tree}", "-p", "main", "-m", "theirs")
+        common.git("update-ref", "refs/kit/pulls/7", theirs)
+        brief = ("--title", "t", "--brief", str(self.work / "brief.md"), "--touch", "x", "--from")
+        for ref in "refs/kit/pulls/7", "kit/pulls/7", "refs/kit/pulls/7~0", theirs, theirs[:10]:
+            with self.subTest(ref):
+                code, text = self.kit("start", "b", *brief, ref)
+                self.assertEqual((code, "kit pulls take" in text, (self.work / "b").exists()), (2, True, False), text)
+        common.git("update-ref", "-d", "refs/kit/pulls/7")  # fetched by its number: no ref at all holds it
+        self.assertEqual(self.kit("start", "b", *brief, theirs)[0], 2)
+        self.put("kit/pulls.json", {"7": {"taken": {"head": theirs, "job": "pull-7"}}})
+        self.assertEqual(self.kit("start", "b", *brief, theirs)[0], 2)
+        self.assertEqual(self.kit("start", "pull-7", *brief, theirs)[0], 0)
+        self.assertEqual(self.kit("start", "c", *brief[:5], "y", "--from", f"{theirs}~1")[0], 0)  # what they began from is ours
+        mine = self.commit("ours", {"y/a.txt": "y\n"}, cwd=self.wt / "c")
+        self.assertEqual(self.kit("start", "d", *brief[:5], "z", "--from", "c")[0], 0)  # a job is on no branch, and ours all the same
+        self.assertEqual(self.at("d"), mine)
 
     def test_what_a_killed_start_left_is_taken_over(self):
         def tree_only():
-            common.git("worktree", "add", "-q", "-b", "a", self.wt / "a", "main")
+            common.git("worktree", "add", "-q", "--detach", self.wt / "a", "main")
             (self.wt / "a/web/page.txt").unlink()
 
         def cut_off():  # the folder is gone, git still knows it
@@ -162,7 +202,7 @@ class Start(Working):
             common.git("branch", "a", "feature")
         for name, left in (("only the record", lambda: None), ("a branch", lambda: common.git("branch", "a", "main")),
                            ("half a lane", tree_only), ("a lane without its folder", cut_off),
-                           ("an empty folder", lambda: (self.wt / "a").mkdir()), ("no index yet", no_index),
+                           ("an empty folder", lambda: (self.wt / "a").mkdir(parents=True)), ("no index yet", no_index),
                            ("a lock of git's", index_lock), ("a branch from a feature", of_a_feature)):
             with self.subTest(name):
                 self.setUp()
@@ -195,7 +235,7 @@ class Start(Working):
                 self.setUp()
                 lane = self.wt / "a"
                 self.batch("a", tree=None, base=None, **{"from": "main"})
-                common.git("worktree", "add", "-q", "-b", "a", lane, "main")
+                common.git("worktree", "add", "-q", "--detach", lane, "main")
                 change()
                 before = self.look(lane)
                 got, said = self.kit("start", "a")
@@ -215,13 +255,13 @@ class Start(Working):
             self.assertEqual(self.kit("drop", "b", "--keep-branch", "x")[0], 3)
         self.assertTrue((self.wt / "a/a/x.txt").is_file())
 
-    def test_a_branch_someone_worked_on_is_not_taken_over(self):
+    def test_a_branch_of_the_project_with_that_name_stays_as_it_is(self):
         self.batch("a", tree=None, base=None, **{"from": "main"})
         common.git("switch", "-q", "-c", "a", "main")
         head = self.commit("theirs", {"theirs.txt": "x"})
         common.git("switch", "-q", "trunk")
-        self.assertIn("commits of its own", self.kit("start", "a")[1])
-        self.assertEqual((shared.sha("refs/heads/a"), (self.wt / "a").exists()), (head, False))
+        self.assertIn("STARTED a", self.kit("start", "a")[1])
+        self.assertEqual((shared.sha("refs/heads/a"), self.at()), (head, shared.sha("main")))
 
     def test_a_builder_that_does_not_come_is_asked_for_again(self):
         self.put("stub.json", {"spawn": "no model"})

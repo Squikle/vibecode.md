@@ -122,9 +122,21 @@ kit gate hosts                   # each other machine reached, or its refusal an
     in <part> ...`, exit 6, nothing ran, the red stays open. The line names what fits: run without `--no-remote`, name the
     `remote` or the part again; or, always, make a new commit.
   - **What ships is a range:** a gate also runs each part that its `paths` leave off and that has an open red, an old one
-    too, in a commit of `since..sha`: whole, never reused. Its result there decides; the line below stays and never blocks.
-    One that its `paths` run anyway is never picked or reused then, and carries a red file only from a gate of a commit
-    above the red one: a gate of an older commit, run later, did not look at it.
+    too, in a commit of `since..sha`: whole. Its result there decides; the line below stays and never blocks. One that
+    its `paths` run anyway is never picked then, and carries the files that were not red. What was red runs in each gate of
+    the range, also once it was mended: its cause may be none of the part's inputs, a document too, so nothing tells when
+    it is back. With it runs each test file that changed since that red: the red test may be in it now. Only a pass since
+    that red stands for a run, of a commit with the very same files: the same commit again, a merge that changed nothing.
+  - **The red test may be in another part now** (its part renamed, split, or gone and its name taken): a red is held against
+    its own part and against each part that `.kit/ci.json` names now and did not in the red commit. Each of them whose
+    machines this machine's config names runs whole in each gate of the range, until it is published. No other part runs
+    for it, so one that cannot pass here holds nobody up; one that is new in the range does: give it a `host` and another
+    name, or take it out until the range is published. A `host` alone is not enough: its own red asks for it by name.
+    When that file cannot be read in one of the two commits and the red part is gone, or a red part that only
+    `.git/vibecode/machine.json` named is gone from there: every part, as for a line that cannot be read, and then one that
+    cannot pass here does hold the range up; the same two ways lead out.
+  - **Not seen: a test moved into a part that the red commit had already,** or two parts that exchanged their names.
+  - **Not seen: a mending taken back after the ship.** The red commit is published then, so it is in no range.
     A red noted in a commit below after the gate was planned: `ship` refuses, `NOT-GREEN: a commit below it, <sha8>, is red
     in <part> ...`; gate the sha again, that gate knows it. Closed since: no refusal. The result's `below` lists the lines
     (`[sha8, line]`) its gate knew; an older result has none, so an open red below asks for one more gate.
@@ -222,6 +234,7 @@ kit gate hosts                   # each other machine reached, or its refusal an
   `--only`) with its process tree, frees only the holds stamped with its pid (`gate`/`cpu` slots, `ship-gate`, the
   `hold/` and `line/` tickets, a `.work/*.lock`), writes `<run>/cancelled` (`by`, `at`, `ship`, `pid`) and a line in
   `.work/ci/cancel.log`, and says one `CANCELLED` line each. `status` and `wait` then say `CANCELLED`, exit 1.
+  **It stops this run, not the job:** the tick starts the gate of a job or of `main` once more by itself (rule `regate`); `kit drop <job>` stops the job.
   No gate lives: `status`'s lines, nothing changed. The next `run` of the sha clears the mark. It ends no process that
   may be another program with a dead gate's number: begun after the mark, the gate is dead; start not known,
   `NOT CANCELLED`, exit 1.
@@ -239,7 +252,16 @@ kit gate hosts                   # each other machine reached, or its refusal an
 | the gated commit's `.kit/ci.json` | `parts`, `docs_only`, `precheck`, `precheck_minutes`, `setup`, `setup_timeout`, `stop_reds`, `docker`: a batch may move a folder or rename a test command. A key it lacks has its default |
 | the main checkout's `.kit/ci.json` | every other key, so no lane lifts a limit all lanes share |
 | the main checkout | `known-reds.json`, `blind-ok.json`: no branch excuses its own red |
-| `.work/ci/machine.json` | over all of them |
+| `.git/vibecode/machine.json`, this computer's own | over all of them |
+
+- **Which other machines get the code** (`hosts`, `remote`) only this computer's own file says. In `.kit/ci.json` the two
+  count for nothing and are named on stderr: a `git pull` can bring that file.
+- **Why in git's own folder:** a pull, a merge or a checkout writes nothing there, nor does one that breaks off. The file
+  is one for all worktrees, and `git clone` does not copy it. Not so where the owner made git's folder a plain folder
+  of the project (`git init --separate-git-dir`): a pull can then write git's own settings too.
+- **An older `.work/ci/machine.json` is not read;** each `kit gate` names it. `kit gate take-over` shows all of it and where the
+  code would go, and moves it with `--yes`: only the owner does that. It refuses, exit 1, and changes nothing: a file that git tracks, whose content git holds (a
+  merge that broke off leaves one) or that a commit had; one that is no JSON object; and when the new file is there.
 
 - A commit without `.kit/ci.json`: main's is used, one line on stderr says so.
 - One that does not parse, or has no `parts` list while main's has parts: `GATE <sha8> PRECHECK - .kit/ci.json: <error>`, exit 6, nothing ran.
@@ -265,7 +287,7 @@ A new project starts from `kit deploy`'s; its first batch fills a `cmd` left emp
 | `paths` | globs (fnmatch, `*` crosses folders) of changed files that make it run; `["*"]` = always |
 | `inputs` | globs of the tracked files its result depends on, for reuse (above); unset: its `paths` |
 | `junit` | glob of the JUnit XML it writes (relative to the export). Without it the part is one test: exit 0 or red; never list such a part in `known-reds.json`: its one red would hide every later one (fix it, or give it a `junit`) |
-| `no_tests` | `true`: this part may end with no test run. Without it a `junit` part whose report shows no test passed or failed is `ERROR` |
+| `no_tests` | `true`: this part may end with no test run. Without it a `junit` part whose report shows no test passed or failed is `ERROR`, and so is a part of another machine that names no `junit`. With it such a part's exit 0 counts once its log has the line that only a shell which ran the command writes |
 | `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report; the base check and the count of green runs alone read its `junit` report, so it writes one |
 | `files_cmd`, `match` | `--only` with files: a file matching `match` runs `files_cmd` with `{files}`; `file:<line>` (one test by its line) matches as the file and is passed as given |
 | `order` | `true`: the fail-first order (below); needs `files_cmd`, `match`, `junit`, and a part on this machine |
@@ -284,7 +306,7 @@ A new project starts from `kit deploy`'s; its first batch fills a `cmd` left emp
 
 Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes`, `stop_reds` (above; 0: no cap), `cache` (reuse, above; `false`: off), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
 diff that redeploys nothing), `ship.deploy` (the command that redeploys the owner's app), `ship.health` (a URL that
-must answer 200 after it). This machine's overrides go in `.work/ci/machine.json` (git-ignored, merged over `ci.json`):
+must answer 200 after it). This machine's overrides go in `.git/vibecode/machine.json` (merged over `ci.json`):
 `name`, `busy`, `remote`, `hosts` (below), `ship` (above), `timeouts` per part, the slot keys.
 
 Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwright a `junit` reporter, `go test` via
@@ -325,13 +347,15 @@ what stands above the sha is not pushed, and `HEAD` is not looked at (but for a 
   it, does what is owed, also for a docs-only diff: `OK in origin/main already: deploy=yes`. It does not deploy, and says that
   it is in origin/main with its deploy still owed, when the newest gate was red (`NOT-GREEN`) or runs (`NOT-NOW`). A gate
   that was killed says nothing against it.
+- **With an `up` in `.kit/app.json`** (`core/app/README.md`) `ship.deploy` and `ship.health` are not used: the app restarts by it, once,
+  together with a merge just before. When nobody can say which version runs then: `NOT-SURE` and why, exit 1, the deploy still owed.
 - **A deploy needs the checkout at the sha.** `main` moved on: `NOT-NOW`, exit 3, nothing pushed; gate and ship the newer one.
 - One line: `SHIP <sha8> OK pushed=.. deploy=yes|no remote=ok|skip [new-flaky=..]` or `SHIP <sha8> FAIL <step>: <reason>`.
-- Documents a merge must change are the project's: `before_merge` and `after_merge` in `.kit/kit.json`.
+- Documents a merge must change are the project's: `before_merge` and `after_merge` in `.kit/profile.py`.
 
 ## Hosts: parts on other machines
 
-`hosts` in `.work/ci/machine.json` lists the machines a part can run on: `{"name": "box", "ssh": "<ssh target>",
+`hosts` in `.git/vibecode/machine.json` lists the machines a part can run on: `{"name": "box", "ssh": "<ssh target>",
 "folder": "<folder under its home>", "os": "linux"}`. A part with `"host": "box"` runs there (`hosts.py`).
 - Each run sends the sha's tree (`git archive`, over ssh stdin) into `<folder>/runs/<sha8>-<part>`, runs the part's
   `cmd` there, fetches its `junit` back (read like a local part's), and removes the folder. Nothing is installed on the
@@ -340,6 +364,14 @@ what stands above the sha is not pushed, and `HEAD` is not looked at (but for a 
   `UNREACHABLE` / `REFUSED` with its fix; a part naming a host not in `hosts` is `PART <name> REFUSED`. Exit 1 on any.
 - A missing host refuses the plan, naming the entry to add; an unreachable one makes the part ERROR with its fix. A
   host's part never runs on this machine instead. `--no-remote` drops the host parts, as it drops `remote` ones.
+- **An answer without a test is no pass:** a part of another machine needs its `junit`, else it is ERROR and nothing is sent
+  (a lint: `no_tests`). An old `remote` part brings no report back, so one with tests needs a `host`.
+- **A run in which no test ran is ERROR,** not GREEN, when a part was left out (`--no-remote`, no such machine here) or a
+  changed file is in no part's `paths` and not in `docs_only`. Its part is called `no-test` and says which. A `no_tests` part
+  without a report is no test, whatever it says; a file is a document only when `main`'s own `docs_only` names it too. So a batch
+  that brings a new folder of documents is gated once with `--all`; in a project without tests, a part has it in its `paths`.
+- **A kit in the project's own files is as any other file there.** The kit lies in the hidden folder, whose jobs have a gate of their own
+  (`gate/own.py`).
 - A host's part is a remote part: no stop cap, no base check, no reuse, no CPU slot here.
 - An old single `remote` reads as a host for `kit gate hosts` (its `repo` is the folder); its parts keep the push and
   worktree above.
@@ -396,6 +428,6 @@ with its part and machine. A failed write never fails the gate.
 `DOCKER_CONFIG` to a config without `credsStore` for those runs.
 
 **A second machine:** add it to `hosts` (Hosts, above), name it on its parts (`"host": "<name>"`), then check it with
-`kit gate hosts`. The older way still works: `remote` in `.work/ci/machine.json` (`{"name": "box",
+`kit gate hosts`. The older way still works: `remote` in `.git/vibecode/machine.json` (`{"name": "box",
 "ssh": "<host alias>", "repo": "<path>", "git": "<host alias>:<path>"}`) and `"remote": true` on its parts; the ship
 fast-forwards its checkout.

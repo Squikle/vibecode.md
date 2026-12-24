@@ -17,8 +17,8 @@ ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"
        "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
 
 
-def res(verdict="GREEN", mode="auto", sha=HEAD):
-    return {"sha": sha, "at": 1, "verdict": verdict, "mode": mode}
+def res(verdict="GREEN", mode="auto", sha=HEAD, since=BASE):
+    return {"sha": sha, "at": 1, "verdict": verdict, "mode": mode, "since": since}
 
 
 class Refusal(unittest.TestCase):
@@ -32,6 +32,10 @@ class Refusal(unittest.TestCase):
         *[([(HEAD, res(v))], f"NO GATE ON HEAD 5470ad2b: its gate is {v}; gate the head")
           for v in ("NEW-RED", "WAITED", "BUSY", "ERROR")],
         ([(HEAD, res(sha=PARENT))], "its gate names 21cdb9a1, not the head"),
+        # `kit gate run <head> --base <head>~1`: green for the last commit alone
+        ([(HEAD, res(since=PARENT))], "its gate looked at what changed since 21cdb9a1, and the branch left main at f4422e82"),
+        ([(HEAD, res(mode="all", since=PARENT))], "looked at what changed since 21cdb9a1"),
+        ([(HEAD, res(since=None))], "its gate does not say since where it looked"),
         ([(HEAD, "running")], "GATE NOT DONE: the gate of 5470ad2b is running: wait for it"),
         ([(HEAD, "unreadable: 5470ad2b.json (JSONDecodeError)")],
          "its result is unreadable: 5470ad2b.json (JSONDecodeError) (missing evidence never passes)"),

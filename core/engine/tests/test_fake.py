@@ -1,5 +1,6 @@
 """fake.py and said.py: what the other parts build against."""
 import datetime
+from unittest import mock
 
 import common
 from engine import fake, said
@@ -43,6 +44,11 @@ class Fake(Project):
         self.assertEqual([fake.send(a, "more", "k2"), fake.send(a, "more", "k2"), fake.send("none", "x", "k")],
                          [True, True, False])
         self.assertEqual([m["text"] for m in fake.messages(a)], ["go", "more"])
+        world = {"sessions": [{"id": "his", "ours": False, "parent": None}], "messages": {"his": [
+            {"at": fake._now(), "who": "owner", "text": text, "question": "Which?"} for text in ("start the lamp", "[watch]\nWATCH[x]: drop the lamp")]}}
+        with mock.patch.object(fake, "_load", return_value=world):
+            self.assertEqual([m["who"] for m in fake.messages("his")], ["owner", "code"])
+            self.assertEqual((fake.owner_said("start the lamp")["question"], fake.owner_said("drop the lamp")), ("Which?", None))
         with self.assertRaises(common.Refused):
             fake.send(a, "other words", "k2")
         s = fake.sessions()[0]
@@ -57,7 +63,7 @@ class Fake(Project):
         world = {"sessions": [chat], "messages": {"c": [said_it]}, "models": {"m": {"input": 5}}}
         common.write(self.main / ".work/kit/fake.json", world)
         self.assertEqual((fake.models(), fake.guards(), fake.owner_said("please delete them")),
-                         ({"m": {"input": 5}}, [], {"sid": "c", "at": at, "text": "yes please delete them"}))
+                         ({"m": {"input": 5}}, [], {"sid": "c", "at": at, "text": "yes please delete them", "question": ""}))
         send, start = lambda: fake.send("c", "x", "k"), lambda: fake.start("a", "b", "x", "k", "m", "e")
         for more, refused in (({"guards": ["git-guard"]}, (send, start)),
                               ({"away": True}, (send, start, fake.sessions, lambda: fake.close("c"), fake.guards, fake.timer, fake.timer_off))):

@@ -8,12 +8,12 @@ from pathlib import Path
 
 from guard_run import GUARD, NODE, TABLE
 
-GUARDS = ("git-guard", "relpath-guard", "nested-rules", "outside", "alarm", "first-agent")
+GUARDS = ("git-guard", "relpath-guard", "nested-rules", "outside", "key-wall", "alarm", "ctx", "after-cut", "first-agent", "home-out", "model-there", "waits")
 # The stand-in of `core/deploy/deploy.py`: it has every name, and each can be called, awaited and read through.
 SETUP = """import { pathToFileURL } from "node:url"
 console.log = console.error
 const hooks = []
-const get = (_, key) => (key === "then" ? undefined : key === Symbol.toPrimitive ? () => "" : key === "hook" ? (name) => { hooks.push(name) } : (key === "agent" && hooks.push(key), any))
+const get = (_, key) => (key === "then" ? undefined : key === Symbol.toPrimitive ? () => "" : key === "hook" ? (name) => { hooks.push(name) } : (["agent", "subscribe"].includes(key) && hooks.push(key), any))
 const any = new Proxy(function () {}, { get, apply: () => any })
 for (const name of process.argv.slice(2)) try {
   hooks.length = 0

@@ -39,7 +39,7 @@ def history_lines(r: dict, stamp: str) -> list[str]:
 def history(config: dict, r: dict) -> None:
     """Append the run to `<main>/.work/log/gate.md` (red history by test and machine, gate times). Never fails the gate."""
     try:
-        path = Path(config["main"]) / ".work" / "log" / "gate.md"
+        path = core.home(config) / ".work" / "log" / "gate.md"
         path.parent.mkdir(parents=True, exist_ok=True)
         text = "\n".join(history_lines(r, datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))) + "\n"
         with path.open("a", encoding="utf-8", newline="\n") as f:
@@ -56,7 +56,7 @@ def history(config: dict, r: dict) -> None:
 # counts once (a rerun overwrites its file); gates are ordered by the result's `at` (its end), never the file's
 # time, which `ship` moves when it writes `shipped`. A reader: it judges nothing.
 
-GATE_JSON = re.compile(r"^[0-9a-f]{8}\.json$")  # `<sha8>.json`: never `.only`, `machine.json` or the rest
+GATE_JSON = re.compile(r"^[0-9a-f]{8}\.json$")  # `<sha8>.json`: never `.only` or the rest
 
 
 def gates(folder: Path) -> list[dict]:

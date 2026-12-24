@@ -1,18 +1,22 @@
-"""One copy of the kit in a project, always made from a commit of the kit. The first deploy commits it on the project's
-`main`; each later one is a batch, so the gate tries it and the tick merges it. What a cut-off run left, the next one
+"""One copy of the kit in a project, always made from a commit of the kit. It lies with all else of ours in the hidden folder
+`.vibecode`, a repository of its own that the project's git does not see. The first deploy commits it on `main` there; each later
+one is a batch, so the gate tries it and the tick merges it. What a cut-off run left, the next one
 finishes: it looks at what is committed and at what lies on disk (`look.py`), never at what it did itself."""
+import contextlib
 import json
 import os
 import re
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import common
 from deploy import look
 from deploy.look import KIT, MANIFEST, TEMP, ask, hashed, names
 
-HARD = ("git-guard", "outside")  # no shell command is safe without them
+HOOKS = ("pre-commit", "commit-msg")  # of git: these can refuse a commit, and `--no-verify` goes by them
+HARD = ("git-guard", "outside", "key-wall")  # no shell command is safe without them
 LOAD = """import { pathToFileURL } from "node:url"
 const say = console.log
 console.log = console.error
@@ -28,17 +32,28 @@ for (const name of process.argv.slice(2)) try {
 process.exit()"""
 
 
-def deploy(project, where=None, dry=False):
+def deploy(project, where=None, dry=False, past=()):
+    """`past`: the git hooks that the owner lets the kit's own commit by."""
     where = str(Path(where).resolve()) if where and Path(where).is_dir() else where
     top = enter(project)
     if look.is_kit(top):
         common.refuse(f"{top} is the kit itself: it runs core/ as it stands, and a copy of itself would be a second kit",
                       "name another project", 2)
     kit, sha, version, files = look.source(where)
+    with contextlib.ExitStack() as after:
+        return _deploy(_ours(top, dry, after), kit, sha, version, files, dry, past, where)
+
+
+def _deploy(top, kit, sha, version, files, dry, past, where):
     manifest = {"version": version, "from": sha, "files": {path: hashed(text) for path, text in files.items()}}
     old, was, new, gone, late = _todo(top, kit, manifest, files)
     if new:
+        if old:
+            _after(kit, old, sha, version, where)
         _tools(top, files)
+        if old and ask(top, "diff", "--quiet", "HEAD", "--", ".kit/kit.json") is None:
+            common.refuse(".kit/kit.json has changes that nobody committed, and the kit's lane would not have them", "commit it, then run this again")
+        models_there(files, common.settings())
         if old and KIT + "branch/cli.py" not in was:
             common.refuse(f"the kit {old['version']} there has no `kit start`, which a later deploy needs",
                           f"kit deploy {top} --remove, then kit deploy {top}")
@@ -51,8 +66,6 @@ def deploy(project, where=None, dry=False):
         return 0
     with common.lock("deploy"):
         common.write(common.work() / "kit/source.json", {"path": str(kit)})
-        if common.work().parent != top:  # the first worktree, whose branch may lack the line in `.gitignore`
-            hide()
         _sweep(top)
         old, was, new, gone, late = _todo(top, kit, manifest, files)  # another run may have come first
         back = bool(gone)
@@ -61,10 +74,12 @@ def deploy(project, where=None, dry=False):
             print(f"kit: put back from HEAD: {names(gone)}", file=sys.stderr)
             old, was, new, gone, late = _todo(top, kit, manifest, files)
         if old and late:
-            commit(top, late, f"Finish the kit {old['version']}: what a run that was cut off left.")
-        batch = _batch(kit, manifest, old, files, was) if old and new else "" if old else _first(top, manifest, files)
+            commit(top, late, f"Finish the kit {old['version']}: what a run that was cut off left.", past)
+        batch = _batch(kit, manifest, old, files, was) if old and new else "" if old else _first(top, manifest, files, past)
     print(f"DEPLOYED {version} to {top}: {len(files)} files{batch}" if new or back or late else f"KIT {version} in sync")
     _rules_off(top)
+    if new:
+        _left_out(top)
     return 1 if look.unguarded() else 0
 
 
@@ -73,6 +88,57 @@ def enter(project):
     if top != common.main_checkout():
         common.refuse(f"{top} is a lane", f"name {common.main_checkout()}", 2)
     return top
+
+
+def _ours(top, dry, after):
+    """The hidden folder, made when it is not there yet; for a dry run one in a scratch folder, for its checks."""
+    if dry and not look.hidden(top):
+        box = Path(after.enter_context(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))).resolve() / top.name
+        after.callback(os.chdir, top)
+        common.git("init", "-q", "-b", "main", box, cwd=top)
+        return _made(box, top)
+    if not dry:
+        _passed_over(top)
+    at = look.hidden(top)
+    return at if at and look.born(at) else _made(top, top)
+
+
+def _passed_over(top):
+    """First: no `git add` of his ever takes the folder. A line in `.gitignore` that shows it again wins over ours."""
+    look.hidden(top)  # refuses
+    (top / common.HIDDEN).mkdir(exist_ok=True)  # git says it only of a folder that is there; an empty one is nothing to it
+    over, line = (lambda: ask(top, "check-ignore", "-q", common.HIDDEN) is not None), f"/{common.HIDDEN}/"
+    if over():
+        return
+    path = Path(common.git("rev-parse", "--path-format=absolute", "--git-path", "info/exclude", cwd=top))
+    path.parent.mkdir(exist_ok=True)
+    with open(path, "ab+") as file:  # his bytes stay as they are
+        file.seek(0)
+        old = file.read()
+        if line.encode() not in old.splitlines():
+            file.write(b"\n" * bool(old and not old.endswith(b"\n")) + f"{line}\n".encode())
+    if not over():
+        with contextlib.suppress(OSError):  # it is not empty: an earlier run made it
+            (top / common.HIDDEN).rmdir()
+        common.refuse(f"a line of this project's .gitignore shows {common.HIDDEN} to git again, so the next `git add` would take the kit's folder",
+                      f"write {line} as the last line of .gitignore, commit that, then run this again")
+
+
+def _made(at, project):
+    """A new hidden folder in `at`. Its commits carry the name and address that those of the project carry."""
+    new = at / common.HIDDEN
+    new.mkdir(exist_ok=True)
+    empty = not any(new.iterdir())
+    common.git("init", "-q", "-b", "main", cwd=new)
+    if empty and at == project:  # no dry run, and nothing in it that may have come with the project
+        look.mine(new, True)
+    common.git("config", "core.autocrlf", "false", cwd=new)
+    for key in "user.name", "user.email":
+        if (said := ask(project, "config", key)) and said != ask(new, "config", key):
+            common.git("config", key, said, cwd=new)
+    if common.WIN:
+        common.run(["attrib", "+h", str(new)], 60)
+    return look.hidden(at)
 
 
 def _rules_off(top):
@@ -86,7 +152,22 @@ def _rules_off(top):
         print("\n".join(f"  {look.CALL}{KIT}kit.py tick mode {rule} live" for rule in (["all"] if len(off) == len(modes) else off)))
 
 
+def _left_out(top):
+    """What of the owner's own coding tool does not reach the chats here: said when a kit comes in, else they would look for the fault elsewhere."""
+    if some := common.engine().left_out():
+        print("YOUR OWN SETUP stays out of this project's chats, so that they work the same on every machine; nothing of yours was changed or moved: "
+              + "; ".join(f"{kind}: {names(all_)}" for kind, all_ in some.items()))
+        print(f'  To let one in, name it in {top / ".kit/kit.json"}, "let_in": ["<name>"]; then kit roles gen, and restart the coding tool')
+
+
 # Before a byte is written
+
+def _after(kit, old, sha, version, where):
+    """An older kit never comes in over a newer one by itself: only when its commit is named."""
+    if (not where or Path(where).is_dir()) and ask(kit, "merge-base", "--is-ancestor", old["from"], sha) is None:
+        common.refuse(f"the kit {version} ({sha[:7]}) does not come after the one there, {old['version']} ({old['from'][:7]})",
+                      f"bring {kit} up to date, then run this again; to put just this one in: --from {sha[:7]}")
+
 
 def _todo(top, kit, manifest, files):
     """(the manifest in `HEAD`, the paths of its copy, is the new one another, what is gone from the disk, what is not
@@ -100,7 +181,7 @@ def _todo(top, kit, manifest, files):
         gone = sorted(path for path in odd if path in head and not os.path.lexists(top / path))
         if odd := odd - set(gone):
             common.refuse(f"changed by hand: {names(odd)}", "bring the change into the kit and take it back here with git; an "
-                          "agent file after a change in .kit/: kit roles gen, and commit it; then run this again")
+                          "agent file after a change in .kit/, or of your own settings of the coding tool: kit roles gen, then run this again: it commits it")
         late = look.unsaved(top, head, was) + look.extras(top, head)
     new = not old or old["files"] != manifest["files"]
     if new and not gone and (odd := _clash(top, kit, files, set(was), head)):
@@ -113,7 +194,7 @@ def _todo(top, kit, manifest, files):
 
 
 def no_merge(top):
-    if ask(top, "rev-parse", "-q", "--verify", "MERGE_HEAD") is not None:
+    if Path(common.git("rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD", cwd=top)).exists():
         common.refuse(f"a merge is open in {top}", "finish it, then run this again")
 
 
@@ -132,6 +213,47 @@ def before_first(top, kit, files, going):
     _tools(top, files)
 
 
+def hooks_first(top, tree, source, past=()):
+    """Refuses where a git hook of the project would refuse the commit of the first deploy: asked in a clone, on `main`, with `tree` and the
+    kit in it, as a hook may look at the branch and run tests. `tree`: what `kit move` leaves before that commit."""
+    if ask(top, "config", "--type=bool", "commit.gpgsign") == "true":
+        common.git("commit-tree", "-S", "-m", "x", tree, cwd=top)  # refused with git's own words
+    if not (some := [at for at in look.hooks(top) if at.name in HOOKS and at.name not in past]):
+        return
+    print(f"Asking your git hook{'s' * (len(some) > 1)} {names([at.name for at in some])}, in a copy, whether the new kit may come in. This takes as long as at a commit of yours.", flush=True)
+    _, sha, version, files = source
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        copy = Path(folder).resolve() / top.name
+        common.git("clone", "-q", "--shared", "--no-checkout", *(word for key in ("core.autocrlf", "core.eol") if (said := ask(top, "config", key)) for word in ("-c", f"{key}={said}")), top, copy)
+        common.git("checkout", "-q", "-B", "main", common.git("commit-tree", "-p", "HEAD", "-m", "x", tree, cwd=top), cwd=copy)
+        if said := common.read(common.work() / "kit/owner.json"):
+            common.write(copy / ".work/kit/owner.json", said)
+        paths = _lay(copy, {"version": version, "from": sha, "files": {path: hashed(text) for path, text in files.items()}}, files)
+        common.git("add", "-f", "-A", "--", *(path for path in paths if (copy / path).exists()), cwd=copy)
+        common.write(Path(folder) / "text", _title(version, sha) + "\n")
+        for at in some:
+            done = common.run(["git", "-c", f"core.hooksPath={at.parent}", "hook", "run", "--ignore-missing", at.name, *["--", Path(folder) / "text"] * (at.name == "commit-msg")], 900, cwd=copy)
+            if done.returncode:
+                lines = [line.strip() for line in (done.stdout + done.stderr).splitlines() if line.strip()]
+                common.refuse(f"your git hook {at.name} would refuse the new kit's commit: {' | '.join(lines[-4:]) or f'exit {done.returncode}'}",
+                              f"mend what it names, on main or on the branch of --with. The copy has no file that git ignores, such as node_modules: a hook that only misses one says yes at a real commit; any other one will refuse your later commits too. Then, or if you want it so, let only the kit's own commit by, once: the same line with --past-hook {at.name} at its end")
+
+
+def models_there(files, settings, then="Then run this again: a first deploy commits that file"):
+    """Refuses a project with a role whose model the coding tool here does not have: it would come in and send nothing.
+    `settings`: its `.kit/kit.json`, or what `kit move` is about to write there. `then`: after another one is named."""
+    if "roles/models.json" not in files:
+        return
+    from roles import roles as table
+    rows, known = (json.loads(files[f"roles/{part}.json"])[part] for part in ("roles", "models"))
+    for kits, own in (rows, settings.get("roles")), (known, settings.get("models")):
+        kits.update({name: {**kits.get(name, {}), **one} for name, one in (own or {}).items()})
+    bad, _ = table.faults({name: row for name, row in rows.items() if row.get("model") in known}, known)  # `kit roles gen` says `_`
+    if bad := [(why, fix) for why, fix, fails in bad if fails]:
+        common.refuse("; ".join(why for why, _ in bad), "sign in to its provider in OpenCode, or name another "
+                      + "; ".join(dict.fromkeys(fix for _, fix in bad)) + f". {then}")
+
+
 def _tools(top, files):
     if tuple(map(int, re.findall(r"\d+", common.git("--version"))[:2])) < (2, 38):
         common.refuse(f"{common.git('--version')} cannot compose a merge", "install git 2.38 or newer (macOS: brew "
@@ -143,6 +265,11 @@ def _tools(top, files):
         common.refuse(f"`{name}` on the path is not Python 3.10 or newer (the store's stub?)", "install Python, put it "
                       "first on the path", 2)
     common.engine().check()
+    load(top, files)
+
+
+def load(top, files):
+    """Refuses a kit with a guard that does not load, or without one that no shell command is safe without."""
     guards = look.guards(files)
     if missing := set(HARD) - set(guards):
         common.refuse(f"the kit has no guard {', '.join(sorted(missing))}", "deploy a commit that has it")
@@ -184,9 +311,19 @@ def _roles(files):
 
 
 def _unignored(top):
-    """Lines `.gitignore` lacks: work files and Python's own would make `main` dirty, and a dirty `main` stops a merge."""
-    return [line for line, probe in ((".work/", ".work/x"), ("__pycache__/", KIT + "__pycache__/x.pyc"))
-            if ask(top, "check-ignore", "-q", probe) is None or (ask(top, "check-ignore", "-v", probe) or "").startswith(".work/")]
+    """Lines `.gitignore` lacks: work files and Python's own would make `main` dirty, and a dirty `main` stops a merge; the owner's
+    profile is private. Only the project's own files count: what this computer alone hides, another clone would commit."""
+    def hidden(probe):
+        said = ask(top, "-c", "core.quotepath=off", "check-ignore", "--no-index", "-v", probe) or ""  # `--no-index`: also when git holds it already
+        where = said.split(":", 1)[0]
+        return where == ".gitignore" or where.endswith("/.gitignore") and not where.startswith((".work/", "/", "~"))
+    return [line for line, probe in look.IGNORED if not hidden(probe)]
+
+
+def held(top):
+    """Files that git holds although a line of the kit hides them: it goes on holding them, so somebody has to know."""
+    some = [line.replace("*.pyc", ":(glob)**/*.pyc").rstrip("/") for line, _ in look.IGNORED[:5]]
+    return sorted(filter(None, common.git("ls-files", "-z", "--", *some, cwd=top).split("\0")))
 
 
 # Writing
@@ -236,17 +373,22 @@ def _sweep(tree, theirs=()):
                 at.unlink(missing_ok=True)
 
 
-def commit(tree, paths, text):
-    staged, head = ((ask(tree, *call, "-z") or "").split("\0") for call in (["ls-files"], ["ls-tree", "-r", "--name-only", "HEAD"]))
+def commit(tree, paths, text, past=()):
+    staged, head = (common.git(*call, "-z", cwd=tree).split("\0") for call in (["ls-files"], ["ls-tree", "-r", "--name-only", "HEAD"] if look.born(tree) else ["ls-files"]))
     there = [p for p in paths if (tree / p).exists() or p in staged]
     if there:  # without a path git would take everything
         common.git("add", "-f", "-A", "--", *there, cwd=tree)
     there = [p for p in paths if (tree / p).exists() or p in head]  # a run that was cut off has staged them
     if there and ask(tree, "diff", "--cached", "--quiet", "--", *there) is None:
-        common.git("commit", "-q", "-m", text, "--", *there, cwd=tree)  # the paths keep what he has staged out of it
+        common.git("commit", "-q", *["--no-verify"] * bool(past), "-m", text, "--", *there, cwd=tree, permit=True)  # the paths keep what he has staged out of it
 
 
-def _first(top, manifest, files):
+def _title(version, sha):
+    return f"Add the kit {version} ({sha[:7]})."
+
+
+def _lay(top, manifest, files):
+    """All that the first commit of the kit holds, on the disk: its paths."""
     paths = _put(top, manifest, files, look.listed(top, KIT) | look.marked(top))  # `_clash` found them to be the kit's
     for path in (".kit/kit.json", ".kit/ci.json"):
         if not (top / path).exists():
@@ -257,8 +399,17 @@ def _first(top, manifest, files):
         end = b"\r\n" if b"\r\n" in old else b"\n"
         with open(path, "ab") as file:  # his bytes stay as they are, whatever their encoding
             file.write((end if old and not old.endswith(b"\n") else b"") + b"".join(line.encode() + end for line in lines))
-    commit(top, [*paths, *look.extras(top, look.in_head(top))], f"Add the kit {manifest['version']} "
-            f"({manifest['from'][:7]}).")
+    for path, text in look.ALONG.items():
+        if not (top / path).exists():
+            common.write(top / path, text)
+    # his own `.kit/kit.json` too: a refusal may have told him to name a model there, and a lane has only what is committed
+    return [*paths, ".kit/kit.json", *look.extras(top, look.in_head(top))]
+
+
+def _first(top, manifest, files, past=()):
+    commit(top, _lay(top, manifest, files), _title(manifest["version"], manifest["from"]), past)
+    if some := held(top):
+        print(f"kit: git still holds {names(some)}, which .gitignore hides. To take it out and keep the file: git rm --cached -- <file>", file=sys.stderr)
     try:
         look.inside(top, "try:\n    common.engine().timer()\nexcept common.Refused as e:\n    sys.exit(e.why)",
                     "the 5-minute timer")
@@ -281,15 +432,15 @@ def _batch(kit, manifest, old, files, was):
         n += 1  # that one is over: this version comes back
         name = f"kit-{version}-{sha[:7]}-{n}"
     folder = common.work() / name
-    call = [sys.executable, "-I", "-X", "utf8", common.main_checkout() / KIT / "kit.py"]
+    call = [sys.executable, "-I", "-X", "utf8", common.home() / KIT / "kit.py"]
     if not record:
         common.write(folder / "brief.md", f"# Kit {version}\n\n`kit deploy` made this batch and wrote every file in it. If "
-                     f"its gate is red, repair the cause in the kit or in the project's own files, never in `{KIT}`.\n")
+                     f"its gate is red, repair the cause in the kit or in the project's own files, never in `{KIT}`.\n\nFrom: `kit deploy`\n")
         own = common.engine().OWN
-        _say(call + ["start", name, "--title", f"Kit {version}", "--brief", folder / "brief.md", "--touch",
-                     ",".join((KIT, own["guarded"][0], own["generated"][0])), "--no-spawn"])
+        _say(call + ["own", name, "--title", f"Kit {version}", "--brief", folder / "brief.md", "--touch",
+                     ",".join((KIT, own["guarded"][0], *own["generated"])), "--no-spawn"])
     elif not record["tree"]:  # its start was cut off
-        _say(call + ["start", name])
+        _say(call + ["own", name])
     record = common.read(folder / "batch.json")
     tree = Path(record["tree"])
     commit(tree, _put(tree, manifest, files, was), f"Take the kit to {version} ({sha[:7]}).")
@@ -297,7 +448,8 @@ def _batch(kit, manifest, old, files, was):
            for a, b in ((old["from"], sha), (sha, old["from"]))]
     common.write(folder / "report.md", "\n".join([
         f"# Kit {old['version']} to {version}", "", "## What changed", log[0] or "- nothing new",
-        *(["", "Taken back:", log[1]] if log[1] else []), "", "## Try", "`kit status`", "", "## Removed tests", "none", ""]))
+        *(["", "Taken back:", log[1]] if log[1] else []), "", "## Try",
+        f"`{look.CALL}{KIT}kit.py status`", "", "## Removed tests", "none", "", "## Left out", "nothing", ""]))
     _say(call + ["ready", name])
     return f", batch {name}"
 

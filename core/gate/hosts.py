@@ -1,4 +1,4 @@
-"""Other machines a gate runs parts on (`REFERENCE.md`, "Hosts"): `hosts` in `.work/ci/machine.json`, each
+"""Other machines a gate runs parts on (`REFERENCE.md`, "Hosts"): `hosts` in `.git/vibecode/machine.json`, each
 `{"name", "ssh", "folder", "os"}`; a part in `ci.json` with `"host": "<name>"` runs there. Per run the sha's tree goes
 over ssh (`git archive`, nothing to fetch or push), the part's `cmd` runs in `<folder>/runs/<sha8>-<part>`, and its
 JUnit comes back into the export, read like a local part's. The host side is `HOST`, a sh script sent each time:
@@ -23,7 +23,7 @@ SSH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._@:-]*")  # an ssh target: never a lea
 LOOK_S = 60  # `look`, `fetch` and `clean`: a host that answers takes seconds
 FIX = ("`ssh {ssh} true` must work with no prompt (its key in the ssh agent, the host in ~/.ssh/config), or drop "
        "the host's parts with --no-remote")
-WHERE = "add it to `hosts` in .work/ci/machine.json: {\"name\": \"<name>\", \"ssh\": \"<ssh target>\", \"folder\": " \
+WHERE = "add it to `hosts` in " + core.PLACE + ": {\"name\": \"<name>\", \"ssh\": \"<ssh target>\", \"folder\": " \
         "\"<folder under its home>\", \"os\": \"linux|darwin|..\"}"
 
 
@@ -272,5 +272,5 @@ def check(config: dict, run=subprocess.run) -> tuple[list[str], int]:
              and p["host"] not in names]
     lines += [look(h, run) for h in listed]
     if not lines:
-        return ["HOSTS none: no part runs on another machine (`hosts` in .work/ci/machine.json, `host` on a part)"], 0
+        return [f"HOSTS none: no part runs on another machine (`hosts` in {core.PLACE}, `host` on a part)"], 0
     return lines, int(any(" ok " not in f"{line} " for line in lines))

@@ -43,7 +43,8 @@ class Menu(unittest.TestCase):
             (["right", "left", "enter"], []), (["enter"], []), (["right", "down", "enter"], []), (["right", "esc", "enter"], []),
             (["right", "q"], ["quit"]), (["esc"], ["quit"]), (["quit"], ["quit"]), (["x", "", "back"], []),
             (["down", "right", "enter"], [("top_model", "big")]), (["down", "left", "right", "enter"], [("top_model", "small")]),
-            (["up", "right", "enter"], [("ship", "auto")]), (["up", "right", "right", "enter"], [("ship", "auto")]),
+            ([*["down"] * 3, "right", "enter"], [("ship", "auto")]), ([*["down"] * 3, "right", "right", "enter"], [("ship", "request")]),
+            ([*["down"] * 4, "left", "enter"], [("stop_at", 90)]), ([*["down"] * 6, "right", "right", "enter"], [("context", 450000)]), (["up", "right", "enter"], [("notice", "off")]),
             ([*folder, *["back"] * 20, *'"D:/my q é"', "enter", "q"], [("vault", "D:/my q é"), "quit"]),
             ([*folder, "x", "esc", "q"], ["quit"]), ([*folder, *["back"] * 20, "enter"], []), ([*folder, "enter"], []), ([*folder, "x", "quit"], ["quit"]),
         ]
@@ -60,6 +61,12 @@ class Menu(unittest.TestCase):
                 self.assertEqual((s["rows"][0]["value"], s["rows"][0]["draft"], s["note"][0]), (value, None, why is None))
                 self.assertIn(why or "5", s["note"][1])
 
+    def test_a_setting_nobody_knows_yet_keeps_what_counts_without_it(self):
+        s = {**state(), "at": 4}
+        menu.press(s, "left")
+        menu.save(s, lambda key, value: ("gate: no such setting; fix: x", None))
+        self.assertEqual((s["rows"][4]["value"], s["note"]), (95, (False, "gate: no such setting; fix: x")))
+
     def test_saved_is_said_only_of_what_can_be_read_back(self):
         for prints, code, holds, note in (("", 0, [4, 5], None), ("", 0, [4, 4], "kit owner set"), ("gate: no; fix: ask", 1, [4, 4], "gate: no; fix: ask")):
             with self.subTest(prints, holds=holds):
@@ -70,7 +77,7 @@ class Menu(unittest.TestCase):
                 self.assertIn(note, why) if note else self.assertIsNone(why)
 
     def test_the_screen(self):
-        for keys, says in (([], "‹ 4 ›"), (["right"], "‹ 5 ›"), (["down"], "‹ no limit ›"), (["up"], "‹ ships when I say so ›"), (["down", "down", "enter", "x"], ".work/vaultx█")):
+        for keys, says in (([], "‹ 4 ›"), (["right"], "‹ 5 ›"), (["down"], "‹ no limit ›"), (["down"] * 3, "‹ ships when I say so ›"), (["down"] * 6, "‹ 350,000 tokens ›"), (["down"] * 7, "‹ on ›"), (["down", "down", "enter", "x"], ".work/vaultx█")):
             for width in (100, 30):
                 with self.subTest(keys, width=width):
                     s = state()

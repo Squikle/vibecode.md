@@ -1,4 +1,5 @@
-"""A role starts when a batch reaches the state its entry in roles.json names in `on`."""
+"""A role starts when a batch reaches the state its entry in roles.json names in `on`. The reviewer is asked again
+at the same commit when the report is new since its review."""
 RULE = "start"
 
 
@@ -7,10 +8,12 @@ def look(batches, engine, now):
     busy = {s["id"] for s in batches.sessions.values() if s["busy"]}
     for x in batches:
         for name, role in roles.items():
-            if role["on"] != x["state"] or x["level"] in role.get("unless_level", ()) \
+            answers = role.get("reviews") and (x["ready"] or {}).get("answers")
+            if role["on"] != x["state"] or x["level"] in role.get("unless_level", ()) and not answers \
                     or role.get("reviews") and not x["review_owed"] \
                     or engine and engine.session_id(name, x["id"]) in busy:
                 continue
-            out.append({"key": f"start:{x['id']}:{x['mark']}:{name}", "what": f"{name} started",
-                        "act": ("kit", "spawn", name, x["id"])})
+            again = f"The report is new since review {answers}, at the same commit. Judge what the builder wrote there"
+            out.append({"key": f"start:{x['id']}:{x['mark']}:{name}" + (f":{answers + 1}" if answers else ""),
+                        "what": f"{name} started", "act": ("kit", "spawn", name, x["id"], *(("--note", again) if answers else ()))})
     return out

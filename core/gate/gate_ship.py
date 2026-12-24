@@ -4,8 +4,12 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
+import importlib.util
 import json
 import os
+import re
+import shlex
+import shutil
 import subprocess
 import time
 import uuid
@@ -197,9 +201,10 @@ class ShipError(Exception):
 def ship(sha: str, a, config: dict) -> str:
     """`main` published at this very sha, which has passed its gate; HEAD may have moved on. In order: fetch, the
     refusals (`latest`, `not_ready`, `elsewhere`), the push of the sha (never forced, no other ref), the deploy (not for a
-    docs-only diff) and its health check, the remote's fast-forward. What follows the push is owed (`owed`) from before
-    the push until it worked, by whichever ship comes next. One line, its third word the outcome (`exit_of_ship`)."""
-    short, cfg, steps = sha[:8], config.get("ship") or {}, []
+    docs-only diff) and its health check, or the one restart of the app that follows `main` (`follows`), the remote's
+    fast-forward. What follows the push is owed (`owed`) from before the push until it worked, by whichever ship comes
+    next. One line, its third word the outcome (`exit_of_ship`)."""
+    short, cfg, steps, said = sha[:8], config.get("ship") or {}, [], ""
     tree = Path(cfg.get("tree") or core.main_checkout(config["main"]) or config["main"])
     os.environ["VIBECODE_MAIN"] = "1"  # main_hook.mjs's permit for the push of `main`
     out, branch, result = core.out_dir(config), core.trunk(tree), None
@@ -244,6 +249,13 @@ def ship(sha: str, a, config: dict) -> str:
     if config.get("_unread"):
         return (f"SHIP {short} CONFIG: {config['_unread']}, so its deploy is not known: nothing pushed; correct that file "
                 f"there, then ship again")
+    try:
+        app, later = follows(tree, Path(config["main"]))
+    except Exception as e:  # noqa: BLE001 - its own `Wrong`, or what else keeps that file from being read
+        return f"SHIP {short} CONFIG: {e}: nothing pushed"
+    publish, wrong = ("", "") if app else publishes(cfg.get("deploy"), sha, tree, config)
+    if wrong:
+        return f"SHIP {short} CONFIG: `ship.deploy` {wrong}: nothing pushed"
     if "origin" not in core.run(["git", "remote"], cwd=str(tree)).stdout.split():  # ship pushes there: nothing done yet
         return (f"SHIP {short} NO REMOTE: {tree} has no git remote `origin`, so there is nowhere to push; add it "
                 f"(`git remote add origin <url>`), then ship again")
@@ -258,7 +270,7 @@ def ship(sha: str, a, config: dict) -> str:
             raise ShipError("fetch", "git fetch failed: " + ((fetched.stderr or "").strip().splitlines() or ["?"])[0])
         result, why = latest(out, short, sha)
         pushed, debts = under(sha, there, tree), owed(out)
-        does = {"deploy": bool(cfg.get("deploy")), "remote": has_remote(config)}
+        does = {"deploy": bool(app or cfg.get("deploy")), "remote": has_remote(config)}
         owes = {step for step, at in debts if does.get(step) and under(at, sha, tree)}
         already = f"in origin/{branch} already"
         if pushed and not owes:
@@ -272,18 +284,18 @@ def ship(sha: str, a, config: dict) -> str:
         if why.startswith("RUNNING"):
             return f"SHIP {short} NOT-NOW: {now}{why}"
         if pushed:  # it passed a gate to get there; a later one that ended without an answer says nothing against it
-            if red := red_since(out, sha) or ("the gate said " + result["verdict"] if (result or {}).get("verdict") in
+            if red := red_since(out, sha, result) or ("the gate said " + result["verdict"] if (result or {}).get("verdict") in
                                               ("NEW-RED", "ERROR") else ""):
                 return f"SHIP {short} NOT-GREEN: {now}{red}"
         elif why:
             return f"SHIP {short} NOT-GATED: {why}; run `kit gate run {short} --base origin/{branch}` again"
         elif refused := not_ready(sha, tree, result, config, getattr(a, "config", None)) or elsewhere(short, tree, branch, ask):
             return refused
-        elif red := red_since(out, sha):
+        elif red := red_since(out, sha, result):
             return f"SHIP {short} NOT-GREEN: {red}"
         files = [] if pushed else core.changed_files(sha, there, cwd=tree)
-        due = bool(cfg.get("deploy")) and ("deploy" in owes or any(not core.matches(f, config["docs_only"]) for f in files))
-        if due and (head := core.git("rev-parse", "HEAD", cwd=tree)) != sha:
+        due = does["deploy"] and ("deploy" in owes or any(not core.matches(f, config["docs_only"]) for f in files))
+        if due and (head := core.git("rev-parse", "HEAD", cwd=tree)) != sha and not (later and under(sha, head, tree)):
             return (f"SHIP {short} NOT-NOW: {now}the deploy needs {tree} at this sha, it is at {head[:8]}; nothing "
                     f"{'deployed' if pushed else 'pushed'}; gate and ship {head[:8]}")
         if not pushed:
@@ -297,8 +309,16 @@ def ship(sha: str, a, config: dict) -> str:
             step("look", look, env=core.git_env())  # the push itself moved `there`, also when it went to a `pushurl`
             if not a.dry_run and not under(sha, there, tree):
                 raise ShipError("look", f"origin/{branch} does not hold it after the push: see where `git remote -v` pushes")
-        if due:
-            step("deploy", cfg["deploy"], shell=True)
+        if due and app:
+            step("deploy", ["kit", "app", "run"]) if a.dry_run else steps.append("deploy")
+            code, said = (0, "") if a.dry_run else app(sha)
+            if code == 3:
+                return f"SHIP {short} NOT-SURE: {already}, its deploy still owed: {said}; then ship it again"
+            if code:
+                raise ShipError("deploy", said)
+            paid("deploy")
+        elif due:
+            step("deploy", publish, shell=isinstance(publish, str))
             if cfg.get("health") and not a.dry_run:
                 healthy(cfg["health"])
             paid("deploy")
@@ -314,6 +334,7 @@ def ship(sha: str, a, config: dict) -> str:
     line = (f"SHIP {short} OK {already + ':' if pushed else f'pushed={short}'} deploy={deployed} remote={remote}"
             + (f" new-flaky={','.join(f['part'] + ':' + f['id'] for f in flaky)} (list it in .kit/known-reds.json)" if flaky else "")
             + (f" old={','.join(old)} (list each: its `listing` in .work/ci/{short}.json)" if old else "")
+            + (f" ({said})" if said else "")
             + (" (dry run: nothing changed)" if a.dry_run else ""))
     if not record(shipped={"summary": f"{short} deploy={deployed}", "line": line, "steps": steps}):
         line += " (not noted in its result: a newer gate of this sha has begun)"
@@ -338,7 +359,7 @@ def owe(out: Path, debts: list[tuple[str, str]]) -> None:
 
 def exit_of_ship(line: str) -> int:
     """0 shipped, or in `origin/main` already; 3 not now: a gate of it runs, or a deploy is due and the checkout moved
-    on; else 1."""
+    on; else 1, NOT-SURE too: somebody has to look, the next ship does not settle it."""
     return {"OK": 0, "NOT-NOW": 3}.get(line.split()[2].strip(":"), 1)
 
 
@@ -351,23 +372,29 @@ def no_main(short: str, branch: str) -> str:
     return f"SHIP {short} NO MAIN: origin has no branch `{branch}`; its first push is made by hand"
 
 
-def red_since(out: Path, sha: str) -> str:
-    """Why a passed gate of the sha does not count: a red of it is open, or came after that gate had begun
+def rerun(sha: str, result: dict | None) -> str:
+    """The command of the sha's next gate, up to its `--base`. After a gate of every part, one of every part again: it may
+    have been one because a plain gate leaves something untested (`unrun`), and then asks for `--all`."""
+    return f"kit gate run {sha[:8]}" + (" --all" if (result or {}).get("mode") == "all" else "")
+
+
+def red_since(out: Path, sha: str, result: dict | None) -> str:
+    """Why the passed gate `result` of the sha does not count: a red of it is open, or came after that gate was planned
     (`core.outdone`). An `--only` run's red too."""
     path = out / f"{sha[:8]}.red"
     found = core.reds(path)
     if names := sorted({e["part"] or "a line that cannot be read" for e in core.against(found)}):
-        return (f"a red of it is open ({', '.join(names)}; {path}) until that part passes; run `kit gate run {sha[:8]}` again "
+        return (f"a red of it is open ({', '.join(names)}; {path}) until that part passes; run `{rerun(sha, result)}` again "
                 f"with the same `--base`: it runs it whole")
     if not core.outdone(out / f"{sha[:8]}.json"):
         return ""
-    return (f"a newer run of it was red ({found[-1]['part']}, {path}); run `kit gate run {sha[:8]}` again with the same "
+    return (f"a newer run of it was red ({found[-1]['part']}, {path}); run `{rerun(sha, result)}` again with the same "
             f"`--base`")
 
 
 def over(out: Path, sha: str, result: dict) -> str:
     """The line over a whole run's passed result that does not count (`red_since`), else ""."""
-    red = red_since(out, sha) if result["verdict"] in core.SHIPPABLE else ""
+    red = red_since(out, sha, result) if result["verdict"] in core.SHIPPABLE else ""
     return red and f"GATE {sha[:8]} NOT-GREEN: {red}"
 
 
@@ -430,7 +457,7 @@ def late_red(sha: str, result: dict, config: dict, tree: Path) -> str:
     why = ("noted after its gate was planned" if "below" in result else
            "and its result, of an older core/gate, does not say whether its gate knew that")
     return (f"SHIP {short} NOT-GREEN: a commit below it, {late[0]['sha'][:8]}, is red in "
-            f"{late[0]['part'] or 'a line that cannot be read'}{more}, {why}; run `kit gate run {short} --base {there}` again: "
+            f"{late[0]['part'] or 'a line that cannot be read'}{more}, {why}; run `{rerun(sha, result)} --base {there}` again: "
             f"it looks at that")
 
 
@@ -439,7 +466,7 @@ def not_ready(sha: str, tree: Path, result: dict | None, config: dict, machine: 
     `origin/main` moved, an earlier merge no gate tested, a red below it (`late_red`), old reds
     judged at another base. "" when it may ship."""
     short, branch = sha[:8], core.trunk(tree)
-    there, again = f"refs/remotes/origin/{branch}", f"run `kit gate run {short} --base origin/{branch}` first"
+    there, again = f"refs/remotes/origin/{branch}", f"run `{rerun(sha, result)} --base origin/{branch}` first"
     if not under(sha, f"refs/heads/{branch}", tree):
         return f"SHIP {short} NOT-IN-MAIN: `{branch}` does not hold this sha; merge it first"
     if not result or result.get("sha") != sha or result.get("mode") == "only":
@@ -467,6 +494,65 @@ def not_ready(sha: str, tree: Path, result: dict | None, config: dict, machine: 
             return (f"SHIP {short} NOT-GREEN: {n_old} old red(s) judged at {(result.get('old_base') or 'no base')[:8]}, "
                     f"not at origin/{branch}'s {shipped[:8] or '(none)'}: gate it again")
     return ""
+
+
+def follows(tree: Path, main: Path):
+    """The owner's app has its own way to start (`up` in `.kit/app.json`): the call that has it run at least a given sha,
+    in one restart with the one that a merge asked for. It gives (0, "" or a word more), (1, why not) or (3, why it is not sure).
+    None: `ship.deploy` does it, as ever.
+    And whether it may run a later one: only an app that follows `main` would have had that anyway."""
+    file = Path(__file__).resolve().parents[1] / "app" / "follow.py"
+    if not file.is_file():
+        return None, False
+    spec = importlib.util.spec_from_file_location("app_follow", file)
+    follow = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(follow)
+    place = follow.Place(tree, tree / ".kit" / "app.json", main / ".work" / "app")
+    if not (conf := follow.settings(place)):
+        return None, False
+    then = follow.walk(conf, file.parents[1] / "kit.py")
+    return (lambda sha: follow.publish(place, sha, then)), conf["follows"]
+
+
+WORD = re.compile(r"\{(id|says)\}")
+SHELL = re.compile(r"[|;<>&$`]")
+
+
+def publishes(command: str | None, sha: str, tree: Path, config: dict) -> tuple[str | list[str], str]:
+    """(the project's publish command, what is wrong with it). One that has `{id}` or `{says}` gets the name of the newest job
+    in the sha and what it brings, each as a single argument to the program itself: no shell reads the words. Any other
+    command goes to a shell, as ever."""
+    if not command or not WORD.search(command):
+        return command or "", ""
+    if odd := SHELL.search(command):
+        return "", f"has {{id}} or {{says}}, so no shell runs it, and it needs one for `{odd[0]}`; put that into a script and name the script"
+    try:
+        program, *args = shlex.split(command) if os.name != "nt" else [x.replace('"', "") for x in shlex.split(command, posix=False)]
+    except ValueError as e:
+        return "", f"cannot be read: {e}"
+    found = shutil.which(str(tree / program) if re.search(r"[/\\]", program) else program)  # an absolute one stays as it is
+    if not found:
+        return "", f"names {program}, and there is no such program"
+    if found.lower().endswith((".cmd", ".bat")):
+        return "", f"has {{id}} or {{says}}, and {found} is run by a shell that would read the words; name the program behind it, as `node <file>`"
+    words = dict(zip(("id", "says"), newest(sha, tree, config)))
+    return [found, *(WORD.sub(lambda m: words[m[1]], x) for x in args)], ""
+
+
+def newest(sha: str, tree: Path, config: dict) -> tuple[str, str]:
+    """(the job, what it brings) of the top entry in the sha's list of merges; without one the commit speaks for itself."""
+    try:
+        docs = json.loads((tree / ".kit" / "kit.json").read_text(encoding="utf-8-sig")).get("docs_folder") or "docs"
+    except (OSError, ValueError):
+        docs = "docs"
+    file = docs.replace("\\", "/").strip("/") + "/MERGES.md"
+    text = core.run(["git", "show", f"{sha}:{file}"], cwd=str(tree)).stdout or ""
+    if file.startswith(".work/") and (core.home(config) / file).is_file():  # docs that git never sees
+        text = (core.home(config) / file).read_text(encoding="utf-8", errors="replace")
+    if (entry := re.search(r"^### [^\n]* · (\S+) · \w{7,40}\s*$(.*?)(?=^### |\Z)", text, re.M | re.S)) and \
+            (what := re.search(r"^- \*\*What:\*\*[ \t]*(\S.*?)\s*$", entry[2], re.M)):
+        return entry[1], what[1]
+    return sha[:8], core.run(["git", "log", "-1", "--format=%s", sha, "--"], cwd=str(tree)).stdout.strip()
 
 
 def healthy(url: str) -> None:

@@ -1,5 +1,6 @@
 """`kit gate ship <sha>` against a bare repository on this disk: what is pushed, what is refused, what a repeat does."""
 import contextlib
+import http.server
 import io
 import json
 import os
@@ -7,6 +8,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 from pathlib import Path
@@ -259,6 +262,7 @@ class Ship(unittest.TestCase):
                 ("its main is gone", "gone", "NO MAIN", 1, None),
                 ("a push goes to another place", "pushurl", "PUSH-URL", 1, self.m0),
                 ("another place that stands at the same commit", "twin", "FAIL look", 1, self.m0),
+                ("another place that stands at another one", "fork", "PUSH-URL", 1, self.m0),
                 ("the same place by another name", "alias", "OK pushed", 0, self.m1),
                 ("origin does not answer", "away", "FAIL fetch", 1, None)):
             with self.subTest(name):
@@ -266,7 +270,7 @@ class Ship(unittest.TestCase):
                 self.gated(self.m1, since=self.m0)
                 self.repo.git("push", "-q", "origin", f"{self.m1}:refs/heads/main")
                 self.assertEqual(self.repo.git("rev-parse", "refs/remotes/origin/main"), self.m1)
-                if change in ("narrow", "back", "pushurl", "twin", "alias"):
+                if change in ("narrow", "back", "pushurl", "twin", "fork", "alias"):
                     core.git("update-ref", "refs/heads/main", self.m0, cwd=self.origin)
                 if change == "narrow":
                     self.repo.git("config", "remote.origin.fetch", "+refs/heads/x*:refs/remotes/origin/x*")
@@ -275,8 +279,10 @@ class Ship(unittest.TestCase):
                 elif change == "pushurl":
                     core.git("init", "-q", "--bare", "--template=", "-b", "main", str(self.root / "away.git"), cwd=self.root)
                     self.repo.git("remote", "set-url", "--push", "origin", "../away.git")
-                elif change == "twin":
+                elif change in ("twin", "fork"):
                     shutil.copytree(self.origin, self.root / "twin.git")
+                    if change == "fork":
+                        core.git("update-ref", "refs/heads/main", self.m1, cwd=self.root / "twin.git")
                     self.repo.git("remote", "set-url", "--push", "origin", "../twin.git")
                 elif change == "alias":
                     self.repo.git("remote", "set-url", "--push", "origin", str(self.origin))
@@ -353,6 +359,92 @@ class Ship(unittest.TestCase):
                 line, got = self.ship(self.m1, deploy=deploy)
                 self.assertEqual(len(ran.read_text()), 2 if name == "a dry run" else runs, line)
                 self.assertIn("in origin/main", failed)
+
+    def test_the_publish_command_gets_the_job_and_what_it_brings(self):
+        """Each as one argument, unchanged; a command that cannot take them so is refused before anything is pushed."""
+        says, got, script = 'Säve "all" & more > x; $HOME %PATH% \'now\'', self.root / "argv", self.root / "publish it.py"
+        script.write_text(f"import json, sys\njson.dump(sys.argv[1:], open({str(got)!r}, 'w'))\n", encoding="utf-8")
+        run, entry = f'"{sys.executable}" "{script}"', "### 2026-12-23 10:00 · {} · 1234abcd\n- **What:** {}\n- **Try:** x\n\n"
+        head = self.repo.commit("m3", {"a.py": "3", "docs/MERGES.md": "# Merges\n\n" + entry.format("job-a", says) + entry.format("old", "old")})
+        self.gated(self.m1, since=self.m0), self.gated(head, mode="all")
+        (self.root / "p.cmd").write_text("")
+        for command, said in ((run + " {id} && echo", "needs one for `&`"), ("no-such-program {says}", "there is no such program"),
+                              (run + ' {id} "', "cannot be read"), *([(f'"{self.root / "p.cmd"}" {{id}}', "run by a shell")] if os.name == "nt" else [])):
+            with self.subTest(command):
+                line, code = self.ship(head, deploy=command)
+                self.assertEqual((said in line, "nothing pushed" in line, code, self.there()), (True, True, 1, self.m0), line)
+        self.repo.git("checkout", "-q", "--detach", self.m1)
+        for sha, want in (self.m1, ["--id=" + self.m1[:8], self.repo.git("log", "-1", "--format=%s", self.m1).strip(), "a b"]), (head, ["--id=job-a", says, "a b"]):
+            with self.subTest(want):
+                self.repo.git("checkout", "-q", "--detach", sha)
+                line, code = self.ship(sha, deploy=run + ' --id={id} {says} "a b"')
+                self.assertEqual((code, json.loads(got.read_text(encoding="utf-8")), self.there()), (0, want, sha), line)
+
+    def test_the_app_that_follows_main(self):
+        """With `up` in `.kit/app.json`: a merge and a publish right after it give one restart, with the last state."""
+        app, ran = self.repo.root / ".kit/app.json", self.root / "ran"
+        follow = Path(gate_ship.__file__).parents[1] / "app/follow.py"
+        up = self.root / "up.py"
+        up.write_text(f"import pathlib, sys, time\nran = pathlib.Path({str(ran)!r})\nran.open('a').write(pathlib.Path('a.py').read_text())\n"
+                      f"time.sleep(1)\nsys.exit('no room' if pathlib.Path({str(self.root / 'bad')!r}).exists() else 0)\n", encoding="utf-8")
+        head = self.repo.commit("m3", {"a.py": "3", ".kit/app.json": json.dumps({"up": f'"{sys.executable}" -I "{up}"', "follows": True}), ".gitignore": ".work/\n"})
+        self.gated(self.m1), self.gated(head, mode="all")
+        starts = lambda: ran.read_text() if ran.exists() else ""
+        line, got = self.ship(head, dry=True, deploy="never")
+        self.assertEqual((got, starts(), self.there()), (0, "", self.m0), line)
+        subprocess.run([sys.executable, "-I", str(follow), "kick", "--top", str(self.repo.root), "--settings", str(app), "--out", str(self.repo.root / ".work/app")], check=True)
+        line, got = self.ship(self.m1, deploy="never", health="http://127.0.0.1:9/")  # the checkout is past it, and holds it
+        self.assertEqual((got, starts(), self.there()), (0, "3", self.m1), line)
+        self.assertIn("deploy=yes", line)
+        self.assertEqual((self.ship(head)[1], starts(), self.there()), (0, "3", head))  # it runs that already
+        for name, act, said in (("it fails", (self.root / "bad").touch, "FAIL deploy: `up` ended with 1: no room; it is in origin/main, its deploy still owed"),
+                                ("paid", (self.root / "bad").unlink, "deploy=yes")):
+            with self.subTest(name):
+                act()
+                if name == "it fails":
+                    head = self.repo.commit("m4", {"a.py": "4"})
+                    self.gated(head)
+                line, got = self.ship(head)
+                self.assertIn(said, line)
+        self.assertEqual(starts(), "344")
+        self.assertIn("(the app does not tell its version, so this is what was started, not what was seen)", line)
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler) as old:  # it answers all the time
+            threading.Thread(target=old.serve_forever).start()
+            spec = json.loads(app.read_text()) | {"url": f"http://127.0.0.1:{old.server_port}"}
+            head = self.repo.commit("m5", {"a.py": "5", ".kit/app.json": json.dumps(spec)})
+            self.gated(head, mode="all")
+            for name in ("the push", "again"):  # not known: neither done nor failed, and still owed
+                with self.subTest(name):
+                    line, got = self.ship(head)
+                    self.assertEqual((self.word(line), got, self.there()), ("NOT-SURE", 1, head), line)
+                    self.assertIn("its deploy still owed: not sure which version runs", line)
+            old.shutdown()
+        app.write_text("{", encoding="utf-8")
+        there, head = self.there(), self.repo.commit("m6", {"a.py": "6"})
+        self.gated(head)
+        line, got = self.ship(head)
+        self.assertEqual((self.word(line), got, self.there()), ("CONFIG", 1, there), line)
+        self.assertIn("app.json is not valid JSON", line)
+
+    def test_a_publish_of_an_app_that_does_not_follow(self):
+        """It never starts a later state, whose gate may not have run. And one that does runs the Try steps, as after a merge."""
+        spec = {"up": f'"{sys.executable}" -c pass', "walk": "x {spec}"}
+        head = self.repo.commit("m3", {"a.py": "3", ".kit/app.json": json.dumps(spec), ".gitignore": ".work/\n"})
+        self.gated(self.m1)
+        line, got = self.ship(self.m1)
+        self.assertEqual((self.word(line), self.there()), ("NOT-NOW", self.m0), line)
+        kit = self.root / "kit"
+        (kit / "walk").mkdir(parents=True), (kit / "walk/cli.py").touch()
+        (kit / "kit.py").write_text("import sys\nfrom pathlib import Path\nPath(sys.argv[0]).with_name('walked').write_text(' '.join(sys.argv[1:]))\n")
+        shutil.copytree(Path(gate_ship.__file__).parents[1] / "app", kit / "app")
+        with mock.patch.object(gate_ship, "__file__", str(kit / "gate/gate_ship.py")):
+            app, later = gate_ship.follows(self.repo.root, self.repo.root)
+        self.assertEqual((app(head)[0], later), (0, False))
+        for _ in range(100):
+            if (kit / "walked").exists() and (kit / "walked").read_text():
+                break
+            time.sleep(0.1)
+        self.assertEqual((kit / "walked").read_text(), "walk main")
 
     def test_an_owed_deploy_goes_with_the_next_commit(self):
         """m2 changes documents only; without the deploy of m1 the site would stay without it."""

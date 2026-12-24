@@ -30,10 +30,11 @@ GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=fal
 class Repo:
     """A scratch repository on `main`; `commit` adds only the files it is given (`.work/` stays untracked)."""
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, new: bool = True):
         self.root = root
-        root.mkdir(parents=True, exist_ok=True)
-        self.git("init", "-q", "--template=", "-b", "main")
+        if new:
+            root.mkdir(parents=True, exist_ok=True)
+            self.git("init", "-q", "--template=", "-b", "main")
 
     def git(self, *args) -> str:
         return subprocess.run(["git", "-C", str(self.root), *GIT_ID, *args], capture_output=True, text=True,
@@ -44,7 +45,7 @@ class Repo:
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_text(text, encoding="utf-8")
         if files:
-            self.git("add", *files)
+            self.git("add", "-f", *files)
         self.git("commit", "-q", "--allow-empty", "-m", msg)
         return self.git("rev-parse", "HEAD")
 

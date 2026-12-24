@@ -1,5 +1,6 @@
 """roles.py: the table with a project's own part over it, and the agent files made from it."""
 import contextlib
+import fnmatch
 import json
 import os
 import shutil
@@ -10,17 +11,30 @@ from unittest import mock
 import common
 from engine import fake, opencode
 from roles import roles
-from world import CORE, Project
+from world import CORE, Project, git
 
 NEW = {"model": "sonnet-5.6", "effort": "high", "edit": [".work/**"]}
 READ = {**NEW, "edit": []}
 BAN = {"shell": "npm ci", "why": "all lanes share node_modules; name the package in report.md"}
+MADE = {name for name, role in common.read(CORE / "roles/roles.json")["roles"].items() if "model" in role}  # they get an agent file
+WROTE = f"ROLES {len(MADE)} written"
 UNSEEN = "models not checked: the coding tool gives no list of them"
 FINE = [  # (what a project adds, the role, the key, what holds then)
-    ({"builder": {"deny": [BAN, "webfetch", "question"]}}, "builder", "deny", ["question", BAN, "webfetch"]),
+    ({"builder": {"deny": [BAN, "webfetch", "browser", "question"]}}, "builder", "deny", ["question", BAN, "webfetch", "browser"]),
+    *[({"builder": {"deny": [{"shell": shell, "why": "x"}]}}, "builder", "deny", ["question", {"shell": shell, "why": "x"}]) for shell in (
+        "git clean -*x*", "python*tools?up.py", "bash * -c", "curl *a=1&b=2*", "python -c *os.system(*", "docker compose down *-v*", "chat *--confirm")],
+    ({"builder": {"deny": [{**BAN, "but": ["npm ci --prefix .work/*"]}]}}, "builder", "deny", ["question", {**BAN, "but": ["npm ci --prefix .work/*"]}]),
     ({"builder": {"model": "sonnet-5.6", "effort": "low"}}, "builder", "model", "sonnet-5.6"),
-    ({"reader": READ, "reviewer": {"may_spawn": ["reader"]}}, "reviewer", "may_spawn", ["reader"]),
+    ({"reader": READ, "reviewer": {"may_spawn": ["reader"]}}, "reviewer", "may_spawn", ["helper", "reader"]),
     ({"judge": NEW}, "judge", "edit", [".work/**"]),
+    ({"judge": {**NEW, "color": "#A07cff"}}, "judge", "color", "#A07cff"),
+    ({"builder": {"color": "#a07cff"}}, "builder", "color", "#a07cff"),
+    ({"judge": NEW, "reviewer": {"may_spawn": ["judge"]}}, "reviewer", "may_spawn", ["helper", "judge"]),
+    ({"judge": {**NEW, "when": "a verdict is asked", "gives": "yes or no"}}, "judge", "when", "a verdict is asked"),
+    ({"auditor": {"model": "opus-5.6", "his": "2026-01-10"}}, "auditor", "model", "opus-5.6"),
+    ({"designer": {"kinds": {"visuals": {"model": "sonnet-5.6", "his": "2026-01-10"}}}}, "designer-visuals", "model", "sonnet-5.6"),
+    ({"designer": {"kinds": {"visuals": {"model": "sonnet-5.6", "effort": "low"}}}}, "designer-visuals", "effort", "low"),
+    ({"hand": {"kinds": {"lists": {"model": "haiku-5.5"}}}}, "designer", "may_spawn", ["hand", "hand-lists", "helper"]),
 ]
 WRONG = [  # (what a project adds, what the refusal says)
     ({"builder": {"agent": {"delete_guard": False}}}, "cannot set agent.delete_guard"),
@@ -31,6 +45,8 @@ WRONG = [  # (what a project adds, what the refusal says)
     ({"build": {"deny": [BAN]}}, "the owner's own chat"),
     ({"judge": {**NEW, "on": "checking"}}, "cannot set on"),
     ({"judge": {**NEW, "default": True}}, "cannot set default"),
+    ({"judge": {**NEW, "chat": True}}, "cannot set chat"),
+    ({"vibecode-expert": {"kit": ["move"]}}, "cannot set kit"),
     ({"builder": {"reviews": True}}, "cannot set reviews"),
     ({"builder": {"brief_tokens": 9000}}, "cannot set brief_tokens"),
     ({"reviewer": {"unless_level": ["full"]}}, "cannot set unless_level"),
@@ -43,6 +59,10 @@ WRONG = [  # (what a project adds, what the refusal says)
     ({"builder": {"deny": BAN}}, "'deny' holds a wrong value"),
     ({"builder": {"deny": [{"shell": "npm ci"}]}}, 'a "why"'),
     ({"builder": {"deny": [{"shell": "npm ci", "why": " "}]}}, 'a "why"'),
+    *[({"builder": {"deny": [{"shell": shell, "why": "x"}]}}, says) for shell, says in (
+        ("*", "names no program"), ("?* -c", "names no program"), ("-c", "can never fit"), ("*-c x", "can never fit"), ("npm ci; ls", "can never fit, for 'ci;'"),
+        ("bash|sh -c", "can never fit"), ("git commit -m 'x' *", "can never fit"))],
+    *[({"builder": {"deny": [{**BAN, "but": but}]}}, says) for but, says in (([], 'a "why"'), ("npm ci x", 'a "why"'), ([" "], 'a "why"'), (["* x"], "names no program"), (["npm ci; ls"], "can never fit"))],
     ({"builder": {"deny": ["npm ci"]}}, "a ban on 'npm ci' does nothing"),
     ({"builder": {"deny": ["websarch"]}}, "websearch"),
     ({"builder": {"deny": ["write"]}}, '"edit" is its name'),
@@ -50,10 +70,32 @@ WRONG = [  # (what a project adds, what the refusal says)
     ({"builder": {"model": "gpt"}}, "no model gpt"),
     ({"builder": {"model": "fable-5.2"}}, "stronger than the kit's opus-5.6"),
     ({"builder": {"effort": True}}, "'effort' holds a wrong value"),
+    ({"builder": {"color": "red"}}, "builder: \"color\" is #rrggbb, not 'red'"),
+    ({"judge": {**NEW, "color": "#a07cff\n"}}, 'judge: "color" is #rrggbb'),
+    ({"judge": {**NEW, "color": 5}}, "judge: 'color' holds a wrong value"),
+    ({"build": {"color": "#a07cff"}}, "the owner's own chat"),
+    ({"judge": {**NEW, "starts": "asked"}}, "cannot set starts"),
+    ({"judge": {**NEW, "with": ["x.md"]}}, "cannot set with"),
+    ({"judge": {**NEW, "skills": ["x"]}}, "cannot set skills"),
+    ({"judge": {**NEW, "when": 5}}, "judge: 'when' holds a wrong value"),
+    ({"judge": {**NEW, "gives": " "}}, "judge: 'gives' holds a wrong value"),
+    ({"designer": {"when": "always"}}, "cannot set when"),
+    ({"product": {"gives": "nothing"}}, "cannot set gives"),
+    ({"auditor": {"model": "opus-5.6"}}, "stronger than the kit's sonnet-5.6: only the owner's word allows it, `kit owner role auditor opus-5.6 --words"),
+    ({"auditor": {"kinds": {"deep": {"model": "opus-5.6"}}}}, "`kit owner role auditor opus-5.6 --kind deep --words"),
+    ({"designer": {"kinds": {"visuals": {"model": "sonnet-5.6", "edit": []}}}}, "kind visuals: no key 'edit'"),
+    ({"designer": {"kinds": {"visuals": {"effort": "low"}}}}, "kind visuals: needs a 'model'"),
+    ({"designer": {"kinds": {"visuals": 5}}}, "kind visuals: is no object"),
+    ({"designer": {"kinds": {"other": {"model": "sonnet-5.6"}}}}, "a kind is small letters"),
+    ({"designer": {"kinds": {"a-b": {"model": "sonnet-5.6"}}}}, "a kind is small letters"),
+    ({"designer": {"kinds": {"visuals": {"model": "gpt"}}}}, "designer: no model gpt"),
+    ({"designer": {"kinds": {"visuals": {"model": "sonnet-5.6"}}}, "designer-visuals": NEW}, "a role has this name already"),
+    ({"coordinator": {"kinds": {"fast": {"model": "sonnet-5.6"}}}}, "a kind of the owner's first session"),
+    ({"reviewer": {"may_spawn": ["coordinator"]}}, "names coordinator"),
+    ({"builder": {"may_spawn": ["reviewer"]}}, "names reviewer"),
     ({"builder": {"may_spawn": ["ghost"]}}, "names ghost"),
     ({"builder": {"may_spawn": ["builder"]}}, "names builder"),
     ({"reviewer": {"may_spawn": ["builder"]}}, "names builder"),
-    ({"reviewer": {"may_spawn": ["judge"]}, "judge": NEW}, "names judge"),
     ({"builder": 5}, "builder: is no object"),
     (5, '"roles" in .kit/kit.json is no object'),
     ({"../x": NEW}, "a role's name"),
@@ -81,6 +123,14 @@ KIT = [  # a fault in the kit's own files: (file, what is changed there, what th
     ("roles.json", lambda r: r["builder"].pop("model"), 'builder: "agent.owner_chat" is not true'),
     ("roles.json", lambda r: r["builder"].update(default=True), "one role has"),
     ("roles.json", lambda r: r["builder"].update(may_spawn=["reviewer"]), "names reviewer"),
+    ("roles.json", lambda r: r["vibecode-expert"].update(edit=[".work/**", "src/**"]), '"chat" needs an "edit"'),
+    ("roles.json", lambda r: r["helper"].pop("edit"), 'helper: needs "edit"'),
+    ("roles.json", lambda r: r["hand"].update(edit=[".work/**", "src/**"]), "names hand"),
+    ("roles.json", lambda r: r["product"].update(starts="never"), '"starts" is "asked" or not there'),
+    ("roles.json", lambda r: r["designer"].update({"with": "design/how.md"}), "'with' holds a wrong value"),
+    ("roles.json", lambda r: r["designer"].update(skills="x"), "'skills' holds a wrong value"),
+    ("roles.json", lambda r: r["designer"].update({"with": ["design/gone.md"]}), "no design/gone.md, which the prompt of designer takes in"),
+    ("briefs/helper-use.md", None, "no brief helper-use.md"),
     ("roles.json", lambda r: r.clear(), "holds no roles"),
     ("roles.json", None, "holds no roles"),
     ("models.json", lambda m: m.update({"opus-5.6": {}}), 'model opus-5.6: needs an "id"'),
@@ -134,29 +184,51 @@ class Table(Project):
             whole = json.loads((folder / file).read_text(encoding="utf-8"))
             change(whole[Path(file).stem])
             self.put(file, whole, folder)
+        shutil.copytree(CORE / "design", folder.parent / "design", dirs_exist_ok=True)
         with mock.patch.object(roles, "HERE", folder):
             yield
         shutil.rmtree(folder)
 
+    def guards(self, want=0):
+        """The table as the guards read it, or with `want` 1 why they cannot."""
+        code = (f"import {{ guarded }} from {json.dumps((CORE / 'guard/git_guard.mjs').as_uri())}\n"
+                "const t = guarded(...process.argv.slice(1))\nif (t.broken) throw new Error(t.broken)\n"
+                "console.log(JSON.stringify(t.roles))")
+        done = subprocess.run([shutil.which("node"), "--input-type=module", "-e", code, "--",
+                               str(CORE / "roles/roles.json"), str(self.main / ".kit/kit.json")], capture_output=True, encoding="utf-8")
+        self.assertEqual(done.returncode, want, done.stderr)
+        return done.stderr if want else done.stdout
+
+    def test_the_docs_stand_where_the_project_says(self):
+        for said, edit, commits in (("site/notes", [".work/**", "site/notes/**"], ["site/notes/"]), (".work/docs/", [".work/**", ".work/docs/**"], [])):
+            with self.subTest(said=said):
+                self.kit_json(docs_folder=said, roles={"scribe": {**NEW, "edit": ["docs/**"]}})
+                table = roles.table(self.main)
+                self.assertEqual([(table[name]["edit"], table[name]["agent"]["main_commit"]) for name in ("product", "coordinator")], [(edit, commits)] * 2)
+                self.assertEqual((table["scribe"]["edit"], table["scribe"]["agent"]["main_commit"]), (edit[1:], []))
+        for said in (".", "../x", "./.git/docs", "a/.GIT./x", ".kit", ".opencode/agents", "tools/kit", "tools", ".work/kit/x", 5):
+            with self.subTest(said=said):
+                self.kit_json(docs_folder=said)
+                self.refused("no folder inside the project", "docs_folder")
+                self.assertIn("docs_folder", self.guards(want=1))
+
     def test_the_guards_read_the_same_table(self):
-        for add in [add for add, *_ in FINE] + [{}]:
-            with self.subTest(add=add):
-                self.kit_json(roles=add)
-                code = (f"import {{ guarded }} from {json.dumps((CORE / 'guard/git_guard.mjs').as_uri())}\n"
-                        "const t = guarded(...process.argv.slice(1))\nif (t.broken) throw new Error(t.broken)\n"
-                        "console.log(JSON.stringify(t.roles))")
-                done = subprocess.run([shutil.which("node"), "--input-type=module", "-e", code, "--",
-                                       str(CORE / "roles/roles.json"), str(self.main / ".kit/kit.json")], capture_output=True, encoding="utf-8")
-                self.assertEqual(done.returncode, 0, done.stderr)
-                for name, role in roles.table(self.main).items():
-                    seen, agent = json.loads(done.stdout)[name], role["agent"]
+        for add, *more in [(add,) for add, *_ in FINE] + [({},)] + [({}, at) for at in ("site/notes/", "./docs", ".work/docs/", ".\\.WORK\\docs", "a\\b")]:
+            with self.subTest(add=add, docs=more):
+                self.kit_json(roles=add, **({"docs_folder": more[0]} if more else {}))
+                said, table = json.loads(self.guards()), roles.table(self.main)
+                self.assertEqual(set(said), set(table))
+                for name, role in table.items():
+                    seen, agent = said[name], role["agent"]
                     same = lambda bans: {json.dumps(x, sort_keys=True) for x in bans if isinstance(x, dict)}
-                    self.assertEqual(same(seen["deny"]), same(role.get("deny", [])))
+                    self.assertEqual((same(seen["deny"]), seen.get("kit")), (same(role.get("deny", [])), role.get("kit")))
                     self.assertEqual((sorted(seen["sets"]), seen["main"], seen["deletes"], seen["reviews"]), (
                         sorted(agent["git_argv"]), agent.get("main_commit"), agent["delete_guard"], role.get("reviews", False)))
 
 
 class Files(Project):
+    kits_own = Table.kits_own
+
     def setUp(self):
         super().setUp()
         live = {m["id"]: {"input": m["input"], "efforts": ["high", "low"]} for m in common.read(CORE / "roles/models.json")["models"].values()}
@@ -166,9 +238,9 @@ class Files(Project):
         return {p.name: p.read_bytes() for p in ((at or self.main) / ".fake/agents").glob("*")}
 
     def test_the_same_table_makes_the_same_bytes(self):
-        self.assertEqual(self.kit("roles", "gen"), (0, "ROLES 3 written", ""))
+        self.assertEqual(self.kit("roles", "gen"), (0, WROTE, ""))
         first = self.files()
-        self.assertEqual(sorted(first), ["builder.json", "coordinator.json", "reviewer.json"])
+        self.assertEqual(set(first), {f"{name}.json" for name in MADE})
         self.assertEqual(self.kit("roles", "gen")[0], 0)
         self.assertEqual(self.files(), first)
         self.assertEqual(self.kit("roles", "check"), (0, "ROLES ok", ""))
@@ -209,7 +281,7 @@ class Files(Project):
                 self.assertFalse((folder / "reader.json").exists())
                 self.assertEqual([x.name for x in kept.glob("reader*")], copies)
                 self.assertEqual({x.name for x in folder.iterdir()} - set(theirs),
-                                 {"builder.json", "coordinator.json", "reviewer.json"})
+                                 {f"{name}.json" for name in MADE})
                 self.assertEqual(self.kit("roles", "check")[1], "ROLES ok")
         self.assertEqual((kept / "reader.json").read_bytes(), made.replace(b"You read.", b"Mine."))
         with mock.patch.object(common, "write", lambda *_: None), mock.patch.object(fake, "foreign_agents", lambda names: []):
@@ -222,13 +294,13 @@ class Files(Project):
         self.commit()
         made = path.read_text(encoding="utf-8")
         self.kit_json(roles={"builder": {"deny": [BAN]}})
-        self.assertEqual(self.kit("roles", "gen")[1], "ROLES 3 written")  # what is committed is not lost
+        self.assertEqual(self.kit("roles", "gen")[1], WROTE)  # what is committed is not lost
         self.assertFalse(kept.exists())
-        for add, copy in (("Привет", "builder.json"), ("Привет", "builder.json"), ("two", "builder-2.json")):
+        for add, copy in (("Привет", "builder.json"), ("Привет", "builder.json"), ("zwei-2", "builder-2.json")):
             with self.subTest(add=add):
                 path.write_bytes(made.replace('"text": "', f'"text": "{add} ').encode())
                 self.assertEqual(self.kit("roles", "gen")[1].splitlines(), [
-                    f"KEPT a text that `kit roles gen` did not write: {(kept / copy).as_posix()}", "ROLES 3 written"])
+                    f"KEPT a text that `kit roles gen` did not write: {(kept / copy).as_posix()}", WROTE])
                 self.assertIn(add, (kept / copy).read_text(encoding="utf-8"))
                 self.assertNotIn(add, path.read_text(encoding="utf-8"))
         self.assertEqual(len(list(kept.iterdir())), 2)
@@ -238,22 +310,55 @@ class Files(Project):
         self.assertIn("no brief reader.md", self.kit("roles", "gen")[2])
         self.put(".kit/briefs/reader.md", "You read. Привет\r\n")
         self.put(".kit/briefs/builder.md", "Run the tests with make.\n")
-        self.assertEqual(self.kit("roles", "gen")[1], "ROLES 4 written")
+        self.assertEqual(self.kit("roles", "gen")[1], f"ROLES {len(MADE) + 1} written")
+        self.kit_json(roles={"reader": READ}, let_in=["news", "a*"])
+        self.assertIn("'a*' in `let_in` is no name", self.kit("roles", "gen")[2])
+        self.kit_json(roles={"reader": READ})
         text = {name: json.loads(data)["text"] for name, data in self.files().items()}
         self.assertTrue(text["reader.json"].startswith("You read. Привет\n\nYou edit no file.\n\n"))
-        self.assertIn("\n\nRun the tests with make.\n\n", text["builder.json"])
+        self.assertIn("\n\n## In this project\n\nRun the tests with make.\n\n## Your cheap reader", text["builder.json"])
+        self.assertNotIn("## Your cheap reader", text["reader.json"] + text["helper.json"])  # they may start none
+        self.assertEqual([name for name in text if "# The mistakes" in text[name] or (CORE / "design/mistakes.md").read_text(encoding="utf-8")[:60] in text[name]], ["designer.json"])
         shared = text["reader.json"].split("You edit no file.\n\n")[1]
-        self.assertTrue(all(x.endswith(shared) for x in text.values()))
+        self.assertEqual([name for name, x in text.items() if not x.endswith(shared)], ["helper.json"])
+        for part, there in (("The same for every role", True), ("The shell", True), ("Never, whatever a task says", True), ("Asking the owner", False), ("While you work", False)):
+            self.assertEqual((f"# {part}" in text["helper.json"], f"# {part}" in shared), (there, True), part)
         self.assertNotIn("{kit}", shared)
-        for name, size, fits in (("builder", 9000, False), ("reviewer", 3500, False), ("coordinator", 3500, True)):
-            with self.subTest(name=name):  # 1500 tokens for the reviewer, 2500 for the coordinator
-                self.kit_json()
-                shutil.rmtree(self.main / ".kit/briefs", ignore_errors=True)
-                self.put(f".kit/briefs/{name}.md", "x" * size)
-                (self.main / ".fake/agents/reader.json").unlink(missing_ok=True)
+        self.kit_json()
+        (self.main / ".kit/briefs/reader.md").unlink()
+        long = ".kit/briefs/builder.md has 2000 tokens, more than 1500"
+        for size, want in ((8000, long), (6000, "")):  # the project's own part: said, never refused, and not counted as the kit's
+            with self.subTest(size=size):
+                self.put(".kit/briefs/builder.md", "x" * size)
                 self.kit("roles", "gen")
                 code, _, err = self.kit("roles", "check")
-                self.assertEqual((code, f"the brief of {name} has" in err), (0, False) if fits else (1, True), err)
+                self.assertEqual((code, long in err), (0, bool(want)), err)
+        with self.kits_own("briefs/shared.md", "## The same\n\n### The shells\nx"):
+            self.assertIn("shared.md has no part \"The shell\", which the prompt of helper takes in", self.kit("roles", "gen")[2])
+        for file in ("briefs/reviewer.md", "briefs/helper-use.md"):  # the kit's own part
+            with self.subTest(file=file), self.kits_own(file, "x" * 24000):
+                self.kit("roles", "gen")
+                code, _, err = self.kit("roles", "check")
+                self.assertEqual(code, 0)  # said, never refused
+                self.assertRegex(err, r"the brief of \w+ has \d+ tokens, more than \d+")
+
+    def test_the_coordinator_reads_who_is_there(self):
+        self.put(".kit/briefs/judge.md", "You judge.")
+        self.put(".kit/briefs/scout.md", "You look.")
+        says = {**NEW, "when": "a verdict | is asked", "gives": "yes or no"}
+        self.kit_json(roles={"judge": says, "scout": says, "coordinator": {"may_spawn": ["judge"]},
+                             "designer": {"kinds": {"visuals": {"model": "sonnet-5.6", "his": "2026-01-10"}}}})
+        self.assertEqual(self.kit("roles", "gen")[0], 0)
+        text = {name: json.loads(data)["text"] for name, data in self.files().items()}
+        rows = {line.split("`")[1]: line for line in text["coordinator.json"].partition("## The roles you may start")[2].splitlines() if line.startswith("| `")}
+        self.assertEqual(set(rows), MADE - {"coordinator", "builder", "reviewer"} | {"judge", "scout", "designer-visuals"})
+        for name, want in (("judge", "| a verdict / is asked | yes or no | `subagent` |"), ("scout", "| `kit spawn` |"), ("product", "`Asked:`"),
+                           ("designer", "`Kind: other`"), ("designer-visuals", "the part of `designer`'s work that is `visuals`, on sonnet-5.6"),
+                           ("helper", "| a big read with a small answer |")):
+            with self.subTest(name=name):
+                self.assertIn(want, rows[name])
+        self.assertEqual([name for name in text if "## The roles you may start" in text[name]], ["coordinator.json"])
+        self.assertEqual(text["designer-visuals.json"], text["designer.json"])  # the same role, but for its model
 
     def test_a_lane_makes_its_files_from_its_own_settings(self):
         self.kit_json(self.lane, roles={"builder": {"deny": [BAN]}})
@@ -267,11 +372,11 @@ class Files(Project):
         self.kit("roles", "gen")
         live = self.world()["models"]
         opus = common.read(CORE / "roles/models.json")["models"]["opus-5.6"]["id"]
-        name = opus.split("/")[1]
+        name, rest = opus.split("/")[1], {key: one for key, one in live.items() if key != opus}
         for models, own, code, want in (
                 ({**live, opus: {"input": 5}}, {}, 1, "input limit 5, models.json says"),
-                ({f"other/{name}": {"input": None}}, {}, 1, f"no {opus}, but other/{name}"),
-                ({f"other/{name}": {"input": None}}, {"opus-5.6": {"id": f"other/{name}", "input": None}}, 0, "")):
+                ({**rest, f"other/{name}": {"input": None}}, {}, 1, f"no {opus}, but other/{name}"),
+                ({**rest, f"other/{name}": {"input": None}}, {"opus-5.6": {"id": f"other/{name}", "input": None}}, 0, "")):
             with self.subTest(want=want):
                 self.world(models=models)
                 self.kit_json(models=own)
@@ -293,13 +398,13 @@ class Files(Project):
     def test_an_effort_the_model_has_not(self):
         live = self.world()["models"]
         opus, haiku = (common.read(CORE / "roles/models.json")["models"][x]["id"] for x in ("opus-5.6", "haiku-5.5"))
-        plain = {**live, haiku: {**live[haiku], "efforts": ["default"]}}
+        plain = {**live, haiku: {**live[haiku], "efforts": ["default", "low"]}}
         typo = ("coordinator: opus-5.6 has no effort 'hihg', only high, low",
                 'in .kit/kit.json: "roles": {"coordinator": {"effort": "<one of them>"}}, then kit roles gen')
         for own, models, wrong, unseen in (
                 ({"coordinator": {"effort": "hihg"}}, live, typo, None),
                 ({"builder": {"model": "haiku-5.5"}}, plain, (
-                    "builder: haiku-5.5 has no effort 'high', only default", typo[1].replace("coordinator", "builder")), None),
+                    "builder: haiku-5.5 has no effort 'high', only default, low", typo[1].replace("coordinator", "builder")), None),
                 ({"builder": {"model": "haiku-5.5", "effort": "default"}}, plain, None, None),
                 ({"coordinator": {"effort": "hihg"}}, None, None, UNSEEN),
                 ({"coordinator": {"effort": "hihg"}}, {**live, opus: {"input": live[opus]["input"]}}, None,
@@ -309,7 +414,7 @@ class Files(Project):
                 self.kit_json(roles=own)
                 said = f"{wrong[0]}; fix: {wrong[1]}" if wrong else unseen
                 code, out, err = self.kit("roles", "gen")
-                self.assertEqual((code, out.splitlines()[-1], err), (0, "ROLES 3 written", f"kit: {said}" if said else ""))
+                self.assertEqual((code, out.splitlines()[-1], err), (0, WROTE, f"kit: {said}" if said else ""))
                 self.assertEqual(self.kit("roles", "check"), (1, "", f"gate: {said}") if wrong else (
                     0, f"ROLES ok, but {unseen}" if unseen else "ROLES ok", ""))
 
@@ -329,14 +434,15 @@ class Files(Project):
                     fake, "models", lambda: lists[max(n for n in lists if n <= self.clock.now)]):
                 self.assertEqual((self.kit("roles", "check")[:2], self.clock.now), (want, ends))
 
-    def test_only_the_role_nobody_spawns_names_its_model(self):
+    def test_each_role_names_its_model(self):
+        kits = common.read(CORE / "roles/roles.json")["roles"]
         ids = {name: one["id"] for name, one in common.read(CORE / "roles/models.json")["models"].items()}
-        own = {"coordinator": {"model": "sonnet-5.6", "effort": "low"}, "builder": {"model": "haiku-5.5"}, "judge": NEW}
+        own = {"coordinator": {"model": "sonnet-5.6", "effort": "low"}, "builder": {"model": "haiku-5.5", "may_spawn": ["judge"]}, "judge": {**NEW, "edit": []}}
         self.put(".kit/briefs/judge.md", "You judge.")
         for engine, line in (("opencode", 'model: "%s#%s"'), ("fake", '"model": "%s#%s"')):
-            for more, want in (({}, (ids["opus-5.6"], "high")), ({"roles": own}, (ids["sonnet-5.6"], "low")),
-                               ({"models": {"opus-5.6": {"id": "other/opus"}}}, ("other/opus", "high"))):
-                with self.subTest(engine=engine, own=list(more)), mock.patch.object(opencode, "models", lambda: None):
+            for more, want, builder in (({}, (ids["opus-5.6"], "high"), None), ({"roles": own}, (ids["sonnet-5.6"], "low"), (ids["haiku-5.5"], "high")),
+                                        ({"models": {"opus-5.6": {"id": "other/opus"}}}, ("other/opus", "high"), None)):
+                with self.subTest(engine=engine, own=list(more)), mock.patch.multiple(opencode, models=lambda: None, depth=lambda: None):
                     self.kit_json(engine=engine, **more)
                     self.put(".work/kit/owner.json", {})
                     self.assertEqual(self.kit("roles", "gen")[0], 0)
@@ -344,7 +450,10 @@ class Files(Project):
                     made = files()
                     said = {name: [x.strip(" ,") for x in text.decode("utf-8").splitlines() if x.lstrip(' "').startswith(("model", "effort"))]
                             for name, text in made.items()}
-                    self.assertEqual(said, {**dict.fromkeys(made, []), "coordinator": [line % want]})
+                    now = {**ids, **{name: one["id"] for name, one in more.get("models", {}).items()}}
+                    self.assertEqual(said, {**{name: [line % (now[kits[name]["model"]], kits[name]["effort"])] for name in MADE},
+                                            **({"judge": [line % (ids["sonnet-5.6"], "high")]} if builder else {}),
+                                            "coordinator": [line % want], "builder": [line % (builder or want)]})
                     self.put(".work/kit/owner.json", {"set": {"top_model": {"value": "haiku-5.5", "words": "x", "at": "x"}}})
                     self.kit("roles", "gen")
                     self.assertEqual(files(), made)
@@ -352,16 +461,24 @@ class Files(Project):
     def test_with_opencode_itself(self):
         """The real `write_agents`, which needs no server."""
         self.kit_json(engine="opencode", roles={"builder": {"deny": [BAN, "websearch"]}})
-        asks = mock.patch.object(opencode, "models", lambda: None)
+        asks = mock.patch.multiple(opencode, models=lambda: None, depth=lambda: None)
         asks.start()
         self.addCleanup(asks.stop)
-        self.assertEqual(self.kit("roles", "gen"), (0, "ROLES 3 written", f"kit: {UNSEEN}"))
+        self.assertEqual(self.kit("roles", "gen"), (0, WROTE, f"kit: {UNSEEN}"))
+        for name, color in (("coordinator", "#d7a657"), ("builder", "#3ddc84"), ("reviewer", "#ff6b6b")):
+            text = (self.main / f".opencode/agents/{name}.md").read_text(encoding="utf-8")
+            self.assertIn(f'\ncolor: "{color}"\n', text.partition("\n---\n")[0])
         text = (self.main / ".opencode/agents/builder.md").read_text(encoding="utf-8")
         rules = [json.loads(line[4:]) for line in text.splitlines() if line.startswith('  - {')]
         denied = {rule["action"] for rule in rules if (rule["resource"], rule["effect"]) == ("*", "deny")}
         self.assertLessEqual({"question", "websearch", "subagent", "skill"}, denied)
         self.assertNotIn("npm ci", text)  # the guard reads a shell ban from the table, with its reason
         self.assertIn("\n## This role, every turn\n", text)
+        text = (self.main / ".opencode/agents/helper.md").read_text(encoding="utf-8")
+        rules = [json.loads(line[4:]) for line in text.splitlines() if line.startswith("  - {")]
+        last = lambda tool: [(x["resource"], x["effect"]) for x in rules if fnmatch.fnmatchcase(tool, x["action"])][-1]
+        self.assertEqual({tool: last(tool) for tool in ("webfetch", "websearch", "browser", "artifact_publish", "grep")}, {
+            **dict.fromkeys(("webfetch", "websearch", "browser", "artifact_publish"), ("*", "deny")), "grep": ("*", "allow")})  # what fools it goes nowhere
         self.assertEqual(self.kit("roles", "check")[:2], (0, f"ROLES ok, but {UNSEEN}"))
         path = self.main / ".opencode/agents/reviewer.md"
         path.write_bytes(path.read_bytes().replace(b"deny", b"allow", 1))
@@ -370,3 +487,30 @@ class Files(Project):
         path.write_bytes(torn)
         self.assertIn("is no UTF-8 text", self.kit("roles", "gen")[2])
         self.assertEqual(path.read_bytes(), torn)
+
+    def test_the_owner_opens_a_chat_with_each_role(self):
+        """A `subagent` stands in no list of agents. The word opens nothing else: without it the file differs in that line alone."""
+        table = {name: role for name, role in roles.table(self.main).items() if "model" in role}
+        made = lambda roles_: {path: (self.main / path).read_text(encoding="utf-8").splitlines() for path in opencode.write_agents(roles_) if path.endswith(".md")}
+        word, none = made(table), made({name: {**role, "chat": False} for name, role in table.items()})
+        self.assertEqual({path: lines[2] for path, lines in word.items() if lines[2] not in ("mode: primary", "mode: all")}, {})
+        for path, lines in word.items():
+            with self.subTest(path):
+                self.assertEqual([x for x in zip(lines, none[path], strict=True) if x[0] != x[1]], [("mode: all", "mode: subagent")] * (lines[2] == "mode: all"))
+        self.assertIn('  - {"action": "edit", "resource": "*", "effect": "deny"}', word[".opencode/agents/helper.md"])
+
+    def test_three_levels_of_children(self):
+        self.kit("roles", "gen")
+        self.commit()
+        for deep, want in ((3, ""), (2, "2 deep, and the pregroomer's helper is the 3rd; fix: kit roles depth"), (None, "")):
+            self.world(depth=deep)
+            for what in ("gen", "check"):
+                with self.subTest(deep=deep, what=what):
+                    code, _, err = self.kit("roles", what)
+                    self.assertEqual((code, bool(err)), (0, bool(want)))
+                    self.assertIn(want, err)
+        self.world(depth=2)
+        self.assertEqual([self.kit("roles", "depth")[1] for _ in range(2)], ["DEPTH 3, written into .fake/settings.json", "DEPTH 3 held already"])
+        self.assertEqual((git(self.main, "status", "--porcelain"), git(self.main, "log", "-1", "--format=%s")), ("", "Let a child start a child, three levels deep."))
+        os.chdir(self.lane)
+        self.assertIn("is not on main", self.kit("roles", "depth")[2])

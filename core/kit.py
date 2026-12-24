@@ -7,19 +7,76 @@ if sys.version_info < (3, 10):
     sys.exit(2)
 
 import contextlib
-import importlib
+import importlib.machinery
+import importlib.util
+import os
 import subprocess
 import traceback
 from pathlib import Path
 
+os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"  # else Windows starts a `git.exe` that lies in the project's own folder; what the kit starts has it too
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python -I` leaves it off
 import common  # noqa: E402
 
-PARTS = {"deploy": ("deploy", "move", "status"), "roles": ("roles", "spawn", "owner"), "guard": ("level",),
-         "branch": ("start", "ready", "check", "review", "merge", "drop", "batch"), "gate": ("gate",),
-         "tick": ("tick",), "view": ("view", "menu", "ask"), "plan": ("plan",), "find": ("find",)}
-PART = {command: part for part, commands in PARTS.items() for command in commands}
+# command: its part, the folder that holds it. One line for each, sorted, so that two branches which add one rarely clash.
+PARTS = {
+    "app": "app",
+    "ask": "view",
+    "batch": "branch",
+    "check": "branch",
+    "decide": "plan",
+    "deploy": "deploy",
+    "design": "design",
+    "docs": "docs",
+    "drop": "branch",
+    "find": "find",
+    "follow": "follow",
+    "gate": "gate",
+    "grep": "lookup",
+    "habits": "habits",
+    "lesson": "lesson",
+    "level": "guard",
+    "map": "lookup",
+    "mend": "branch",
+    "menu": "view",
+    "merge": "branch",
+    "move": "deploy",
+    "night": "night",
+    "own": "branch",
+    "owner": "roles",
+    "pack": "pack",
+    "pictures": "pictures",
+    "plan": "plan",
+    "preview": "preview",
+    "profile": "profile",
+    "prove": "prove",
+    "pull": "branch",
+    "pulls": "pulls",
+    "ready": "branch",
+    "relate": "relate",
+    "review": "branch",
+    "roles": "roles",
+    "say": "branch",
+    "section": "lookup",
+    "send": "branch",
+    "spawn": "roles",
+    "start": "branch",
+    "status": "deploy",
+    "tail": "lookup",
+    "tally": "tally",
+    "tell": "branch",
+    "test": "lookup",
+    "tick": "tick",
+    "vault": "vault",
+    "view": "view",
+    "waits": "guard",
+    "walk": "walk",
+    "warm": "warm",
+    "watch": "watch",
+    "who": "lookup",
+    "words": "view",
+}
 
 
 def main_copy():
@@ -41,25 +98,66 @@ def main_copy():
     return None
 
 
+def not_here(argv):
+    """Refuses the kit's own source inside a project that has a kit: it would hold that folder against its own files and commits. The
+    project's copy is named and not run, since it may have come from a stranger."""
+    told = argv[0] in ("deploy", "move", "status") or argv[:2] == ["owner", "open"]  # a project; the last by `vibecode`, before it opens one
+    at = common.HOME is None and not told and common._hidden()
+    if at and not HERE.is_relative_to(at) and (kit := at / "tools/kit/kit.py").is_file():
+        common.refuse("this kit.py is vibecode's own source, and the project here has a copy", f"{common.by_hand(kit.as_posix())} {subprocess.list2cmdline(argv)}", 2)
+
+
+def no_box():
+    """Windows shows an error box for a program that was ended while it starts (0xc0000142), and the process stays until
+    somebody clicks it: a merge would wait for such a git. With this it ends by itself; all that the kit starts inherits it."""
+    if common.WIN:
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        kernel.SetErrorMode(kernel.GetErrorMode() | 1 | 2)  # SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX
+
+
+def built():
+    """The commands whose part stands here. Its folder becomes the package of that name: no part has an `__init__.py`, and
+    Python would take an installed package (`docs`, `app`) before a folder without one."""
+    here = [part for part in sorted(set(PARTS.values())) if (HERE / part / "cli.py").is_file()]
+    for part in (*here, "engine"):  # it has no command of its own
+        spec = importlib.machinery.ModuleSpec(part, None, is_package=True)
+        spec.submodule_search_locations = [str(HERE / part)]
+        sys.modules[part] = importlib.util.module_from_spec(spec)
+    return [command for command, part in PARTS.items() if part in here]
+
+
 def call(argv):
+    there = built()
     if not argv or argv[0] in ("-h", "--help"):
-        print(f"kit <command> ...: {', '.join((*PART, 'selftest'))}")
+        print(f"kit <command> ...: {', '.join((*there, 'selftest'))}")
+        if later := [command for command in PARTS if command not in there]:
+            print(f"not built: {', '.join(later)}")
         return 0 if argv else 2
     if argv[0] == "selftest":  # tests the code beside it, so also a lane's own
         import selftest
         return selftest.main(argv)
-    if argv[0] not in PART:
-        common.refuse(f"no command {argv[0]!r}", f"one of {', '.join((*PART, 'selftest'))}", 2)
+    if argv[0] not in PARTS:
+        common.refuse(f"no command {argv[0]!r}", f"one of {', '.join((*there, 'selftest'))}", 2)
     if other := main_copy():
         sys.stdout.flush()
         return subprocess.call([sys.executable, "-I", "-X", "utf8", str(other), *argv])
-    part = PART[argv[0]]
-    if not (HERE / part / "cli.py").is_file():
-        common.refuse(f"kit {argv[0]}: not built", f"add {part}/cli.py", 2)
-    return importlib.import_module(f"{part}.cli").main(argv)
+    if argv[:2] == ["owner", "open"]:  # a git folder that came with the project may name a program there, and each look of git starts it
+        n = int(os.environ.get("GIT_CONFIG_COUNT") or 0)
+        os.environ.update({"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": "core.fsmonitor", f"GIT_CONFIG_VALUE_{n}": "false"})
+    common.refuse_planted()
+    not_here(argv)  # after it: the copy that it names may be one the project's git brought
+    part = PARTS[argv[0]]
+    if argv[0] not in there:
+        common.refuse(f"kit {argv[0]}: not built", f"go on without it, it comes with {part}/cli.py", 2)
+    done = importlib.import_module(f"{part}.cli").main(argv)
+    if not done and (HERE / "view/chat.py").is_file():
+        importlib.import_module("view.chat").after(argv)
+    return done
 
 
 def main(argv):
+    no_box()
     try:
         return call(argv)
     except common.Refused as e:

@@ -6,9 +6,10 @@ from pathlib import Path
 
 import common
 from deploy import deploy, look
-from deploy.look import MANIFEST, ask, names
+from deploy.look import MANIFEST, ask, has, names
 
 OLDER = "tools/work/main_hook.mjs"  # the kit before this one had it: it wrote the git hooks on `main`
+OUT = "Take the kit out, back to "
 MOVED = "Take the older kit out, and carry over what this project made of it."  # the commit of `kit move` before its deploy
 
 
@@ -28,7 +29,7 @@ def plan(top, back, ours, theirs):
     if not first:
         return _never_deployed(top, back, start, head, now, then)
     was = _files(top, first)
-    said = common.read(_record())
+    said = common.read(record())
     if said and (said["head"], said["start"]) == (head, start) and ask(top, "cat-file", "-e", said["tree"]) is not None:
         tree, kept = said["tree"], said["kept"]  # a run was cut off before its commit: the same again
     else:
@@ -36,21 +37,20 @@ def plan(top, back, ours, theirs):
     new = _files(top, tree)
     paths = [path for path in {*now, *new} if now.get(path) != new.get(path)]
     _no_open_edits(top, paths, now, new, tree)
-    undone = ask(top, "log", "--reverse", "--format=%h %s", f"{start}..{first}{'^' if deployed else ''}").splitlines()
+    undone = common.git("log", "--reverse", "--format=%h %s", f"{start}..{first}{'^' if deployed else ''}", cwd=top).splitlines()
     return {"head": head, "start": start, "tree": tree, "paths": paths, "new": new, "undone": undone,
             "kept": {*kept, *(path for path in theirs if path not in now or path in new and new[path] != then.get(path))}}
 
 
 def apply(top, back, plan):
     """The files, then the commit: a run that is cut off between finds its plan again."""
-    common.write(_record(), {key: sorted(plan[key]) if key == "kept" else plan[key] for key in ("head", "start", "tree", "kept")})
+    common.write(record(), {key: sorted(plan[key]) if key == "kept" else plan[key] for key in ("head", "start", "tree", "kept")})
     undone = "\n".join(["", "Undone with it:", *plan["undone"]]) if plan["undone"] else ""
-    lay(top, plan, f"Take the kit out, back to {back}.\n{undone}", "kit deploy --remove --back")
-    _record().unlink(missing_ok=True)
+    lay(top, plan, f"{OUT}{back}.\n{undone}", "kit deploy --remove --back")
 
 
 def lay(top, plan, text, why):
-    """The files of `plan["tree"]`, then the commit."""
+    """The files of `plan["tree"]`, then the commit, if it has a `text`."""
     there = index(top)
     for path in plan["paths"]:
         if path not in there and path not in plan["new"]:  # git restore would not know it
@@ -60,20 +60,30 @@ def lay(top, plan, text, why):
             (Path(folder) / "paths").write_bytes("\0".join(some).encode())
             common.git("--literal-pathspecs", "restore", f"--source={plan['tree']}", "--staged", "--worktree",
                        f"--pathspec-from-file={Path(folder) / 'paths'}", "--pathspec-file-nul", cwd=top)
-    if plan["paths"]:
+    if plan["paths"] and text:
         commit = common.git("commit-tree", plan["tree"], "-p", plan["head"], "-m", text, cwd=top)
         common.git("update-ref", "-m", why, "HEAD", commit, plan["head"], cwd=top)
 
 
+def done(top, start):
+    """This kit is out. Is there nothing to go back to, as it was in at the start, or has a way back brought the project here,
+    with the older kit still where that left it? Its commit says so."""
+    if has(top, start, MANIFEST):
+        return True
+    sha, _, subject = common.git("log", "-1", f"--grep=^{OUT}", "--format=%H %s", f"{start}..HEAD", cwd=top).partition(" ")
+    was, now = (sha and has(top, tree, OLDER) for tree in (sha, "HEAD"))
+    return subject.startswith(OUT) and (now or not was)
+
+
 def first_deploy(top, start, head):
     """The oldest commit between the two that put the kit in, or None."""
-    return next(iter((ask(top, "log", "--topo-order", "--reverse", "--diff-filter=A", "--format=%H", f"{start}..{head}", "--", MANIFEST)
-                      or "").split()), None)
+    return next(iter(common.git("log", "--topo-order", "--reverse", "--diff-filter=A", "--format=%H", f"{start}..{head}", "--", MANIFEST,
+                                cwd=top).split()), None)
 
 
 def index(top):
     """{path: its tag} of the files git follows. A small letter: assume-unchanged. S: skip-worktree."""
-    return {row[2:]: row[0] for row in (ask(top, "ls-files", "-v", "-z") or "").split("\0") if row}
+    return {row[2:]: row[0] for row in common.git("ls-files", "-v", "-z", cwd=top).split("\0") if row}
 
 
 def _never_deployed(top, back, start, head, now, then):
@@ -85,13 +95,13 @@ def _never_deployed(top, back, start, head, now, then):
     if now == then or OLDER in then and OLDER in now:
         return  # it is undone already
     _no_open_edits(top, [path for path in {*now, *then} if now.get(path) != then.get(path)], now, then, start)
-    if held := (ask(top, "diff", "--cached", "--no-renames", "--name-only", "-z", "HEAD") or "").strip("\0"):
+    if held := common.git("diff", "--cached", "--no-renames", "--name-only", "-z", "HEAD", cwd=top).strip("\0"):
         common.refuse(f"staged, and git revert does not start then: {names(held.split(chr(0)))}", "git restore --staged -- <file> keeps "
                       "the text; then run this again")
     said, own, merged = [], False, False
-    for row in ask(top, "log", "--first-parent", "--reverse", "--format=%h%x09%p%x09%at %ct%x09%s", f"{start}..{head}").splitlines():
+    for row in common.git("log", "--first-parent", "--reverse", "--format=%h%x09%p%x09%at %ct%x09%s", f"{start}..{head}", cwd=top).splitlines():
         sha, parents, times, subject = row.split("\t", 3)
-        files = (ask(top, "diff", "--no-renames", "--name-only", f"{sha}^", sha) or "").splitlines()
+        files = common.git("diff", "--no-renames", "--name-only", f"{sha}^", sha, cwd=top).splitlines()
         # `git am` keeps the time of the patch, `git commit` gives one time to both.
         his = len(set(times.split())) == 1 and not any(path.startswith((".kit/", OLDER)) for path in files)
         said.append(f"{sha} {subject}" + " (your own, by its files and its time)" * his)
@@ -102,7 +112,8 @@ def _never_deployed(top, back, start, head, now, then):
                   + "; then, and also when that is done already, the same command with --back HEAD: it takes out what a deploy left")
 
 
-def _record():
+def record():
+    """It stands there from the first file to the last hook: a run that finds it finishes that one."""
     return common.work() / "kit/back.json"
 
 
@@ -114,11 +125,19 @@ def _files(top, tree):
 
 def moved(top, start):
     """The commit of `kit move` right after `start`, when no kit came in after it: that run was cut off, or its deploy refused."""
-    if look.committed(top):
+    if has(top, "HEAD", MANIFEST):
         return None
-    rows = (ask(top, "log", "--format=%H %P%x09%s", f"{start}..HEAD") or "").splitlines()
-    at = ask(top, "rev-parse", "-q", "--verify", f"{start}^{{commit}}")
+    rows = common.git("log", "--format=%H %P%x09%s", f"{start}..HEAD", cwd=top).splitlines()
+    at = common.git("rev-parse", f"{start}^{{commit}}", cwd=top)
     return next((row.split()[0] for row in rows if row.partition(" ")[2] == f"{at}\t{MOVED}"), None)
+
+
+def between(top, start):
+    """Did `kit move` take the older kit out, and its deploy is still to come? What went with that commit is gone. After a way back, or
+    a revert, it is there again: then a move starts anew."""
+    first = moved(top, start)
+    gone = common.git("diff", "--no-renames", "--diff-filter=D", "--name-only", "-z", f"{first}^", first, cwd=top) if first else ""
+    return bool({*gone.split("\0")} - {"", *_files(top, "HEAD")})
 
 
 def _merge(top, back, first, start, head, files, ours):
@@ -141,7 +160,7 @@ def _merge(top, back, first, start, head, files, ours):
         new = {path for path in odd if path not in then}
         fix = [f"for each: git checkout {back} -- <file>, and commit it; the later text stays in git: git show {head[:7]}:<file>"] if set(odd) - new else []
         if new:  # git checkout would not know them
-            said = ask(top, "diff", "-M", "--diff-filter=R", "--name-status", "-z", first, head).strip("\0").split("\0")
+            said = common.git("diff", "-M", "--diff-filter=R", "--name-status", "-z", first, head, cwd=top).strip("\0").split("\0")
             pairs = [(at, to) for at, to in zip(said[1::3], said[2::3]) if to in new]
             folders = dict.fromkeys(x.as_posix() for at, _ in pairs for x in reversed(Path(at).parents) if not (top / x).exists())
             # One by one: `mkdir` of sh makes no parents, and that of PowerShell knows no `-p` for sure.
@@ -173,7 +192,8 @@ def _tree(top, base, put, drop):
 def _no_open_edits(top, paths, now, new, tree, what="the way back"):
     """Refuses when one of these files is neither as in `HEAD` nor as it will be, on disk or staged: it would be lost."""
     def differs(*call):
-        return set((ask(top, "diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", *call) or "").split("\0"))
+        # `common.git` refuses when git fails: a killed one must not read as "no edits"
+        return set(common.git("diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", *call, cwd=top).split("\0"))
     his = differs("HEAD") & differs(tree) | differs("--cached", "HEAD") & differs("--cached", tree)
     tags = index(top)
     marked = {path for path, tag in tags.items() if tag.islower() or tag == "S"}

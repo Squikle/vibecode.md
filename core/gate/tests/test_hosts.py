@@ -44,7 +44,7 @@ class Checks(unittest.TestCase):
                                   ("no os", [{**GOOD, "os": ""}], "no os")):
             with self.subTest(name), self.assertRaises(hosts.Refused) as e:
                 hosts.hosts({"hosts": given})
-            self.assertIn(f"a host with {want}: add it to `hosts` in .work/ci/machine.json", str(e.exception))
+            self.assertIn(f"a host with {want}: add it to `hosts` in .git/vibecode/machine.json", str(e.exception))
         old = {"name": "other", "ssh": "m", "repo": "src/app", "git": "m:src/app"}
         self.assertEqual(hosts.hosts({"hosts": [GOOD], "remote": old}),
                          [{**GOOD, "os": "linux"}, {"name": "other", "ssh": "m", "folder": "src/app", "os": "?",
@@ -66,7 +66,7 @@ class Checks(unittest.TestCase):
                 ("no tar there", {"hosts": [GOOD]}, (0, "os=Linux\nmissing=tar\n", ""),
                  "REFUSED: no tar there; fix: install it on the host", 1),
                 ("a part's host missing", {"hosts": [GOOD], "parts": [part]}, (0, "os=Linux\n", ""),
-                 "PART e2e REFUSED: host 'other' is not in hosts; fix: add it to `hosts` in .work/ci/machine.json: "
+                 "PART e2e REFUSED: host 'other' is not in hosts; fix: add it to `hosts` in .git/vibecode/machine.json: "
                  "{\"name\": \"other\"", 1),
                 ("a bad entry", {"hosts": [{**GOOD, "ssh": ""}]}, None, "HOSTS REFUSED: hosts: a host with ssh ''", 1)):
             def run(argv, **kw):
@@ -90,7 +90,7 @@ class Checks(unittest.TestCase):
         with self.assertRaises(SystemExit) as e:
             hosts.resolve([{"name": "e2e", "host": "box"}], {}, [])
         self.assertEqual(str(e.exception), "part e2e: host 'box' is not in hosts (hosts: none): add it to `hosts` in "
-                         ".work/ci/machine.json: {\"name\": \"box\", \"ssh\": \"<ssh target>\", \"folder\": \"<folder "
+                         ".git/vibecode/machine.json: {\"name\": \"box\", \"ssh\": \"<ssh target>\", \"folder\": \"<folder "
                          "under its home>\", \"os\": \"linux|darwin|..\"}; or run with --no-remote")
         parts, skipped = [{"name": "e2e", "host": "box"}], []
         hosts.resolve(parts, {"no_remote": True}, skipped)
@@ -212,6 +212,15 @@ class Run(Base):
                          [("t::b", {"unit": "no here", "unit-box": "no box"}, True)])
         self.assertEqual(result["verdict"], "NEW-RED")  # a test of this diff's file that no machine ran
         self.assertIn("blind 1", result["line"])
+
+    def test_a_host_part_without_tests(self):
+        """A lint there: its exit code counts, as its log shows that the command ran."""
+        for cmd, verdict in (("true", "GREEN"), ("exit 0", "GREEN"), ("false", "NEW-RED")):
+            with self.subTest(cmd):
+                self.config["parts"] = [{"name": "lint", "host": "box", "cmd": cmd, "no_tests": True, "paths": ["*"], "light": True}]
+                sha = self.repo.commit(cmd, {"tests/t_skip.py": cmd})
+                result = gate.do_run(self.config, gate.build_plan(self.config, sha, "main", None, None), False, False, "lane")
+                self.assertEqual(result["verdict"], verdict, result["parts"])
 
     def test_an_unreachable_host_never_runs_here(self):
         hosts.carrier = lambda host: [SH, "-c", "echo 'ssh: connect to host box port 22: Connection refused' >&2; "

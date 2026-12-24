@@ -21,17 +21,19 @@
 
 **Who said it**
 - A question in the question tool is the agent's, the answer the owner's; a hit on one shows the other in brackets.
-- `engine.messages` decides the rest. A typed message that is only `<system-reminder>`, a background result or a `[watch]` line counts as `code`.
+- `engine.messages` decides the rest. What a program posted into a chat counts as `code`, and so does a typed message that is only a `<system-reminder>`, a background result or a `[watch]` line.
 - `code` is also a brief from one agent to another: the engine cannot tell them apart.
-- Text that the owner pasted counts as the owner's, and so does a prompt that a script posted to the coding tool.
+- Text that the owner pasted counts as the owner's.
 
 **A repeat** is left out only when the same speaker's text is equal but for case and blanks; the newest is shown, and the last line counts the others.
 
 **Hidden as `<masked>`, before anything is stored** (rules and their limits: `mask.py`)
-- The known forms of keys; a long random-looking word near key, token, secret, password or in `NAME=value`.
-- What stands on the same line behind `password`, `passwd`, `pwd`, `pw`, `pass`, `secret`, `token` or `key` and a `:`, `=`, `->` or `is`, up to 200 characters. Behind the first four also what stands on the next line. The bare form `key: value`, and a sentence such as `the key is to ...` (`is` and a small word), stay.
+- The known forms of keys; a long random-looking word near key, token, secret, password or in `NAME=value`. A word that PowerShell broke over lines (`     | `) is judged as the one word it was, and what stands on
+  the next such line behind a hidden end goes too.
+- What stands on the same line behind `password`, `passwd`, `pwd`, `pw`, `pass`, `secret`, `token` or `key` and a `:`, `=`, `->` or `is`, up to 200 characters. Behind the first four also what stands on the next line. `Passwort`, `Kennwort` and the Russian word count as `password`, and four digits or more behind `pin`. The bare form `key: value`, and a sentence such as `the key is to ...` (`is` and a small word), stay.
 - The whole answer to a question that names a password, pass, key, token, secret or PIN, in its text or its header; the question stays.
 - **Hiding by pattern misses some.** A password written without its name stays. So does a short value on the line below `token:`, `key:`, `secret:` or `pass:`, and one that only stands near its name (`login admin / x`, a table cell, `keys: x`). It also hides harmless lines, such as `key: docs/look.md`.
+- **Broken keys that can still show a part:** one broken by a plain line end or by `\n` in JSON; a password with blanks that PowerShell broke; up to 44 letters of a JWT's third part; a key with a cursor move in its middle and its name before a blank (`--password`, `Bearer`, `the key`), when other lines of the text hold a move too.
 
 **Traps**
 - A session row's own `time_updated` lags behind its messages. A chat is read again when its messages or parts grow in number, its last message changes, or one of the 30,000 newest rows does. Looking at all rows took 2 s a call. So an old message that is edited while nothing else in its chat changes can be missed, and a single part removed from an older message stays findable, also when the chat grows.

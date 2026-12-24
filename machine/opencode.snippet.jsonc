@@ -1,0 +1,35 @@
+// Parts to merge into YOUR global opencode.jsonc by hand: deploy.py --global prints this file and never edits your
+// config. Replace <provider> with your cloud provider's id and each M_* with the model ids your answers file names
+// (M_EXEC, M_REVIEW, M_INTEG, ...). OpenCode reloads its config on save.
+{
+  // Auto-compaction. buffer "30%": it compacts at 70% of the model's limit.input (a fixed buffer such as 24000 left
+  // ~8.7k usable on a 32k model and compacted in a loop). keep.tokens 4000: OpenCode estimates chars/4 but the cut
+  // snaps back to the last user message, so the real kept tail runs ~2-3x keep (6000 measured as 12.9k-18.3k);
+  // 4000 still keeps the current user turn whole and the 6+ latest steps.
+  "compaction": { "auto": true, "buffer": "30%", "keep": { "tokens": 4000 } },
+
+  "provider": {
+    "<provider>": {
+      "models": {
+        // limit.input is what the compaction trigger uses: input - 30% = where it compacts. Per model, so local
+        // models' math is untouched. With a 1M window and no limit.input, it compacted at 700k.
+        // 500000 (compacts at 350k) is for Opus, Sonnet and Fable of the 5 line, with a 1M window: up to there a longer
+        // chat costs little and is shortened far less often. Each role hands over a little before it.
+        // Most others cost far more per request past a size, so stay under it: GPT-6 350000 (compacts at 245k),
+        // Gemini 3 271429 (190k), Grok 4 242857 (170k), Haiku 135714 (95k). Gemini 4 has no such step, but a longer chat
+        // costs more there: 357143 (250k). Never a number over the model's window.
+        "M_EXEC": { "limit": { "context": 1000000, "input": 500000 } },
+        "M_INTEG": { "limit": { "context": 1000000, "input": 500000 } },
+        "M_PRODUCT": { "limit": { "context": 1000000, "input": 500000 } },
+        "M_ARCH": { "limit": { "context": 1000000, "input": 500000 } },
+
+        // Lane aliases: the same model under its own name, so a lane gets its own limit (variants are inherited).
+        // Spawn lanes as <provider>/M_EXEC-lane#<variant>.
+        // Pin versions here too: a bare family alias (say "<family>") may resolve to an older version by default; give it
+        // a "modelID" of the exact version you want, the same way. Config loads at OpenCode's start.
+        "M_EXEC-lane": { "modelID": "M_EXEC", "limit": { "context": 1000000, "input": 500000 } },
+        "M_REVIEW-lane": { "modelID": "M_REVIEW", "limit": { "context": 1000000, "input": 500000 } }
+      }
+    }
+  }
+}

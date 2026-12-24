@@ -1,9 +1,11 @@
 """An engine with no coding tool behind it, for tests: `"engine": "fake"` in `.kit/kit.json`. Its whole world is
 `.work/kit/fake.json`, which a test may write itself:
 
-{"sessions": [as `sessions()` gives them], "messages": {sid: [as `messages()` gives them, plus "key"]},
+{"sessions": [as `sessions()` gives them], "messages": {sid: [as `messages()` gives them, plus "key" or "question"]},
  "models": {id: {"input": n, "efforts": [names]}} | null, "guards": [names that did not load], "away": true: the server is off,
- "spend": {sid: as `spend()`}, "timer": true: there is one, "older_jobs": [names of the older kit's timers]}"""
+ "spend": {sid: as `spend()`}, "timer": true: there is one, "older_jobs": [names of the older kit's timers],
+ "timers": [as `timers()` gives them, "off": true when it rests],
+ "depth": how deep children start children, or null, "free_gb": free memory, or null}"""
 import copy
 import datetime
 import hashlib
@@ -12,8 +14,9 @@ import json
 import common
 from engine import said
 
-OWN = {"guarded": [".fake/plugins/"], "generated": [".fake/agents/"]}
-EMPTY = {"sessions": [], "messages": {}, "models": None, "guards": [], "away": False, "spend": {}, "timer": False, "older_jobs": []}
+OWN = {"guarded": [".fake/plugins/"], "generated": [".fake/agents/", ".fake/wall.json"]}
+LOADS = [".fake/", "*/.fake/*"]
+EMPTY = {"sessions": [], "messages": {}, "models": None, "lists": [], "guards": [], "away": False, "spend": {}, "timer": False, "older_jobs": [], "timers": [], "depth": 3, "free_gb": 99}
 
 
 def _path():
@@ -60,28 +63,38 @@ def _say(world, session, text, key):
 def sessions(since_h=24):
     world = _asked(_load())
     since = (datetime.datetime.now() - datetime.timedelta(hours=since_h)).isoformat(timespec="seconds")
-    return [s for s in world["sessions"] if s["updated"] >= since]
+    return [{"began": s.get("last"), **s} for s in world["sessions"] if s["updated"] >= since]
 
 
 def messages(sid, since=None):
-    return [m for m in _load()["messages"].get(sid, []) if not since or m["at"] >= since]
+    return [m if m["who"] != "owner" else {**m, "text": text} if (text := said.own(m["text"])) else {**m, "who": "code"}
+            for m in _load()["messages"].get(sid, []) if not since or m["at"] >= since]
 
 
 def session_id(role, batch):
-    return "ses_kit" + hashlib.sha256(f"{common.main_checkout().as_posix()}|{role}|{batch}".encode()).hexdigest()[:24]
+    return "ses_kit" + hashlib.sha256(f"{common.home().as_posix()}|{role}|{batch}".encode()).hexdigest()[:24]
 
 
-def start(role, batch, text, key, model, effort):
+def who(sid):
+    s = _find(_load(), sid)
+    return s and {"agent": s.get("agent") or s["role"], "model": [s["model"], s.get("effort")] if s.get("model") else None,
+                  "title": s["title"], "parent": s["parent"], "closed": s["closed"]}
+
+
+def start(role, batch, text, key, model, effort, agent=None):
     with common.lock("fake"):
         _awake()
         world, sid, at = _load(), session_id(role, batch), _now()
         session = _find(world, sid)
         if not session:
             session = {"id": sid, "role": role, "batch": batch, "title": f"{role} {batch}", "parent": None,
-                       "ours": True, "busy": False, "waits": False, "idle_since": at, "last": at, "failed": None,
+                       "ours": True, "began": at, "busy": False, "waits": False, "idle_since": at, "last": at, "failed": None, "stopped": None,
                        "updated": at, "closed": False}
             world["sessions"].append(session)
-        session.update(model=model, effort=effort)
+        picked = common.window()["picked"]
+        if "model" not in session or picked is not None and sid not in picked:
+            session.update(model=model, effort=effort)
+        session.update(agent=agent or role)
         _say(world, session, text, key)
         common.write(_path(), world)
     return sid
@@ -115,15 +128,17 @@ def write_agents(roles):
     for name, role in roles.items():
         says = {key: value for key, value in role.items() if key not in ("model", "effort", "starts_on")}
         says |= {"model": "#".join(role["starts_on"])} if "starts_on" in role else {}
-        files[f".fake/agents/{name}.json"] = json.dumps(says, indent=1, sort_keys=True) + "\n"
+        files[f".fake/agents/{name}.json"] = json.dumps(says, ensure_ascii=False, indent=1, sort_keys=True) + "\n"
+    if common.place():  # as the real one's settings: they name the guards by their full path
+        files[OWN["generated"][1]] = json.dumps({"guards": str(common.home() / OWN["guarded"][0])}, ensure_ascii=False) + "\n"
     for path, text in files.items():
-        common.write(common.root() / path, text)
+        common.write(common.desk() / path, text)
     return list(files)
 
 
 def foreign_agents(names):
     files = [f".fake/agents/{name}.json" for name in names]
-    return [path for path in files if (common.root() / path).is_file() and "text" not in common.read(common.root() / path)]
+    return [path for path in files if (common.desk() / path).is_file() and "text" not in common.read(common.desk() / path)]
 
 
 def check():
@@ -131,19 +146,57 @@ def check():
 
 
 def owner_said(words, days=7):
+    return said.find(words, owner_texts(days))
+
+
+def owner_texts(days=7, kit=False, sid=None, live=None):
     world = _load()
     since = (datetime.datetime.now() - datetime.timedelta(days=days)).isoformat(timespec="seconds")
-    return said.find(words, [{"sid": s["id"], "at": m["at"], "text": m["text"]}
-                             for s in world["sessions"] if not s["ours"] and not s["parent"]
-                             for m in world["messages"].get(s["id"], []) if m["who"] == "owner" and m["at"] >= since])
+    return sorted(({"sid": s["id"], "at": m["at"], "text": m["text"], "question": m.get("question", ""),
+                               **({"id": f"{s['id']}.{i}"} if kit else {}), **({"seen": m["seen"]} if kit and "seen" in m else {})}
+                             for s in world["sessions"] if (kit or not s["ours"]) and not s["parent"] and sid in (None, s["id"])
+                             for i, m in enumerate(messages(s["id"])) if m["who"] == "owner" and m["at"] >= since), key=lambda t: t["at"])
+
+
+def commands():
+    return _load().get("commands", {})
 
 
 def models():
+    """`lists`: what the first calls get, one each."""
+    with common.lock("fake"):
+        world = _load()
+        if world["lists"]:
+            common.write(_path(), {**world, "lists": world["lists"][1:]})
+    return None if world["away"] else (world["lists"] or [world["models"]])[0]
+
+
+def depth():
+    return _load()["depth"]
+
+
+def free_gb():
+    return _load()["free_gb"]
+
+
+def elsewhere():
+    return []
+
+
+def left_out():
+    return _load().get("left_out", {})
+
+
+def deepen(levels):
     world = _load()
-    return None if world["away"] else world["models"]
+    if world["depth"] >= levels:
+        return None
+    common.write(_path(), {**world, "depth": levels})
+    common.write(common.home() / ".fake/settings.json", {"depth": levels})
+    return ".fake/settings.json"
 
 
-def guards():
+def guards(also=()):
     return _asked(_load())["guards"]
 
 
@@ -169,6 +222,21 @@ def older_jobs(prefix, off=False):
         with common.lock("fake"):
             common.write(_path(), {**world, "older_jobs": [name for name in world["older_jobs"] if name not in found]})
     return found, []
+
+
+def timers():
+    return [{key: one[key] for key in ("id", "name", "kind", "said", "folder")} for one in _asked(_load())["timers"] if not one.get("off")]
+
+
+def timer_turn(one, on):
+    with common.lock("fake"):
+        world = _asked(_load())
+        there = [x for x in world["timers"] if x["id"] == one]
+        for x in there:
+            x.pop("off", None)
+            x.update({} if on else {"off": True})
+        common.write(_path(), world)
+    return bool(there)
 
 
 def chat_times():

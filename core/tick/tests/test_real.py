@@ -4,19 +4,20 @@ import os
 import subprocess
 import time
 import unittest
+from unittest import mock
 
 import common
 from project import GATES, MERGES, REPORT, Project, commit
+from tick import limit
 
 KILLS = ((0, False), (1, True), (3, False))  # how many acts had begun; the tick alone
 WAITS = (0, 0.6, 1.3)  # seconds after a merge had begun
 
-LANDING = """#!/bin/sh
-if [ "$1" = committed ] && grep -q ' refs/kit/merging$'; then
-    : > 'WORK/landing'
-    while [ -f 'WORK/slow' ]; do sleep 0.1; done
-fi
-"""  # git waits once the merge is composed and before it lands
+WAIT = ": > 'WORK/landing'; while [ -f 'WORK/slow' ]; do sleep 0.1; done"
+HOLDS = {  # where the git of a merge stands still: (the state of a change of refs, that change), or while it writes files
+    "it writes the ref": ("prepared", "[1-9a-f][0-9a-f]* refs/kit/merging"), "landing": ("committed", "[1-9a-f][0-9a-f]* refs/kit/merging"),
+    "files": None, "the old place": ("prepared", " ORIG_HEAD"), "main": ("prepared", " refs/heads/main"),
+    "main has moved": ("committed", " refs/heads/main"), "it deletes the ref": ("prepared", " 00* refs/kit/merging")}
 
 
 class Real(Project):
@@ -44,12 +45,45 @@ class Real(Project):
         self.assertEqual([self.tick(), self.tick()], [[], []])
         self.assertEqual([self.stopped(), self.said(), self.news()], [{}, [], ["Merged: x (x)"]])
 
+    def test_a_finding_that_is_the_owner_s_choice_holds_nothing_up(self):
+        """2026-12-22: the review's one finding was a choice of the owner's. The builder asked with a pick, wrote it into its
+        report and ran `kit ready` with no new commit. That said READY and nothing came of it: the batch stood for 37 minutes
+        with three behind it, and nobody heard of it."""
+        def says(verdict, text):
+            self.put("x/found.md", text + "\nLooked at: all\nNot looked at: nothing")
+            self.kit("review", "x", "--head", head, "--verdict", verdict, "--file", self.work / "x" / "found.md")
+            self.session("reviewer", "x", busy=False)
+        self.mode(ship="off", close="off", merge="off")
+        self.start("x", "same/")
+        self.start("y", "same/")
+        head = self.built("x")
+        self.session("builder", "x", busy=False)
+        self.assertEqual(self.tick(), ["start:x:reviewer"])
+        says("changes", "1. must fix: 500 looks like 400 here")
+        self.assertEqual(self.tick(), ["route:x:changes:1"])
+        self.assertIn("review 1 asks for changes", self.kit("ready", "x", code=1))  # nothing new: no READY
+        self.kit("ask", "x", "Keep 500, which looks like 400 here?", "--pick", "keep 500")
+        self.put("x/report.md", REPORT + "Finding 1 is the owner's choice: question 1, my pick is 500\n")
+        self.assertIn("READY FOR REVIEW x", self.kit("ready", "x"))
+        self.session("builder", "x", busy=False)
+        self.assertEqual([self.state("x"), self.tick(), self.tick()], ["checking", ["start:x:reviewer:2"], []])
+        self.assertIn("The report is new since review 1", self.said(self.session("reviewer", "x")["id"])[1])
+        says("ready", "the pick is sound")
+        self.assertEqual([self.state("x"), self.read("x/ready.json")["round"], self.stopped()], ["mergeable", 2, {}])
+        self.assertEqual(len([x for x in (self.work / "calls").iterdir() if x.read_text("utf-8").startswith("gate")]), 1)
+
     def test_a_question_and_its_answer_need_no_act(self):
         self.start("x")
-        for _ in range(2):
-            self.assertIn("ASKED 1", self.kit("ask", "x", "Red or blue?", "--pick", "red"))
-        self.assertEqual(self.tick(), [])
-        self.assertIn("ANSWERED 1", self.kit("ask", "done", "1", "--words", "blue"))
+        with mock.patch.dict(os.environ, {"OPENCODE_SESSION_ID": ""}):          # asked in no chat: nobody to send the answer to
+            for _ in range(2):
+                self.assertIn("ASKED 1", self.kit("ask", "x", "Red or blue?", "--pick", "red"))
+            self.assertEqual(self.tick(), [])
+            self.assertIn("NOT DELIVERED 1", self.kit("ask", "done", "1", "--words", "blue", code=1))
+        self.assertIn("ANSWERED 1", self.kit("ask", "done", "1", "--job", "x"))
+        with mock.patch.dict(os.environ, {"OPENCODE_SESSION_ID": self.session("builder", "x")["id"]}):
+            self.assertIn("ASKED 2", self.kit("ask", "x", "Big or small?", "--pick", "big"))
+        self.assertIn("ANSWERED 2", self.kit("ask", "done", "2", "--words", "small"))
+        self.assertIn('"small"', self.said(self.session("builder", "x")["id"])[-1])
         self.assertEqual([self.tick(), self.stopped()], [[], {}])
 
     def test_a_command_run_again_changes_nothing(self):
@@ -116,7 +150,7 @@ class Real(Project):
     def test_not_now_is_no_failure(self):
         """`kit drop` waits for the gate of that head: told once after 15 minutes, never stopped, done when it is over."""
         self.start("x")
-        head = self.merged("x") and common.git("rev-parse", "x")
+        head = self.merged("x")
         self.session("builder", "x", busy=False)
         with common.lock(f"check-x-{head[:8]}"):
             self.assertEqual([self.tick(), self.tick()], [["close:x not now"]] * 2)
@@ -127,6 +161,21 @@ class Real(Project):
             told, = self.said()
             self.assertIn("gate of x runs", told)
         self.assertEqual([self.tick(), self.state("x"), self.tick()], [["close:x", "close:-:x"], "closed", []])
+
+    def test_short_memory_stops_no_job(self):
+        """However long it lasts: the start is asked for again at each tick, and begins once there is room."""
+        def memory(gb):
+            self.put("kit/fake.json", {**self.read("kit/fake.json"), "free_gb": gb})
+        self.mode(ship="off", close="off")
+        self.start("x", "same/")
+        self.start("y", "same/")
+        self.merged("x")
+        self.kit("drop", "x")
+        memory(3)
+        self.assertEqual([self.tick() for _ in range(4)], [["open:y:- not now"]] * 4)
+        self.assertEqual([self.stopped(), self.said()], [{}, []])
+        memory(24)
+        self.assertEqual([self.tick(), self.stopped()], [["open:y:-"], {}])
 
     def test_a_table_of_roles_that_is_refused_stops_no_batch(self):
         for name, over in (("reviewer", {"edit": ["x/"]}), ("notes", {"model": "opus-5.6", "edit": [], "on": "checking"})):
@@ -185,9 +234,9 @@ class Whole(Project):
         self.until(lambda: (self.read("kit/main-gate.json") or {}).get("exit") == 0, 180)
         self.until(lambda: self.tick() == [])  # a tick of the last command may still run
         self.assertEqual([self.tick(), self.stopped(), self.said(), self.news(), self.read("kit/state.json")["last_error"]],
-                         [[], {}, [], ["Merged: x (x)"], None])
+                         [[], {}, [], ["Merged: x (x)"], limit.UNKNOWN])  # there is no pacer here
         self.assertIn("BATCH main green", self.kit("batch", "main"))
-        self.assertEqual(len(common.git("rev-list", "--merges", "main").splitlines()), 1)
+        self.assertEqual(common.git("log", "--format=%s", "main").splitlines().count("x"), 1)
 
 
 class Killed(Project):
@@ -217,7 +266,15 @@ class Killed(Project):
     def kill(self, one, alone=False):
         """The tick, and unless `alone` every command it runs: but on Windows each of them has a group of its own."""
         pids = [one.pid]
-        if not alone and common.WIN:
+        if alone == "but git":
+            ask = ["powershell", "-NoProfile", "-Command", 'Get-CimInstance Win32_Process | % { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }']
+            rows = [x.split(None, 2) for x in common.run(ask if common.WIN else ["ps", "-axo", "pid=,ppid=,comm="], 60).stdout.splitlines()]
+            for pid in pids:
+                pids += [int(x[0]) for x in rows if int(x[1]) == pid and "python" in x[2].lower()]
+            for pid in pids[1:]:
+                with contextlib.suppress(OSError):  # it has just ended
+                    os.kill(pid, 9)
+        elif not alone and common.WIN:
             common._kill_tree(one)
         elif not alone:
             rows = [x.split() for x in common.run(["ps", "-axo", "pid=,ppid="], 10).stdout.splitlines()]
@@ -229,17 +286,39 @@ class Killed(Project):
         one.kill()
         one.communicate()
 
-    def later(self):
-        """The merge that was cut off is as old as `kit merge` wants it: its commit, and a lock that its git left."""
-        from branch import land
-        at = int(time.time()) - land.OVER_S - 1
-        if common.git("for-each-ref", land.REF):
-            tree, parents, text = common.git("log", "-1", "--format=%T%n%P%n%B", land.REF).split("\n", 2)  # with its trailers
-            older = common.run(["git", "commit-tree", tree, *(x for one in parents.split() for x in ("-p", one)), "-m", text], 60,
-                               env={**os.environ, "GIT_COMMITTER_DATE": f"@{at} +0000"}).stdout.strip()
-            common.git("update-ref", land.REF, older)
-        with contextlib.suppress(FileNotFoundError):
-            os.utime(self.top / ".git" / "index.lock", (at, at))
+    def held(self, at):
+        """The next git that comes to that place stands still there until `slow` is gone."""
+        self.put("slow", "")
+        wait = WAIT.replace("WORK", self.work.as_posix())
+        if HOLDS[at]:
+            hook = self.tree / ".git" / "hooks" / "reference-transaction"
+            common.write(hook, f"#!/bin/sh\nif [ \"$1\" = {HOLDS[at][0]} ] && grep -q '{HOLDS[at][1]}$'; then\n{wait}\nfi\n")
+            hook.chmod(0o755)
+        else:
+            common.write(self.tree / ".git" / "info" / "attributes", "x/* filter=slow\n")
+            common.git("config", "filter.slow.smudge", f"{wait}; cat")
+
+    def judged(self):
+        """`x` is to be merged into a file that is there, beside his unsaved work."""
+        commit(self.tree, "old", {"x/x.txt": "old\n", "his.txt": "old\n"})
+        self.start("x")
+        head = self.built("x")
+        self.review("x", head)
+        common.write(self.tree / "his.txt", "his\n")
+        common.write(self.tree / "staged.txt", "his\n")
+        common.git("add", "staged.txt")
+        return head
+
+    def whole(self, head):
+        """`main`, the index and the files are as before the merge or as after it, and his work is as it was."""
+        landed = common.git("rev-parse", "main:x/x.txt") == common.git("rev-parse", f"{head}:x/x.txt")
+        self.assertEqual([common.git("status", "--porcelain").splitlines(), (self.tree / "x/x.txt").read_text(), (self.tree / "his.txt").read_text()],
+                         [[" M his.txt", "A  staged.txt"], "x\n" if landed else "old\n", "his\n"])
+        return landed
+
+    def locks(self):
+        found = (os.path.join(at, x) for at, _, some in os.walk(self.tree / ".git") for x in some)  # a git may be at work in it
+        return sorted(os.path.relpath(x, self.tree).replace(os.sep, "/") for x in found if x.endswith(".lock"))
 
     def test_ticks_at_once_do_each_act_once(self):
         self.due()
@@ -322,38 +401,85 @@ class Killed(Project):
 
     @unittest.skipUnless(MERGES, "kit merge is not there")
     def test_a_tick_killed_while_it_merges(self):
-        """One merge, whether it died before it, in it, or before the record of it. Cut off just before git lands it, it
-        is asked again until no git can be at work any more."""
-        for after in (*WAITS, "landing"):
+        """One merge, whether it died before it, in it, or before the record of it; also where git had locked something. The next
+        tick does it, or says for what it waits: another git of this machine may be at work just then."""
+        for after in (*WAITS, *HOLDS):
             with self.subTest(after=after):
                 self.doCleanups()
                 self.setUp()
-                self.start("x")
-                head = self.built("x")
-                self.review("x", head)
-                if after == "landing":
-                    self.put("slow", "")
-                    hook = self.top / ".git" / "hooks" / "reference-transaction"
-                    common.write(hook, LANDING.replace("WORK", self.work.as_posix()))
-                    hook.chmod(0o755)
+                head = self.judged()
+                if after in HOLDS:
+                    self.held(after)
                 one = self.go()
-                if after == "landing":
+                if after in HOLDS:
                     self.until((self.work / "landing").is_file)
                 else:
                     self.until(lambda: self.acts() or one.poll() is not None)
                     time.sleep(after)
                 self.kill(one)
+                if after in HOLDS and (HOLDS[after] or [""])[0] != "committed":
+                    self.assertTrue(self.locks())
                 self.put("slow", None)
-                first = [self.tick(), self.tick()]
-                if (held := self.state("x") == "mergeable") or after == "landing":
-                    self.assertEqual([held, first, self.stopped(), self.news()], [True, [["merge:x not now"]] * 2, {}, []])
-                    self.assertEqual(common.git("rev-list", "--merges", "main"), "")
-                    self.later()
-                last = [self.tick() for _ in range(3)][-1]
-                self.assertEqual([last, self.stopped(), self.news(), self.state("x")], [[], {}, ["Merged: x (x)"], "closed"])
-                self.assertEqual(len(common.git("rev-list", "--merges", "main").splitlines()), 1)
-                self.assertEqual([self.read("x/merged.json")[k] for k in ("head", "by")], [head, "kit"])
-                self.assertEqual(common.git("status", "--porcelain"), "")
+                for _ in range(12):
+                    did = self.tick()
+                    self.assertFalse([x for x in did if "failed" in x], self.acts())
+                    if not (waits := [x for x in did if "not now" in x]):
+                        break
+                self.assertEqual([waits, self.whole(head), self.locks()], [[], True, []], self.acts())
+                self.done_with(head)
+
+    @unittest.skipUnless(MERGES, "kit merge is not there")
+    def test_a_lock_that_stays_beside_a_git_of_another_project(self):
+        """Nobody can say whose the lock is while any git of this machine lives that was there before it was seen. The batch was
+        closed all the same, with its branch and the lock left for good."""
+        head = self.judged()
+        self.held("it deletes the ref")
+        one = self.go()
+        self.until((self.work / "landing").is_file)
+        self.kill(one)
+        self.put("slow", None)
+        there, other = self.locks(), subprocess.Popen(["git", "hash-object", "--stdin"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+        try:
+            did = self.tick()  # `kit merge` may still have its own end to come to, and waits for the same git
+            self.assertEqual([did[-1], "close:x" in did, self.locks(), self.state("x")], ["close:x not now", False, there, "merged"])
+        finally:
+            other.communicate(b"")
+        self.assertEqual([self.tick()[-2:], self.locks()], [["close:x", "close:-:x"], []])
+        self.done_with(head)
+
+    def done_with(self, head, told=()):
+        last = [self.tick() for _ in range(3)][-1]
+        self.assertEqual([last, self.stopped(), self.news(), self.said(), self.state("x")], [[], {}, ["Merged: x (x)"], [*told], "closed"])
+        self.assertEqual(common.git("log", "--format=%s", "main").splitlines().count("x"), 1)
+        self.assertEqual([self.read("x/merged.json")[k] for k in ("head", "by")], [head, "kit"])
+        self.assertEqual([self.whole(head), (self.wt / "x").exists()], [True, False])
+
+    @unittest.skipUnless(MERGES, "kit merge is not there")
+    def test_a_tick_killed_whose_git_lives_on(self):
+        """However old its locks look, no tick takes them, and none fails: it goes on once that git has ended."""
+        for at in "it writes the ref", "files", "main":
+            with self.subTest(at):
+                self.doCleanups()
+                self.setUp()
+                head = self.judged()
+                self.held(at)
+                one = self.go()
+                self.until((self.work / "landing").is_file)
+                self.kill(one, "but git")
+                there = self.locks()
+                self.assertTrue(there)
+                for name in there:
+                    os.utime(self.tree / name, (1, 1))
+                self.assertEqual([self.tick(), self.locks()], [["merge:x not now"], there], self.acts())
+                self.assertRegex(next(v["what"] for k, v in self.acts().items() if k.startswith("merge:x")), r"process \d+.*(rm \"|kill \d+)")
+                self.age(16)
+                self.tick()
+                told, = self.said()
+                self.assertEqual((" rm \"" in told or " kill " in told, "commit it" in told), (True, False), told)
+                self.put("slow", None)
+                self.until(lambda: not self.locks())
+                self.until(lambda: "merge:x" in self.tick())
+                self.done_with(head, [told])
 
 
 del Project

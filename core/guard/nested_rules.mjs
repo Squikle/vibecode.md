@@ -27,7 +27,7 @@ const real = (p) => {
 }
 // The form a `seen` set holds: links resolved, case folded where the file system ignores it.
 export const norm = (p) => (process.platform === "win32" ? real(p).toLowerCase() : real(p))
-const inside = (p, top) => {
+export const inside = (p, top) => {
   const r = relative(norm(top), norm(p))
   return r === "" || (!!r && !r.startsWith("..") && !isAbsolute(r))
 }

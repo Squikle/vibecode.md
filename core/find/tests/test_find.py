@@ -69,7 +69,7 @@ class World(unittest.TestCase):
         """One message, `hours` ago; its id."""
         n = self.db.execute("select count(*) from session_message").fetchone()[0] + 1
         when = NOW - int(hours * HOUR)
-        body = data if kind == "assistant" else {"text": text, **data}
+        body = data if kind == "assistant" else {"text": text, **({"files": [], "agents": []} if kind == "user" else {}), **data}
         self.db.execute("insert into session_message values (?,?,?,?,?,?,?)",
                         (f"msg_{n}", sid, kind, n, when, when, json.dumps(body)))
         if kind == "assistant":

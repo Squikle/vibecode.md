@@ -6,7 +6,7 @@ import sys
 import unittest
 
 from test_gate import Base, Repo, core, gate, gate_reds
-from test_gate_cache import RUN
+from reds import RUN
 
 gate_pick = sys.modules["gate_pick"]
 

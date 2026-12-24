@@ -14,6 +14,7 @@ names the parts (test kinds), their commands, the paths that trigger each and wh
     kit gate cancel [sha]                            its live gate killed, its holds freed: CANCELLED
     kit gate ship <sha> [--dry-run]                  `main` published at the sha, its gate passed
     kit gate hosts                                   each host reached, or its refusal and its fix
+    kit gate take-over                               this computer's older settings file to its new place
 
 Verdicts: GREEN, KNOWN-RED (every red listed in known-reds.json, or green alone 2 of 2; 3 of 3 for a listed flake),
 NEW-RED, BUSY (a heavy part skipped: the machine is busy), WAITED (a lock or a CPU slot stayed taken `wait_minutes`:
@@ -38,6 +39,7 @@ import gate_core as core  # noqa: E402
 import gate_queue  # noqa: E402
 import gate_slots  # noqa: E402
 import gate_hold  # noqa: E402
+import gate_part  # noqa: E402
 import gate_reds  # noqa: E402
 import gate_line  # noqa: E402
 import gate_history  # noqa: E402
@@ -52,6 +54,26 @@ import skips  # noqa: E402
 from lock import END_AT, SAY_LOG, STOP_AT, Stopped, hold_text, printable, say, since  # noqa: E402
 
 
+def heirs(below: list[dict], sha: str, known: dict, config: dict) -> list[dict]:
+    """The open reds of the commits below, each against its own part and against each part that `sha` names and the red
+    commit did not, as the test may be in it now (renamed, split). The two commits' own files are compared: a part of
+    this machine's file is not new. Its own part gone, and one of the files cannot be read or the red commit's never
+    named it (this machine's file did): against every part."""
+    def names(at: str) -> set:
+        try:
+            shown = core.run(["git", "show", f"{at}:.kit/ci.json"], cwd=config["main"])
+            return {p["name"] for p in json.loads(shown.stdout)["parts"]}
+        except (ValueError, KeyError, TypeError):
+            return set()
+    out, now = [], names(sha) if below else set()
+    for e in below:
+        if e["part"] and now and (then := names(e["sha"])) and e["part"] in then | known.keys():
+            out += [e, *({**e, "part": n, "files": None} for n, p in known.items() if n in now - then and hosts.has(p, config))]
+        else:
+            out.append(e if e["part"] in known else {**e, "part": None, "files": None})
+    return out
+
+
 def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only: list[str] | None,
                stack: int | None = None) -> dict:
     """The parts the diff (or `--parts`, `--only`) runs. A locked part's `try_locks`: `--stack N` its Nth lock (a part
@@ -59,7 +81,8 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
     while a gate waits for a busy one)."""
     parts, skipped, why = [], [], {}
     known = {p["name"]: p for p in config["parts"]}
-    opened = core.opened(config, sha)
+    own = core.reds(core.out_dir(config) / f"{sha[:8]}.red")
+    opened = [e for e in own if e["open"]]
     red = {n for e in opened for n in ([e["part"]] if e["part"] else known)}  # each runs, whole, until it passes
     if only:
         files: dict[str, list[str]] = {}
@@ -82,7 +105,7 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
     else:
         since = core.merge_base(sha, base)
         changed = core.changed_files(sha, since)
-        below = core.opened_below(config, sha, since)
+        below = heirs(core.opened_below(config, sha, since), sha, known, config)
         under = {e["part"] for e in below}
         for p in config["parts"]:
             hit = [f for f in changed if core.matches(f, p.get("paths", ["*"]))]
@@ -102,11 +125,11 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
         mode = "parts" if picked is not None else "auto"
     for p in parts:
         if p["name"] in red or p.get("open_red"):
-            why[p["name"]] += (f"; its red of {'an earlier run of this commit' if p['name'] in red else 'a commit below'} is "
+            why[p["name"]] += (f"; a red of {'an earlier run of this commit' if p['name'] in red else 'a commit below'} is "
                                "open: never picked, carried or reused")
             p["open_red"] = True
         elif p.get("red_below"):
-            why[p["name"]] += "; its red of a commit below is open: never picked or reused, and carried from above it only"
+            why[p["name"]] += "; a red of a commit below is open: never picked, and what was red runs"
     for p in list(parts):
         if p.get("remote") and (config.get("no_remote") or not config.get("remote")):
             parts.remove(p)
@@ -133,7 +156,8 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
             gate_history.order_part(p, config, sha, changed)
         except (SystemExit, OSError, KeyError, TypeError, ValueError) as e:  # never fails the plan: runs whole
             p["ordered"] = f"not ordered: {str(e)[:120]}"
-    plan = {"sha": sha, "base": base, "since": since, "below": below, "mode": mode, "files": len(changed), "parts": parts, "why": why,
+    plan = {"sha": sha, "base": base, "since": since, "own": own, "below": below, "mode": mode, "files": len(changed),
+            "parts": parts, "why": why,
             "skipped": skipped, "blocked": blocked(opened, red, parts, known, skipped, only, picked),
             "options": {"no_remote": bool(config.get("no_remote")), **({"stack": stack} if stack else {})}}
     gate_cache.carry(plan, config)
@@ -141,7 +165,7 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
 
 
 LEFT_OUT = {"--no-remote": "run it without --no-remote",
-            "no remote in the config": "name its `remote` in .work/ci/machine.json"}  # a `skipped` reason: the way back
+            "no remote in the config": "name its `remote` in " + core.PLACE}  # a `skipped` reason: the way back
 
 
 def blocked(opened: list[dict], red: set, parts: list[dict], known: dict, skipped: list[dict], only, picked) -> str:
@@ -155,7 +179,7 @@ def blocked(opened: list[dict], red: set, parts: list[dict], known: dict, skippe
     if not names:
         return ""
     left = {s["name"]: s["reason"] for s in skipped}
-    fixes = dict.fromkeys(LEFT_OUT.get(left.get(n), "name the part again in .kit/ci.json or .work/ci/machine.json")
+    fixes = dict.fromkeys(LEFT_OUT.get(left.get(n), f"name the part again in .kit/ci.json or {core.PLACE}")
                           for n in sorted(names))
     return (f"an earlier run of this commit was red in {', '.join(sorted(names))}, and that red is open, but this gate has no "
             f"such part to run; {' and '.join(fixes)}, or make a new commit")
@@ -186,7 +210,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
     sha, started = plan["sha"], time.monotonic()
     logs = gate_reds.logs_of(config, plan)
     folder, named = logs.name, core.RUN.search(hold_text(logs / "gate.pid"))
-    before = core.reds(core.out_dir(config) / f"{sha[:8]}.red")
+    before = plan.get("own") or []  # what the plan knew: a red noted since is news, an old one too
     if plan["mode"] == "only":
         for p in plan["parts"]:
             p["run"] = ".only"  # its folder on another machine, as `folder` is its own here
@@ -217,7 +241,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                 if done.returncode != 0:
                     parts.append({"name": "setup", "machine": config["name"], "where": "host", "rc": done.returncode,
                                   "error": f"setup exit {done.returncode}: {core.tail(logs / 'setup.log', 1)}",
-                                  "log": str((logs / 'setup.log').relative_to(config["main"])).replace("\\", "/")})
+                                  "log": str((logs / 'setup.log').relative_to(core.home(config))).replace("\\", "/")})
             if not parts:
                 gate_line.run(plan, config, tree, logs, known, cache.hits, parts)
                 base_run = gate_reds.judged(parts, plan["parts"], config, tree, logs, sha, known,
@@ -226,7 +250,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
                     parts.append({"name": "checkout", "machine": config["name"], "where": "host", "error":
                                   f"at the end files of the commit are gone ({lost}), so a part may have passed without "
                                   "them; run it again, and if a command of a part deletes them, correct that command",
-                                  "log": str((logs / "gate.log").relative_to(config["main"])).replace("\\", "/")})
+                                  "log": str((logs / "gate.log").relative_to(core.home(config))).replace("\\", "/")})
                 gate_history.mark_seen(config, sha, parts)
                 cache.mark(parts)
                 cache.keep([] if parts and parts[-1]["name"] == "checkout" and parts[-1].get("error") else parts)
@@ -236,6 +260,10 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
             core.end_left()
             if not keep and tree:
                 gate_slots.remove(tree)
+    why = gate_part.untested(parts, plan, config, lambda: changed_of(plan)) if not stopped and gate_reds.verdict(parts) in core.SHIPPABLE else ""
+    if why:
+        parts.append({"name": "no-test", "machine": config["name"], "where": "host", "error": why, "unsent": True,
+                      "log": str((logs / "plan.txt").relative_to(core.home(config))).replace("\\", "/")})
     flaky = [{"part": p["name"], "id": i} for p in parts for i in p.get("new_flaky", [])]
     now_ns = time.time_ns()  # `at_ns`: two gates of one second never tie (`gate_history.gates`)
     result = {"sha": sha, "at": round(now_ns / 1e9, 3), "at_ns": now_ns, "verdict": "STOPPED" if stopped else gate_reds.verdict(parts),
@@ -244,7 +272,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
               "skipped": plan["skipped"], **({"run": named[1]} if named else {}),
               "new_flaky": flaky, "reds_before": len(before), "shipped": {},
               "below": [[e["sha"][:8], e["line"]] for e in plan.get("below") or []],  # what `gate_ship.late_red` compares
-              "logs": str(logs.relative_to(config["main"])).replace("\\", "/") + "/",
+              "logs": str(logs.relative_to(core.home(config))).replace("\\", "/") + "/",
               **({"stopped": stopped} if stopped else {}), **({"base_run": base_run} if base_run else {}),
               **({"old_base": base_run["base"]} if base_run.get("old") else {})}
     if not stopped and (found := skips.blind(parts, config["parts"], skips.listed(), lambda: changed_of(plan))):
@@ -267,7 +295,8 @@ def changed_of(plan: dict) -> list[str]:
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="kit gate", description=__doc__.splitlines()[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--config", help="this machine's config (default: <main tree>/.work/ci/machine.json)")
+    ap.add_argument("--of", choices=("vibecode",), help="a commit of the hidden folder, tested by the kit's own parts")
+    ap.add_argument("--config", help="this machine's config (default: <main tree>/.git/vibecode/machine.json)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("plan", "run"):
         p = sub.add_parser(name)
@@ -306,18 +335,34 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-def main(argv=None) -> int:
+def _stand(config: dict) -> None:
+    """git is asked in the current folder: a chat and the tick stand in the hidden one, whose commits are not the project's."""
+    if core.kit.HOME:
+        try:
+            here = core.kit.main_tree(os.getcwd())
+        except core.kit.Refused:
+            here = None
+        if here != core.kit.main_tree(config["main"]):
+            os.chdir(config["main"])
+
+
+def main(argv=None, heard=False) -> int:
     a = parser().parse_args(argv)
     if getattr(a, "urgent", False) and not (a.why or "").strip():
         parser().error('--urgent needs --why "<reason>" (logged in .work/ci/urgent.log)')
     os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"  # the commits themselves, as a push sends them, not `git replace`'s
+    core.kit.OF = a.of
     config = core.load(a.config)
+    _stand(config)
     if a.cmd == "hosts":
         lines, code = hosts.check(config)
         print(printable("\n".join(lines)))
         return code
     sha = core.git("rev-parse", f"{a.sha}^{{commit}}", cwd=core.caller())  # HEAD: the caller's tree's
     if a.cmd == "ship":
+        if not heard:  # past `kit gate ship`, which asks for the owner's words: this file by its path, or an option before the word
+            import cli
+            cli.his_word(["ship"])
         line = gate_ship.ship(sha, a, config)
         print(printable(line))
         return gate_ship.exit_of_ship(line)

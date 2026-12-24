@@ -23,11 +23,10 @@ def check(batch: str) -> int:
         b = shared.need(batch, broken=True)  # a new gate writes a broken gate record anew
         if b["below"] in ("queued", "merged", "closed"):
             common.refuse(f"nothing to gate: {batch} is {b['below']}", f"kit batch {batch}")
-        head, tree = shared.sha(f"refs/heads/{b['branch']}"), Path(b["tree"])
+        head, tree = shared.tip(b), Path(b["tree"])
+        shared.stands(batch, tree, head)
         if not head or shared.in_main(head):
-            common.refuse(f"nothing to gate: {b['branch']} has no commit of its own", "commit first")
-        if not tree.is_dir():
-            common.refuse(f"the lane {tree} is gone", f"git worktree add {tree} {b['branch']}")
+            common.refuse(f"nothing to gate: {batch} has no commit of its own", "commit first")
     if not launch(batch, head, tree):
         return 1
     print(f"CHECKING {batch} head={head[:12]}")
@@ -37,7 +36,7 @@ def check(batch: str) -> int:
 
 def launch(batch: str, head: str, tree: Path) -> bool:
     """Starts the wrapper and waits for its record. Not when the head has passed, nor when one is at work."""
-    if (batch != "main" and passed(head)) or common.locked(_lock(batch, head)):
+    if (batch != "main" and passed(batch, head)) or common.locked(_lock(batch, head)):
         return True
     path = _record(batch)
     before = _old(batch)
@@ -54,8 +53,12 @@ def launch(batch: str, head: str, tree: Path) -> bool:
     return False
 
 
-def passed(head: str) -> bool:
-    found = state.result(head, True)
+def _from(batch: str, head: str) -> str:
+    return state.based(common.read(shared.folder(batch) / "ready.json"), head, common.OF)
+
+
+def passed(batch: str, head: str) -> bool:
+    found = state.counted(head, True, _from(batch, head))
     return bool(found) and found["verdict"] in state.PASS
 
 
@@ -81,7 +84,9 @@ def _run(batch: str, head: str) -> None:
         if batch == "main" and _green(mine["done"], head):
             code, line = 0, old.get("line", "")
         else:
-            code, line = _gate(head, mine["base"], again=batch == "main")
+            # said aloud for a job too: its own ci.json could name another
+            base = mine["base"] if batch == "main" else _from(batch, head)
+            code, line = _gate(head, base, again=batch == "main")
         mine |= {"exit": code, "line": line}
         if batch == "main":
             _enter(mine)
@@ -93,23 +98,22 @@ def _run(batch: str, head: str) -> None:
     if batch == "main" and _green(mine["done"], head) and common.owner("ship") == "auto" \
             and shared.sha("refs/remotes/origin/main"):
         done = shared.kit("gate", "ship", head, timeout=3600)
-        if done.returncode != 3:  # 3: main moved on before its deploy, the next one ships
+        if done.returncode != 3:  # 3: main moved on before its deploy, or the owner is asked first (`missing.py`): the next one ships
             mine |= {"ship_error": shared.said(done)} if done.returncode else {"shipped": head}
         _end(path, mine)
 
 
 def _gate(head: str, base: str | None, again: bool) -> tuple[int, str]:
     """(exit, its GATE line). One of this head that runs already: its end is waited for. It may have been started with
-    another base, so for main (`again`) ours runs after it; what it proved is reused."""
-    run = ["gate", "run", head, "--queue", *(["--base", base] if base else [])]
-    while True:
+    another base, so ours runs after it for main (`again`), and for a job when its pass does not count; what it proved is reused."""
+    run = ["gate", *shared.of(), "run", head, "--queue", *(["--base", base] if base else [])]
+    for last in (False, True):
         done = shared.kit(*run, timeout=GATE_S, cwd=os.getcwd())
         if done.returncode != 4:
             break
-        done = shared.kit("gate", "wait", head, timeout=GATE_S, cwd=os.getcwd())
-        if not again:
+        done = shared.kit("gate", *shared.of(), "wait", head, timeout=GATE_S, cwd=os.getcwd())
+        if last or not (again or state.result(head, True) and not state.counted(head, True, base)):
             break
-        again = False
     lines = [x for x in done.stdout.splitlines() if x.startswith("GATE ")]
     return done.returncode, lines[-1] if lines else shared.said(done)
 

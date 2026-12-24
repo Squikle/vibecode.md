@@ -33,6 +33,8 @@ def age(work, minutes):
         return (datetime.fromisoformat(m[0]) - timedelta(minutes=minutes)).isoformat()
     for path in work.rglob("*.json"):
         path.write_text(ISO.sub(older, path.read_text(encoding="utf-8")), encoding="utf-8")
+    for path in work.rglob("asks.md"):
+        path.write_text(re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d", lambda m: older(m).replace("T", " ")[:16], path.read_text(encoding="utf-8")), encoding="utf-8")
     for path in (work / "ci").glob("*.json"):
         result = common.read(path)
         common.write(path, {**result, "at": result["at"] - 60 * minutes})
@@ -40,7 +42,7 @@ def age(work, minutes):
 
 
 class World(unittest.TestCase):
-    """main: m0, m1, m2 (a merge). Branch a: a0, a1, a2 from m2. Branch b: b0 from m0, so it lacks m2."""
+    """main: m0, m1, m2 (a merge); m1 alone has a file. Branch a: a0, a1, a2 from m2. Branch b: b0 from m0, so it lacks m2."""
 
     @classmethod
     def setUpClass(cls):
@@ -55,6 +57,8 @@ class World(unittest.TestCase):
             common.git("switch", "-q", "-c", branch, cls.sha[start])
             cls.commit(f"{branch}0")
         common.git("switch", "-q", "main")
+        (cls.tree / "m1.txt").write_text("m1", encoding="utf-8")
+        common.git("add", "m1.txt")
         cls.commit("m1")
         common.git("merge", "-q", "--no-ff", "-m", "m2", "side")
         cls.sha["m2"] = common.git("rev-parse", "HEAD")
@@ -63,6 +67,9 @@ class World(unittest.TestCase):
             cls.commit(name)
         common.git("switch", "-q", "-c", "trunk")
         common.git("worktree", "add", "-q", cls.checkout, "main")
+        cls.lanes = {x: temp / "example-wt" / x for x in "ab"}
+        for name, lane in cls.lanes.items():
+            common.git("worktree", "add", "-q", lane, name)  # on a branch, so that a test moves it by its ref alone
         cls.work, cls.refs = cls.tree / ".work", {"heads/a": cls.sha["a2"], "remotes/origin/main": None}
 
     @classmethod
@@ -74,12 +81,12 @@ class World(unittest.TestCase):
         shutil.rmtree(self.work, ignore_errors=True)
         self.ref("heads/a", "<a2>")
         self.ref("remotes/origin/main", None)
-        self.calls, self.answers, self.free = [], {}, 100
+        self.calls, self.answers, self.free, self.parts = [], {}, 100, set()
         send, git, known = fake.send, common.run, {}
 
         def cached(args, *more, **kw):
             """Git's own answers, asked again once a ref moved: hundreds of looks at one small repository."""
-            words = tuple(map(str, args))
+            words = (str(kw.get("cwd")), *map(str, args))
             if not READS & set(words):
                 known.clear()
                 return git(args, *more, **kw)
@@ -91,13 +98,13 @@ class World(unittest.TestCase):
             ok = send(sid, text, key)
             self.calls.append(f"to {self.title(sid)}: {text}" + ("" if ok else " (gone)"))
             return ok
-        for where, name, new in ((run, "kit", self.kit), (run, "_again", lambda: None), (fake, "send", sent), (common, "run", cached),
+        for where, name, new in ((run, "kit", self.kit), (run, "limited", lambda: None), (run, "_ran", self.ran), (facts, "has", lambda part: part in self.parts), (run, "_again", lambda: None), (fake, "send", sent), (common, "run", cached),
                                  (facts, "free_gb", lambda: self.free)):
             patch = mock.patch.object(where, name, new)
             patch.start()
             self.addCleanup(patch.stop)
         self.settings({})
-        self.put("kit/state.json", {"last_ok": ago(1), "mode": {"all": "live"}})
+        self.put("kit/state.json", {"last_ok": ago(1), "mode": {"all": "live", "watch": "off"}})  # that one looks at the machine; its tests: `watch/tests/`
         self.world = {"sessions": [self.session("coordinator", busy=True)], "messages": {}}
         self.put("kit/fake.json", self.world)
         self.main({})
@@ -112,6 +119,10 @@ class World(unittest.TestCase):
             self.put(path, what)
         return tuple(found[:2])
 
+    def ran(self, args):
+        code, text = self.kit(list(args))
+        return code, text.splitlines()
+
     def settings(self, more):
         common.write(self.checkout / ".kit" / "kit.json", {"engine": "fake", **more})
 
@@ -124,7 +135,7 @@ class World(unittest.TestCase):
     # ---- records ----
 
     def fill(self, what):
-        """`<a2>`: that commit, `<a2:8>`: its short form, `-20m`: twenty minutes ago."""
+        """`<a2>`: that commit, `<a2:8>`: its short form, `<kit>`: the whole start of a kit command, `-20m`: twenty minutes ago."""
         if isinstance(what, dict):
             return {self.fill(k): self.fill(v) for k, v in what.items()}
         if isinstance(what, list):
@@ -132,7 +143,8 @@ class World(unittest.TestCase):
         if isinstance(what, str):
             if re.fullmatch(r"-\d+m", what):
                 return ago(int(what[1:-1]))
-            return re.sub(r"<(\w\d)(:8)?>", lambda m: self.sha[m[1]][:8 if m[2] else 40], what)
+            what = what.replace("<kit>", common.typed("kit x")[:-2])
+            return re.sub(r"<(\w\d)(?::(\d+))?>", lambda m: self.sha[m[1]][:int(m[2] or 40)], what)
         return what
 
     def put(self, path, what):
@@ -156,22 +168,24 @@ class World(unittest.TestCase):
         shutil.rmtree(self.work / name, ignore_errors=True)
         head = head or {"a": "<a2>", "b": "<b0>"}.get(name)
         at, sha = f"-{since}m", self.fill(head or "")
+        if name in self.lanes:  # made long ago: how long a job is built counts from its folder too
+            os.utime(self.lanes[name] / ".git", (1e9, 1e9))  # Windows reads no time back from before 1970, and west of Greenwich 1 is
         if name == "a" and state not in LINE:
             self.ref("heads/a", sha)
 
         def put(kind, what, number=""):
             self.put(f"{name}/{kind}{number}.json", {"id": name, "at": at, **what, **more.get(kind, {})})
         put("batch", {"kind": "build", "plan": None, "title": name, "branch": name, "base": "<m2>", "touch": [f"{name}/"],
-                      "tree": None if state == "queued" else str(self.tree)})
+                      "tree": None if state == "queued" else str(self.lanes.get(name, self.tree))})
         if state in ("queued", "building"):
             return
-        put("ready", {"base": "<m2>", "head": head, "round": 1, "needs_yes": ["test_old"] if state == "asking" else []})
+        put("ready", {"base": common.git("merge-base", "main", sha), "head": head, "round": 1})
         put("level", {"head": head, "level": "full"})
         gate = {"red": 1, "gate-lost": 5}.get(state, 0)
         put("gate", {"head": head, "base": None, "pid": 1, "exit": gate, "line": f"GATE {name}"})
         if gate != 5:
             result = json.loads((HERE / f"gate-{'red' if gate else 'green'}.json").read_text(encoding="utf-8"))
-            self.put(f"ci/{sha[:8]}.json", {**result, "sha": sha, "at": time.time() - 60 * since + 1})
+            self.put(f"ci/{sha[:8]}.json", {**result, "sha": sha, "since": common.git("merge-base", "main", sha), "at": time.time() - 60 * since + 1})
         else:
             self.put(f"ci/{sha[:8]}.json", None)
         if state not in ("red", "gate-lost", "checking") or "review" in more:
@@ -193,7 +207,7 @@ class World(unittest.TestCase):
         at = ago(idle)
         return {"id": fake.session_id(role, batch) if batch else f"ses_{role}", "role": role, "batch": batch or None,
                 "title": title, "parent": None, "ours": bool(batch), "busy": False, "waits": False, "idle_since": at,
-                "last": at, "failed": None, "updated": at, "closed": False, **more}
+                "last": at, "failed": None, "stopped": None, "updated": at, "closed": False, **more}
 
     def title(self, sid):
         return next((s["title"] for s in self.read("kit/fake.json")["sessions"] if s["id"] == sid), "nobody")
@@ -202,8 +216,8 @@ class World(unittest.TestCase):
         """{title: {idle, busy, waits, messages: [[who, minutes ago, text, more]]}}"""
         world = {"sessions": [], "messages": {}}
         for title, how in given.items():
-            how = dict(how)
-            said = how.pop("messages", [])
+            how = {**how, **({"parent": self.session(how["parent"])["id"]} if "parent" in how else {})}
+            said, how = how.pop("messages", []), self.fill(how)
             one = self.session(title, **how)
             world["sessions"].append(one)
             world["messages"][one["id"]] = [

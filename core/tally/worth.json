@@ -1,0 +1,7 @@
+{
+  "builder": {"week": 1200, "good": {"rounds until a yes": {"most": 1.5}, "$ a merge": {"most": 40}}},
+  "reviewer": {"week": 400, "good": {"musts for each review that asks for changes": {"least": 1.0}}},
+  "coordinator": {"week": 150, "good": {"$ a merge": {"most": 10}}},
+  "product": {"week": 150, "good": {"[spec-gap] of the causes": {"most": 0.22}}},
+  "helper": {"week": 5, "good": {"$ a run": {"most": 0.25}}}
+}

@@ -22,7 +22,8 @@ class Batch(Working):
         self.assertEqual(self.kit("check", "a")[0], 0)  # a second one starts nothing
         self.assertIn("GATE", self.ended(1)["line"])
         self.until(lambda: self.calls("tick once"))
-        self.assertEqual(self.calls("gate run"), [f"gate run {head} --queue"])
+        base = common.git("merge-base", "main", head)  # said aloud: the job's own ci.json could name another
+        self.assertEqual(self.calls("gate run"), [f"gate run {head} --queue --base {base}"])
         self.put("stub.json", None)
         self.until(lambda: not common.locked(f"check-a-{head[:8]}"))
         self.kit("check", "a")
@@ -48,7 +49,21 @@ class Batch(Working):
         self.put("stub.json", {"gate": [{"exit": 4}, {"kind": "green"}]})
         self.kit("check", "a")
         self.ended(0)
-        self.assertEqual(self.calls("gate"), [f"gate run {head} --queue", f"gate wait {head}"])
+        self.assertEqual(self.calls("gate"), [f"gate run {head} --queue --base {common.git('merge-base', 'main', head)}", f"gate wait {head}"])
+
+    def test_a_gate_from_another_base_is_no_pass(self):
+        """One that ended is not taken, and after one that still runs comes ours."""
+        head, green = self.built(), {"kind": "green"}
+        for name, before, answers, calls in ("ended", {"sha": head, "mode": "auto", "verdict": "GREEN", "at": 1.0, "since": head}, [green], ["run"]), \
+                ("still at work", None, [{"exit": 4}, {**green, "since": head}], ["run", "wait", "run"]):
+            with self.subTest(name):
+                for old in (self.work / "calls").glob("*"):
+                    old.unlink()
+                self.put(f"ci/{head[:8]}.json", before), self.put("stub.json", {"gate": answers}), self.put("a/gate.json", None)
+                self.kit("check", "a")
+                self.until(lambda: self.calls("tick once"))
+                self.until(lambda: not common.locked(f"check-a-{head[:8]}"))
+                self.assertEqual([x.split()[1] for x in self.calls("gate")], calls)
 
     def test_an_older_wrapper_does_not_write_over_a_newer_record(self):
         self.built()
@@ -116,6 +131,16 @@ class Main(Working):
         self.assertEqual(self.check_main()["base"], first)
         self.assertEqual(self.calls("gate run")[-1].split()[-2:], ["--base", first])
         self.assertEqual(self.calls("gate ship"), [])  # "hand"
+
+    def test_a_file_of_the_project_alone_pushes_nothing(self):
+        """`.kit/kit.json` comes with anybody's commits. With the owner's word beside it the push goes."""
+        self.commit("the settings", {".kit/kit.json": '{"engine": "fake", "links": ["web/modules"], "ship": "auto"}'}, cwd=self.main)
+        self.remote(self.shas[4])
+        rec = self.check_main()
+        self.assertEqual((rec["exit"], rec.get("shipped"), self.calls("gate ship")), (0, None, []))
+        self.assertIn("has passed", self.kit("check", "main")[1])  # nothing is left to do by itself
+        self.ship_auto()
+        self.assertEqual(self.check_main()["shipped"], common.git("rev-parse", "main"))
 
     def test_what_passed_is_shipped(self):
         self.ship_auto()

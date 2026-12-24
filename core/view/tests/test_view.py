@@ -1,4 +1,5 @@
 """`kit view` over a scratch project with the fake engine: from files to files."""
+import json
 import os
 import re
 import sys
@@ -9,6 +10,7 @@ from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
 import common  # noqa: E402
+from branch import state, steps  # noqa: E402
 from shop import Shop, ago, said, session  # noqa: E402
 from view import files, now  # noqa: E402
 
@@ -58,6 +60,137 @@ class View(Shop):
         self.assertIn("no garden", self.notes()["A herb page"].split("\n")[0])
         self.assertNotIn("sign of life", self.notes()["Paint the shed"])
 
+    def test_a_note_stays_until_its_questions_are_settled(self):
+        """The answer to a job that ended is written nowhere else."""
+        tip = self.commit()
+        self.batch("herbs", "A herb page", at=ago(hours=52))
+        self.put(".work/herbs/merged.json", {"id": "herbs", "head": tip, "merge": tip, "by": "kit", "unreviewed": None, "after_error": None, "at": ago(hours=50)})
+        self.put(".work/herbs/closed.json", {"id": "herbs", "as": "merged", "why": None, "left": None, "at": ago(hours=50)})
+        ask = {"n": 1, "batch": "herbs", "by": None, "ask": "By name?", "pick": "yes", "answer": None, "done": False}
+        self.world(session("ses_kit1", batch="herbs", last=ago(hours=51)), messages={"ses_kit1": [said("Planted.")]})
+        for more, says, where in (({"at": ago(hours=60)}, "Went on without", "A herb page"), ({"at": ago(hours=2)}, "open", "A herb page"),
+                                  ({"at": ago(hours=60), "answer": "by colour", "done": True}, "by colour", "old/A herb page")):
+            with self.subTest(says):
+                self.put(".work/kit/asks.json", ["no question", {**ask, **more}])
+                self.view()
+                self.assertEqual([*self.notes()], [where])
+                self.assertIn(says, self.notes()[where])
+                self.assertIn("Planted.", self.notes()[where])              # also when it is written for the last time
+
+    def test_what_the_page_knows_is_there_for_a_program(self):
+        path = self.top / ".work/kit/now.json"
+        self.commit()
+
+        def there():
+            return json.loads(path.read_text(encoding="utf-8"))
+        self.world(session("ses_kit1", batch="a", busy=True))
+        self.batch("a", "Zoom, password: hunter2x9", goal="boards")
+        self.view()
+        first = there()
+        job = first["jobs"][0]
+        self.assertEqual((first["form"], job["id"], job["goal"], job["state"], job["life"]["kind"]), (1, "a", "boards", "building", "works"))
+        self.assertNotIn("hunter2x9", path.read_text(encoding="utf-8"))
+        self.assertIsNone(first["at_work"])                     # no part tells who is at work: that is not "nobody"
+        path.write_text(json.dumps({**first, "at": "2026-12-20T09:00:00"}), encoding="utf-8")
+        self.put(".work/kit/main-gate.json", "{")
+        self.view()
+        self.assertGreater(there()["at"], "2026-12-20T09:00:00")  # nothing else is new, and it still says when the kit looked
+        main = there()["main"]
+        self.assertIn("main-gate.json", main["stop"])
+        self.assertEqual(([main[k] for k in ("red", "lost", "ship_error", "ready")], first["whole"], there()["whole"]), ([None] * 4, True, False))
+        (self.top / ".work/kit/main-gate.json").unlink()
+        self.put(".work/kit/asks.json", [{"n": 1, "batch": "a", "by": "ses_kit1", "ask": "How far?", "pick": "25%", "done": False}])
+        self.view()
+        self.assertEqual([(q["n"], q["batch"], q["stands"]) for q in there()["questions"]], [(1, "a", "open")])
+        self.put(".work/kit/asks.json", [{"n": 1, "batch": "a", "by": "ses_kit1", "ask": "How far?", "pick": "25%", "done": False, "answer": "10%", "reached": False, "why": "gone"}])
+        self.view()
+        self.assertEqual([(q["n"], q["batch"], q["stands"], q["others"]) for q in there()["questions"]], [(1, "a", "lost", None)])
+        whole = {**there(), "at": None}
+        for broken in ("{", "[]", ""):
+            path.write_text(broken, encoding="utf-8")
+            self.view()
+            self.assertEqual({**there(), "at": None}, whole)
+        path.unlink()
+        path.mkdir()                                        # it cannot be written: the page stands, and says so
+        self.view()
+        self.assertIn("now.json cannot be written", self.page())
+
+    def test_each_step_of_a_job_goes_into_the_trace_once(self):
+        """With the time its record has, however late the look; what went wrong in between costs no other line."""
+        path, now = self.top / ".work/kit/events.jsonl", self.top / ".work/kit/now.json"
+
+        def steps():
+            lines = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.endswith("}")]
+            return [(x["from"], x["to"], x["why"]) for x in {x["id"]: x for x in lines}.values()], lines
+        stop = {"mark": "-", "state": "queued", "at": ago(minutes=9)}
+        self.commit()
+        self.world()
+        self.view()
+        self.batch("zoom", "Zoom", tree=None)
+        self.view(), self.view()
+        asked = json.loads((self.top / ".work/zoom/batch.json").read_text())["at"]
+        [first] = steps()[1]
+        self.assertEqual((first["about"], first["from"], first["to"], first["project"]), (["job:zoom"], None, "queued", "garden shop"))
+        self.assertEqual(datetime.fromisoformat(first["time"]), datetime.fromisoformat(asked).astimezone())
+        self.assertRegex(first["time"], r"[+-]\d\d:\d\d$")
+        with path.open("ab") as file:
+            file.write(b'{"id": "e-')                       # one was killed in the middle of a line
+        self.put(".work/kit/state.json", {"stopped": {"zoom": {**stop, "why": "password: hunter2x9"}}})
+        self.view(), self.view()
+        self.assertEqual([x["why"] for x in steps()[1]][1:], ["password: <masked>"])
+        self.assertNotIn("hunter2x9", path.read_text(encoding="utf-8"))
+        self.put(".work/kit/state.json", {})
+        self.view()                                         # back where it stood: not at the time it first came there
+        self.assertGreater(steps()[1][-1]["time"], steps()[1][-2]["time"])
+        self.put(".work/zoom/closed.json", {"as": "dropped", "at": ago(), "why": "no need, password: hunter2x9"})
+        self.view(), self.view()
+        self.assertEqual([x[:2] for x in steps()[0]], [(None, "queued"), ("queued", "stopped"), ("stopped", "queued"), ("queued", None)])
+        self.assertTrue(steps()[0][-1][2].startswith("no need, "))
+        self.assertNotIn("hunter2x9", path.read_text(encoding="utf-8"))     # straight from the record, not by way of the page
+        self.batch("ink", "Ink")
+        self.put(".work/ink/ready.json", {"id": "ink", "base": "a" * 40, "head": "f" * 40, "round": 1, "at": ago()})
+        self.view()
+        self.assertEqual([steps()[1][-1][k] for k in ("about", "to", "commit")], [["job:ink", "role:reviewer"], "checking", "f" * 40])
+        path.unlink()
+        path.mkdir()                                        # no line can be written: the look goes on, and says so
+        self.batch("pan", "Pan", tree=None)
+        self.view()
+        self.assertIn("the trace misses a line, state of job:", self.page())
+        self.assertIn("the trace misses a line, state of job:pan", now.read_text(encoding="utf-8"))
+
+    def test_a_step_that_is_written_down_gets_no_second_line(self):
+        """Whatever its `why` holds, and also when the computer has moved to another zone since. The queue is reckoned once for all that are new."""
+        path = self.top / ".work/kit/events.jsonl"
+        self.commit()
+        self.world()
+        for bid in ("a", "b", "c"):
+            self.batch(bid, bid, tree=None)
+        with mock.patch.object(state, "queue", wraps=state.queue) as queue:
+            self.assertEqual((steps.note(), queue.call_count), ([], 1))
+        self.put(".work/a/closed.json", {"as": "dropped", "at": ago(), "why": "one\u2028two\u0085three"})
+        self.assertEqual((steps.note(), steps.note()), ([], []))
+        lines = [json.loads(x) for x in path.read_bytes().splitlines()]
+        self.assertEqual([(x["about"][0], x["to"]) for x in lines], [("job:a", "queued"), ("job:b", "queued"), ("job:c", "queued"), ("job:a", None)])
+        self.assertEqual(lines[-1]["why"], "one\u2028two\u0085three")
+        for zone in ("+14:00", "-12:00"):
+            path.write_text("".join(json.dumps({**x, "time": x["time"][:19] + zone}) + "\n" for x in lines), encoding="utf-8")
+            steps.note()
+            self.assertEqual(path.read_bytes().count(b"\n"), len(lines), zone)
+
+    def test_a_merged_job_ends_as_closed_and_one_older_than_the_trace_has_no_line(self):
+        self.commit()
+        self.world()
+        self.batch("old", "Pan", tree=None)
+        self.put(".work/old/closed.json", {"as": "dropped", "at": ago(days=2), "why": None})
+        self.batch("a", "Zoom", tree=None)
+        self.put(".work/a/merged.json", {"head": "f" * 40, "merge": "e" * 40, "at": ago(minutes=9), "unreviewed": "no reviewer came", "after_error": None})
+        self.view()
+        self.put(".work/a/closed.json", {"as": "merged", "at": ago(minutes=5), "why": None})
+        self.view()
+        lines = [json.loads(x) for x in (self.top / ".work/kit/events.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([[x[k] for k in ("about", "from", "to", "why")] for x in lines],
+                         [[["job:a"], None, "merged", "no reviewer came"], [["job:a"], "merged", "closed", None]])
+
     def test_a_damaged_record_is_named_and_the_page_stands(self):
         self.commit()
         damage = [(".work/herbs/batch.json", "{"), (".work/herbs/batch.json", {"id": "herbs"}), (".work/herbs/closed.json", "{"), (".work/kit/asks.json", "{"),
@@ -67,7 +200,7 @@ class View(Shop):
                 self.batch("herbs", "A herb page"), self.batch("shed", "Paint the shed")
                 tip = self.git("rev-parse", "HEAD")
                 self.git("branch", "-f", "herbs", tip)
-                self.put(".work/herbs/ready.json", {"id": "herbs", "base": tip, "head": tip, "round": 1, "needs_yes": [], "at": ago(minutes=1)})
+                self.put(".work/herbs/ready.json", {"id": "herbs", "base": tip, "head": tip, "round": 1, "at": ago(minutes=1)})
                 self.put(path, bad)
                 self.view()
                 self.assertIn(Path(path).name, self.page().split("## Stuck")[1])
@@ -103,7 +236,7 @@ class View(Shop):
         self.assertIn("no remote", self.page())
         self.git("update-ref", "refs/remotes/origin/main", shipped)
         self.view()
-        self.assertIn("**Ship 1", self.page())
+        self.assertIn("**Put 1", self.page())
         self.assertNotIn("no remote", self.page())
 
     def test_another_vault(self):
@@ -215,20 +348,22 @@ class View(Shop):
                 self.assertRegex(self.page().split("## Moving")[-1], f"A herb page.*since {now.when(began, datetime.now())}")
                 self.assertIn(f"since {now.when(began)}", self.notes()["A herb page"].splitlines()[0])
 
-    def test_what_to_try_of_a_merged_job_is_in_the_main_checkout(self):
-        lane = self.top.parent / "my shop-wt" / "herbs"
-        tip, main = self.commit(), self.top.resolve().as_posix()
+    def test_an_older_report_that_names_the_lane_says_that_it_is_gone(self):
+        lane, tip = self.top.parent / "my shop-wt" / "herbs", self.commit()
         self.world()
         self.batch("herbs", "A herb page", tree=lane.as_posix())
-        self.put(".work/herbs/report.md", f"## What changed\n- not `{lane.as_posix()}-2`\n\n## Try\n"
-                                          f"1. Open `{lane.as_posix()}/a.html`\n2. `cd ../my shop-wt/herbs`\n")
+        self.put(".work/herbs/report.md", f"## What changed\n- it\n\n## Try\nOpen `{lane.as_posix()}/a.html`\n")
         self.view()
-        self.assertIn(f"`{lane.as_posix()}/a.html`", self.notes()["A herb page"])
+        self.assertNotIn("folder is gone", self.notes()["A herb page"])
         self.put(".work/herbs/merged.json", {"id": "herbs", "head": tip, "merge": tip, "by": "kit", "unreviewed": None, "after_error": None,
                                                  "at": ago(minutes=1)})
         self.view()
         for text in (self.page(), self.notes()["A herb page"]):
-            self.assertIn(f"Open `{main}/a.html`. `cd {main}`", text)
+            self.assertIn("/a.html` (That folder is gone since the merge", text)
+        self.put(".work/herbs/report.md", "## What changed\n- it\n\n## Try\nOpen `a.html`\n")
+        self.view()
+        for text in (self.page(), self.notes()["A herb page"]):
+            self.assertIn("Open `a.html`\n", text)
 
     def test_a_kept_text_that_git_would_store_is_told(self):
         for rule, told in (("x\n", True), (".work/\n", False)):

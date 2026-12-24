@@ -20,7 +20,7 @@ def words(clock, text, who="agent", role="builder"):
 
 def note(b, brief="", report="", asks=(), said=(), spent=FREE, given=None, **records):
     b = {"batch": {"at": day.at("13:00")}, **b}
-    return session_note.batch_text(b, facts.collect(**day.facts(batches=[b], **(given or {}))), brief, report, {**NONE, **records}, asks, said, spent)
+    return session_note.batch_text(b, facts.collect(**day.facts(**{"batches": [b], **(given or {})})), brief, report, {**NONE, **records}, asks, said, spent)
 
 
 def part(text, name):
@@ -32,7 +32,8 @@ class Text(unittest.TestCase):
     def test_the_first_line_says_where_it_stands(self):
         after = {"merge": "m1", "at": day.at("13:30"), "after_error": None, "unreviewed": None}
         cases = [("building", {}, [now.MOVING["building"][1:], "since 21 Dec 13:30", "life 21 Dec 14:18"]), ("queued", {}, []),
-                 ("stopped", {"stop": {"why": "2 red gates", "at": day.at("13:30")}}, [now.STOPS["2 red gates"]]), ("asking", {"asks": ["test_a"]}, ["1 "]),
+                 ("stopped", {"stop": {"why": "2 red gates", "at": day.at("13:30")}}, [now.STOPS["2 red gates"], "The coordinator decides"]),
+                 ("stopped", {"stop": {"why": "the owner stopped its reviewer", "at": day.at("13:30")}}, [now.STOPS[now.OWNERS] + "."]),
                  ("merged", {"merged": after}, ["21 Dec 13:30"]), ("merged", {"merged": {**after, "after_error": "the vault is locked"}}, ["21 Dec 13:30", "the vault is locked"]),
                  ("closed", {"closed": {"as": "dropped", "why": "not needed", "at": day.at("13:30", 19)}}, ["19 Dec 13:30", "not needed"]),
                  ("closed", {"closed": {}, "batch": None}, ["21 Dec 13:30"]), ("stopped", {"batch": None}, ["Stuck"])]   # damaged records
@@ -42,6 +43,14 @@ class Text(unittest.TestCase):
             for fact in says:
                 with self.subTest(state, fact=fact):
                     self.assertIn(fact, line)
+
+    def test_a_finished_job_waits_for_whom_the_page_names(self):
+        for ship, says in (("request", f"`git push origin {day.HEAD[:12]}:refs/heads/job`, then a merge request"), ("hand", "until the coordinator merges it")):
+            with self.subTest(ship):
+                b, given = day.batch("job", "The job", "mergeable", "13:30"), {"tick": {"mode": {"merge": "off"}}, "main": day.MAIN, "settings": {**day.SETTINGS, "ship": ship}}
+                line = note(b, given=given).splitlines()[0].strip("*.")
+                self.assertIn(says, line)
+                self.assertIn(line[1:], now.page(facts.collect(**day.facts(batches=[b], **given))))
 
     def test_what_a_note_says_stays_true_when_nobody_writes_it_anew(self):
         ended = {"busy": False, "last": "09:00", "idle": "09:00"}
@@ -73,13 +82,64 @@ class Text(unittest.TestCase):
                     {"in": 20_000, "cached": 1_180_000, "out": 900, "steps": 1})
         self.assertIn("**The job:** Make undo work.\n", text)
         self.assertEqual(part(text, "What was done"), ["- `web/undo.ts`: undo for cards", "- b"])
-        self.assertIn("**Try it:** Press `Ctrl+Z`\n", text)
+        self.assertIn("**Try it, once it is merged:** Press `Ctrl+Z`\n", text)
+        for state, more, says in (("merged", {"merged": {"at": day.at("14:12"), "after_error": None, "unreviewed": None}}, "**Try it:** Press `Ctrl+Z`\n"), ("closed", {}, None)):
+            with self.subTest(state):
+                later = note(day.batch("job", "The job", state, "13:30", **more), report=report)
+                self.assertTrue(says in later if says else "Try it" not in later, later)
         for row, says in zip(part(text, "Questions"), (["1", "7 or 30?", "30"], ["Red?", "blue"], ["Big?", "yes"]), strict=True):
             for fact in says:
                 self.assertIn(fact, row)
         self.assertEqual([re.sub(r", .*:\*\*", ":", x) for x in part(text, "Last words")],
                          ["- **Builder: Step 1", "- **Builder: Step 2", "- **Builder: Step 3", "- **Reviewer: Fine.", "- **You: no, blue"])
         self.assertEqual(re.findall(r"1\.2M|900|\b1 request\b", text.splitlines()[-1]), ["1.2M", "1.2M", "900", "1 request"])
+
+    def test_a_drawing_stays_a_drawing(self):
+        rows = "```\nold: A --> B\n\n- new: A --> *C* --> B\n```"
+        seen = rows.split("\n")
+        for block, says in ((rows, seen), (rows.replace("```\nold", "```text\nold"), seen), ("  " + rows.replace("\n", "\n  "), seen),
+                            ("```js\na()\n\nb()\n```", None), ("```\n" + "x\n" * 16 + "```", None),
+                            ("```\n" + "x\n" * 15 + "```", ["```", *"x" * 15, "```"]), *[(f"```\na\n{row}\nb\n```", None) for row in ("````", "\t```", "a\r```")],
+                            ("```\n" + "x" * 101 + "\n```", None),
+                            ("```\n<!-- kit job 0 -->\n```", None), ("```\nno end", None)):
+            with self.subTest(block):
+                text = note(day.batch("job", "The job", "building", "13:30"), report=f"## What changed\n- By C now:\n{block}\n\n## Try\nPress `S`\n")
+                got = text.partition("## What was done\n")[2].partition("\n\n**Try it")[0].split("\n")
+                self.assertEqual(got, ["- By C now:", *says] if says else ["- By C now: (code)"])
+        two = f"## What changed\n- a\n```js\nx\n```\n- b\n{rows}\n- c\n\n## Try\nPress `S`\n"
+        text = note(day.batch("job", "The job", "building", "13:30"), report=two)
+        self.assertIn("\n".join(["- a (code)", "- b", rows, "- c"]), text)
+        for mark in ("- ", "2. ", "  * "):                                  # a block that starts in a point
+            report = f"## What changed\n- a\n{mark}```js\nx\n  ```\n- middle\n\n{rows}\n"
+            with self.subTest(mark):
+                self.assertIn("\n".join(["- middle", rows]), note(day.batch("job", "The job", "building", "13:30"), report=report))
+
+    def test_an_answer_that_reached_nobody_says_so(self):
+        one = {"n": 1, "batch": "a", "ask": "Red or blue?", "pick": "red", "answer": "blue", "done": False, "reached": False, "why": 'its job was already merged with "red"', "closed_at": day.at("14:10")}
+        for more, says in (({}, "Not delivered yet"), ({"done": True, "job": "blue-one"}, "Now in job blue-one"), ({"done": True, "job": None}, "Closed, no job has it")):
+            row = part(note(day.done("a", "A", "13:30", "m1"), asks=[{**one, **more}]), "Questions")[0]
+            self.assertIn(f'blue. It reached nobody: its job was already merged with "red". {says}', row)
+
+    def test_a_question_ends_with_its_job(self):
+        done, gone = day.done("job", "The job", "13:30", "m1"), {"as": "dropped", "why": None, "at": day.at("13:30")}
+        rows = []
+        for b, pick in ((day.batch("job", "The job", "building", "13:30"), "red"), (done, "red"), ({**done, "merged": None, "closed": gone}, "red"), (done, "not done")):
+            rows += part(note(b, asks=[{"n": 1, "ask": "Red or blue?", "pick": pick, "answer": None, "done": False}]), "Questions")
+        self.assertEqual(["open:" in r for r in rows], [True, False, False, True], rows)
+        self.assertEqual(["without your answer: red" in r for r in rows], [False, True, False, False], rows)
+        self.assertIn("not done** until", rows[3])
+        for more, says in (({"until": day.at("14:10")}, "No answer by 21 Dec 14:10, so the work goes on with **red**"), ({"until": "2099-01-01T10:00:00"}, "Waits for you until 1 Jan 10:00"),
+                           ({"done": True, "answer": "blue", "closed_at": day.at("14:00")}, "You said, 21 Dec 14:00: blue"), ({"done": True, "closed_at": day.at("14:00")}, "red stands, closed 21 Dec 14:00")):
+            b = day.batch("job", "The job", "building", "13:30")
+            self.assertIn(says, part(note(b, asks=[{"n": 1, "ask": "Red or blue?", "pick": "red", "answer": None, "done": False, **more}]), "Questions")[0])
+        self.assertEqual(["Question 1" in r for r in rows[:2]], [True, True], rows)         # from the sixth on, it is answered by the number here
+
+    def test_a_second_go_with_the_same_title(self):
+        new = day.done("sort2", "By name", "13:30", "m2", batch={"at": day.at("13:10"), "replaces": "sort"})
+        for date in (21, 20):                                               # of yesterday: no row of the page any more
+            old = day.done("sort", "By name", "13:00", "m1", day=date)
+            tries = [re.search(r"Try it:\*\* (.*)", note(b, report="## What changed\n- it\n\n## Try\nPress `S`\n", given={"batches": [old, new]}))[1] for b in (old, new)]
+            self.assertEqual(tries, ["replaced by By name", "Press `S`"], date)
 
     def test_a_silent_session_still_has_its_story(self):
         text = note(day.batch("job", "The job", "building", "13:30"))

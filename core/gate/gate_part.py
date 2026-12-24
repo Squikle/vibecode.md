@@ -6,6 +6,7 @@ if sys.version_info < (3, 10):
 
 import glob
 import re
+import secrets
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -15,6 +16,8 @@ import gate_slots
 import gate_hold
 import hosts
 from lock import Lock, say
+
+
 
 
 def fold(reds: list[dict], item: dict) -> None:
@@ -158,13 +161,40 @@ def reported(part: dict) -> bool:
     return bool(part.get("junit")) and (bool(part.get("host")) or not part.get("remote"))
 
 
+def untested(parts: list[dict], plan: dict, config: dict, changed) -> str:
+    """Why a run with no red shows nothing: no test
+    ran in it or in the run it reuses, though a part was left out by a word or for want of a machine, or a file changed that
+    is no part's. "" when one ran, and when the diff needs none. A part that says `no_tests` and brings no report ran no
+    test, however it ended; a reused one brings the count of the run it is of."""
+    none = {p["name"] for p in config["parts"] if p.get("no_tests")}
+    if any(p.get("carried") or p.get("passed", 0) + p.get("failed", 0) and not (p.get("single") and (p.get("of") or p["name"]) in none)
+           for p in parts):
+        return ""
+    if off := [s for s in plan["skipped"] if s.get("reason") != core.UNTOUCHED]:
+        return "no test ran: " + ", ".join(f"{s['name']} was left out ({s.get('reason')})" for s in off)
+    files = changed()
+    stray = core.strays(files, config, [p.get("paths", ["*"]) for p in config["parts"]])
+    if not stray:
+        return ""
+    every = plan["mode"] != "all" and any(not p.get("no_tests") for p in config["parts"])  # else `--all` ends here again
+    return (f"no test ran: {stray[0]} is in no part's `paths` in .kit/ci.json, and no document: `docs_only` counts once it is in main's "
+            f".kit/ci.json too; fix: {'gate every part once: kit gate run --all, or ' if every else ''}add it to the `paths` of a part")
+
+
+def ran(part: dict, cmd: str) -> tuple[str, str]:
+    """For a part of another machine that brings no report: its command with a sum behind it, and the line which only a
+    shell that ran it writes. An exit 0 alone may come from a machine that did nothing."""
+    a, b = (secrets.randbelow(10 ** 8) for _ in "ab")
+    return f"( {cmd}\n) && echo kit-gate-ran-$(({a}+{b}))", f"kit-gate-ran-{a + b}"
+
+
 def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict:
     config["_sha"] = sha
     name, started = part["name"], time.monotonic()
     got = {"name": name, "machine": part.get("host") or (config["remote"]["name"] if part.get("remote") else
                                                          config["name"]),
            "where": "remote" if part.get("remote") else "docker" if part.get("docker") else "host",
-           "log": str((logs / f"{name}.log").relative_to(config["main"])).replace("\\", "/")}
+           "log": str((logs / f"{name}.log").relative_to(core.home(config))).replace("\\", "/")}
     got["renderer"] = part.get("renderer", "any")
     if part.get("of"):  # a share of a split part (`shares.py`): its known reds and suite are that part's
         got["of"] = part["of"]
@@ -174,7 +204,12 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
     if not cmd:
         return {**got, "error": f"no cmd in .kit/ci.json: set this part's `cmd` to the project's "
                        f"{'test' if part['name'] == 'unit' else 'lint, type or build'} command (the set-up's "
-                       f"GATE_{part['name'].upper()}, else docs/BACKLOG.md's first batch sets it)"}
+                       f"GATE_{part['name'].upper()}, else the first batch of the backlog sets it)"}
+    far = part.get("host") or part.get("remote")
+    if far and not reported(part) and not part.get("no_tests"):
+        return {**got, "unsent": True, "error": "it runs on another machine and names no `junit`, so nothing would show that a "
+                "test ran there; fix: its `junit` and its `host`" + (" (a `remote` part sends no report back)" if part.get("remote")
+                and not part.get("host") else "") + ', or, for a part that has none, `"no_tests": true` in .kit/ci.json'}
     who, slots = f"gate-{sha[:8]}", []
     end = time.monotonic() + config["wait_minutes"] * 60  # one wait clock: ship gate, software slot, lock, CPU slot
     if part.get("heavy") and not part.get("remote") and (waited := gate_hold.pause(config, end, name)):
@@ -211,11 +246,16 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
         # an ordered part (`order_part`): one run per group of files, the likeliest red first; else the one `cmd`
         cmds = ([part["files_cmd"].replace("{files}", " ".join(fs)) for fs in part["runs"]]
                 if part.get("runs") and not part.get("files") else [cmd])
+        proof = ""
+        if far and not reported(part):
+            cmds, proof = ([(told := ran(part, cmd))[0]], told[1])
         if len(cmds) > 1:
             got["ordered"] = part["ordered"]
         done = run_cmds(part, config, tree, logs, got, cmds)
         if part.get("host"):
             hosts.clean(hosts.named(config, part["host"]), sha, part)
+        if proof and done.returncode == 0 and proof not in (logs / f"{name}.log").read_text(encoding="utf-8", errors="replace"):
+            got["error"] = f"{got['machine']} answered 0 but did not run the command: its log lacks the line that shows it"
         if not got.get("error") and not reported(part):  # no per-test report: one test
             ok = done.returncode == 0
             got.update({"single": True, "passed": int(ok), "failed": int(not ok), "skipped": 0,

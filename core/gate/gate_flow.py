@@ -27,6 +27,7 @@ if sys.version_info < (3, 10):
     sys.exit(2)
 
 import argparse
+import contextlib
 import json
 import math
 import statistics
@@ -52,7 +53,7 @@ def read(out: Path, heavy: set[str]) -> list[dict]:
             result = json.loads(path.read_text(encoding="utf-8"))
             at, seconds, sha = float(result["at"]), float(result["seconds"]), str(result["sha"])
         except (OSError, ValueError, KeyError, TypeError):
-            continue  # not a run's result (`machine.json`, `known-reds.json`)
+            continue  # not a run's result
         if result.get("verdict") == "STOPPED" or (sha in got and got[sha]["mode"] != "only"):
             continue
         parts = result.get("parts", [])
@@ -106,14 +107,21 @@ def cells(gates: list[dict], merges: list[dict], shas: dict[str, dict]) -> tuple
 
 
 def merged(main: str, since: float) -> list[dict]:
-    """Local `main`'s merge commits (first parent) since `since`: `at`, `head` (its second parent) and `shas` (the
-    branch's commits, `^1..^2`); none without a local `main`."""
-    done = core.run(["git", "log", "--first-parent", "--merges", "--format=%ct %P", f"--since={int(since)}",
+    """What came into local `main` (first parent) since `since`: `at`, `head` (the second parent of a merge; of a job's one commit
+    what its record names) and `shas` (the commits before it that `main` did not have); none without a local `main`."""
+    kept = {}
+    for path in (Path(core.kit.HOME or main) / ".work").glob("*/merged.json"):
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            rec = json.loads(path.read_text(encoding="utf-8"))
+            kept[rec["merge"]] = rec["head"]
+    done = core.run(["git", "log", "--first-parent", "--format=%ct %H %P", f"--since={int(since)}",
                      f"refs/heads/{core.trunk(main)}"], cwd=main)
     out = []
     for line in done.stdout.splitlines() if done.returncode == 0 else []:
-        at, first, head = line.split()[:3]
-        out.append({"at": float(at), "head": head, "shas": core.git("rev-list", f"{first}..{head}", cwd=main).split()})
+        at, sha, *parents = line.split()
+        if head := parents[1] if len(parents) > 1 else parents and kept.get(sha):
+            own = core.run(["git", "rev-list", f"{parents[0]}..{head}"], cwd=main).stdout.split()  # git may have cleared them away
+            out.append({"at": float(at), "head": head, "shas": own or [head]})
     return out
 
 
@@ -149,7 +157,7 @@ def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="kit gate flow", description=__doc__.splitlines()[0])
     ap.add_argument("--days", type=int, default=7)
     ap.add_argument("--until", help="the span's end, local `YYYY-MM-DD HH:MM` (a measured table read again); now")
-    ap.add_argument("--config", help="this machine's config (default: <main tree>/.work/ci/machine.json)")
+    ap.add_argument("--config", help="this machine's config (default: <main tree>/.git/vibecode/machine.json)")
     a = ap.parse_args(argv)
     at = time.mktime(time.strptime(a.until, "%Y-%m-%d %H:%M")) if a.until else time.time()
     print("\n".join(table(core.load(a.config), at, a.days)))

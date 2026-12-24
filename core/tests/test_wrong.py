@@ -3,7 +3,6 @@ test removed."""
 import os
 import signal
 import unittest
-from datetime import datetime
 
 import common
 from project import module, Project, TEST
@@ -32,6 +31,21 @@ class Wrong(Project):
         self.review("r")
         self.merged("r")
 
+    def test_a_gate_with_a_base_of_its_own_merges_nothing(self):
+        """The last commit is a document. The one before it holds a file that no part answers for, and only the whole job shows it."""
+        self.deployed()
+        self.kit("tick", "mode", "regate", "off")  # its own gate ends in an error here, and the tick would begin another beside ours
+        self.start("b", "notes.txt", "docs/", files={"notes.txt": "1\n"})
+        head = self.commit("A document", {"docs/b.md": "1\n"}, cwd=self.lane("b"))
+        self.assertIn("GREEN", self.kit("gate", "run", head, "--base", f"{head}~1"))
+        self.hand_in("b")
+        self.until("its own gate", lambda: not common.locked(f"check-b-{head[:8]}"))
+        merge = ["merge", "b", "--head", head, "--unreviewed", "x"]
+        self.kit(*merge, code=None)
+        self.assertIsNone(self.record("b", "merged"), "merged on the gate of its last commit")
+        self.assertIn("GREEN", self.kit("gate", "run", head, "--base", f"{head}~1"))  # once more, over the right one
+        self.assertIn("looked at what changed since", self.kit(*merge, code=1))
+
     def test_batches_at_once_one_dropped_while_its_gate_runs(self):
         self.deployed()
         slow = {"test_slow.py": "import time, unittest\n\n\nclass T(unittest.TestCase):\n    def test(self):\n        time.sleep(100)\n"}
@@ -40,19 +54,27 @@ class Wrong(Project):
         self.assertIn("QUEUED z: behind y", self.start("z", "y.py"))
         self.hand_in("y")
         head = self.record("y", "ready")["head"]
-        self.until("y's gate", lambda: "$ unit" in (common.read(self.top / f".work/ci/{head[:8]}/gate.log") or ""))
+        self.until("y's gate", lambda: "$ unit" in (common.read(self.home / f".work/ci/{head[:8]}/gate.log") or ""))
         self.hand_in("x")
         self.assertEqual((self.state("x"), self.state("y")), ("checking", "checking"))
         self.assertIn("kit gate cancel", self.kit("drop", "y", "--keep-branch", "not wanted", code=3))
         self.kit("gate", "cancel", head)
         self.until("the end of y's gate", lambda: self.record("y", "gate")["exit"] is not None)
         lane = self.lane("y")
-        self.kit("drop", "y", "--keep-branch", "not wanted")
+
+        def dropped():
+            """As drop says each time: again, when the cancelled gate is just leaving the lane; cancel, when the tick began it once more."""
+            said = self.kit("drop", "y", "--keep-branch", "not wanted", code=None)
+            self.assertRegex(said, r"DROPPED y|y stays: in use .* then run this again|the gate of y runs; fix: kit gate cancel")
+            if "the gate of y runs" in said:
+                self.kit("gate", "cancel", head, code=None)
+            return "DROPPED y" in said
+        self.until("the end of y", dropped)
         self.tick()
         self.assertFalse(lane.exists(), "y's lane stands")
-        self.assertIn("NOT MERGED, kept on branch y: not wanted", self.kit("batch"))
+        self.assertIn("NOT MERGED, kept in .work/y/commits.bundle: not wanted", self.kit("batch"))
         self.assertTrue(self.session("builder", "y")["closed"])
-        self.assertIn("kit ready z", self.told("builder", "z")[0])
+        self.assertIn("kit.py\" ready z", self.told("builder", "z")[0])
         self.commit("Work of z", module("y", 5), cwd=self.lane("z"))
         self.until("x's gate", lambda: self.record("x", "gate")["exit"] is not None)
         self.ready("z")
@@ -77,12 +99,12 @@ class Wrong(Project):
         self.killed_when("the merge", lambda: self.git("rev-parse", "main") != before)
         self.tick()
         self.merged("k")
-        self.assertEqual(self.git("rev-list", "--count", "--merges", f"{before}..main"), "1")
+        self.assertEqual(self.git("rev-list", "--count", f"{before}..main"), "1")
         self.assertEqual([x[:16] for x in self.told("coordinator")], ["Merged: Title k "])
 
     def killed_when(self, what, holds):
         """Turns every rule on and kills the tick that acts as soon as that is there to see."""
-        path = self.top / ".work/kit/state.json"
+        path = self.home / ".work/kit/state.json"
         common.write(path, {**common.read(path), "mode": {"all": "live"}})  # `kit tick mode` would start a tick itself
         one = self.detached("tick", "once")
         self.until(what, holds)
@@ -122,7 +144,7 @@ class Wrong(Project):
         self.start("g", "test_slow.py", files={"test_slow.py": slow})
         self.hand_in("g")
         head = self.record("g", "ready")["head"]
-        log = self.top / f".work/ci/{head[:8]}/gate.log"
+        log = self.home / f".work/ci/{head[:8]}/gate.log"
         self.until("g's gate", lambda: "$ unit" in (common.read(log) or ""))
         first = self.record("g", "gate")["pid"]
         os.kill(first, signal.SIGTERM if common.WIN else signal.SIGKILL)  # the wrapper alone: the gate below it lives
@@ -135,7 +157,7 @@ class Wrong(Project):
         self.assertEqual(self.told("coordinator"), [])
         head = self.commit("More", {"g.txt": "g\n"}, cwd=self.lane("g"))
         self.hand_in("g")
-        self.until("g's gate", lambda: "$ unit" in (common.read(self.top / f".work/ci/{head[:8]}/gate.log") or ""))
+        self.until("g's gate", lambda: "$ unit" in (common.read(self.home / f".work/ci/{head[:8]}/gate.log") or ""))
         self.kit("gate", "cancel", head)
         self.until("its end", lambda: self.record("g", "gate")["exit"] is not None)
         self.tick()
@@ -145,25 +167,19 @@ class Wrong(Project):
         self.review("g")
         self.merged("g")
 
-    def test_a_removed_test_waits_for_the_owner_s_own_words(self):
+    def test_a_removed_test_goes_by_its_review_and_the_owner_reads_why(self):
         self.deployed()
         self.start("d", "test_app.py", files={"test_app.py": TEST.format("app", 1).replace("test_app", "test_other")})
         self.assertIn("test_app", self.hand_in("d", code=1))
         gone = self.record("d", "level")["tests_gone"]
         self.assertEqual(len(gone), 1)
         self.ready("d", f"- {gone[0]} -> none: it says nothing")
+        self.assertIn(f"\n- {gone[0]} -> none: it says nothing\n", self.told("reviewer", "d")[0])
+        self.assertIn("Nothing waits on you", self.page())
         self.review("d")
-        self.assertEqual(self.state("d"), "asking", self.log())
-        self.assertEqual(sum("kit owner yes tests-d" in x for x in self.told("coordinator")), 1)
-        self.assertIn("**Title d**", self.page().split("## Moving")[0])
-        yes = ("owner", "yes", "tests-d", "--words", "yes, take that test out")
-        self.kit(*yes, code=1)
-        self.world(lambda w: w["messages"].setdefault("ses_chat", []).append(
-            {"id": "msg_his", "at": datetime.now().isoformat(timespec="seconds"), "who": "owner", "text": yes[-1], "tools": [],
-             "aborted": False, "failed": None}))
-        self.kit(*yes)
-        self.tick()
         self.merged("d")
+        self.assertEqual(sum("Title d: it says nothing" in x for x in self.told("coordinator")), 1, self.told("coordinator"))
+        self.assertIn("Old tests removed: it says nothing", self.page().split("## Merged today")[1])
 
 
 if __name__ == "__main__":

@@ -3,15 +3,19 @@
 An example key is put together at run time: written whole, a scanner of the repository takes it for a real one."""
 import json
 import os
+import random
 import re
 import sqlite3
+import string
 import time
 import unittest
 from unittest import mock
 
 import common
+from engine import said
 from find import chats, files, index, mask, rank
 from find.tests.test_find import HOUR, KEY, NOW, World, git
+from habits.calls import hide
 
 HEX, MIX = "5f4dcc3b5aa765d61d8327deb882cf99", "4eC39HqLyjWDarjtT1zdp7dc"
 SLASH = "wJalrXUtnFEMI" + "/K7MDENG/bPxRfiCYzzzzzzKEY1"
@@ -48,11 +52,12 @@ class Files(World):
         (self.main / "docs/sub").rmdir()
         for at, to in (("docs/sub", self.other / "docs"), (".work/j", self.other / "docs"), (".work/lane", lane / "notes")):
             self.assertTrue(link(self.main / at, to))
-        for at, to in ((".work/a/linked.md", self.other / "docs/plan.md"), (".work/a/env.md", self.top / "outside/.env"),
-                       (".work/a/inner.md", self.main / "docs/inner.env")):
-            link(self.main / at, to)
+        made = [link(self.main / at, to) for at, to in ((".work/a/linked.md", self.other / "docs/plan.md"), (".work/a/env.md", self.top / "outside/.env"),
+                                                        (".work/a/inner.md", self.main / "docs/inner.env"))]
         self.assertEqual(self.ids("wombat", "-n", "20"), [".work/lane/own.md:1"])
         self.assertIn("a link out of this project: docs/sub/plan.md", self.find("wombat"))
+        if not all(made):
+            self.skipTest("this account may make no link to a file: folders were looked at, files not")
 
     def test_private_names_stay_out(self):
         names = ("logins.md", "my-logins.old.md", "secrets.txt.md", "credentials.md", "passwords.md", "api-keys.md",
@@ -245,7 +250,7 @@ class Chats(World):
             with self.subTest(word):
                 self.assertIn(f"| {who} |", self.find(word))
         self.assertIn("NOTHING FOUND", self.find("takahe"))
-        self.assertEqual(chats._who({"who": "owner", "text": "<system-reminder>cut off here"})[0], "code")
+        self.assertEqual(said.own("<system-reminder>cut off here"), "")
 
 
 class Mask(unittest.TestCase):
@@ -267,7 +272,10 @@ class Mask(unittest.TestCase):
                 (f"sk_live_{MIX}", MIX), ("GOCSPX-" + "Ab1cd2Ef3gh4Ij5kl6Mn7op8Qr9s", "Ab1cd2"),
                 ("ya29." + "a0AfH6SMBx1y2z3-abc_def", "a0AfH6"),
                 ("bot 123456789:" + "AAHdqTcvCH1vGWJxfSe-ofSAs0K5PALDsaw", "AAHdqTcv"), (SLASH, "K7MDENG"),
+                ("https://x.example/file/bot" + "123456789:" + "AAabcdefghijklmnopqrstuvwxyzabcdefg" + "/a.txt", "AAabcdef"),
                 ("a" * 200 + KEY, KEY[3:]),
+                ("sshpass -p zebra ssh me@host", "zebra"), ("docker login -u me -p 'zebra' host", "zebra"), ("mysqldump -u me -pzebra db", "zebra"),
+                ("ConvertTo-SecureString 'zebra gnu' -AsPlainText", "zebra"), ("Passwort: zebra", "zebra"), ("Kennwort: zebra", "zebra"), ('{"pin": 83749201}', "8374"), ("psql --password zebra", "zebra"), ("\u043c\u043e\u0439 \u043f\u0430\u0440\u043e\u043b\u044c: zebra", "zebra"),
                 ("sk-" + "ant-api03-Ab1_cd-Ef2gh3ij4kl5", "Ab1_cd"),
                 ("DB_PASS=hunter2222", "hunter"), ("pwd: hunter2222", "hunter"),
                 ("password is hunter2222", "hunter"), ("password=correcthorse", "correct"),
@@ -304,6 +312,95 @@ class Mask(unittest.TestCase):
         self.assertNotRegex(got, "zebra|gnu")
         self.assertIn("okapi", got)
 
+    def test_a_key_that_the_end_of_a_line_cuts(self):
+        for text, want in (("no login with gh" + "p_Zebra1Zeb", "no login with <masked>"), ("x gh" + "p_Zebra1Ze\n     | bra1Zebra1Z y", "x <masked> y"), ("gh" + "p_Zebra1Ze\nbra1Zebra1Z\nz", "<masked>\nz"),
+                           ("it begins with gh" + "p_\nand 36 letters", None), ("sk-" + "learn-extra\nv2 of it", None), ("npm_config_x1\ny", None),
+                           ("gh" + "p_ZebrAbZebrCd\n     | Zebr1aZebr1aZebr1aZebr1a y", "<masked> y"), ("gh" + "p_ZebrAbZebrCd\nZebr1aZebr1aZebr1aZebr1a y", "<masked> y"),
+                           ("Error: x\n     | gh" + "p_ZebrAb\n     | Zebr1aZebrAb\n     | Zebr1aZebrAbZe is no path", "Error: x\n     | <masked> is no path"),
+                           ("password: zebra\n     | gnu is wrong", "password: <masked> is wrong"), ("DB_PASS\n     | WORD=zebra", "DB_PASS\n     | WORD=<masked>"),
+                           ("pass\n     | word: zebra gnu\nx", "pass\n     | word: <masked>\nx"), ("glpat-\nsome word", None), ("glpat-\nglpat-", None)):
+            with self.subTest(text):
+                self.assertEqual(mask.mask(text), text if want is None else want)
+
+    def test_a_key_that_the_console_breaks_anywhere(self):
+        """Each kind, at each place, also in its beginning and over three lines: judged as the word it was. Ten letters of it in a row are too many."""
+        rnd = random.Random(7)
+        for begin, size, more in (("gh" + "p_", 36, ""), ("github" + "_pat_", 60, "_"), ("glpat" + "-", 20, "-_"), ("sk-" + "ant-api03-", 95, "-_"), ("sk" + "-", 48, ""), ("xoxb" + "-", 50, "-"), ("AI" + "za", 35, "-_"),
+                                  ("GOCSPX" + "-", 28, "-_"), ("hf" + "_", 34, ""), ("npm" + "_", 36, ""), ("gsk" + "_", 52, ""), ("sk_" + "live_", 24, ""), ("ya29" + ".", 60, "-_"), ("83749201" + "7:", 35, "-_")):
+            for _ in range(6):
+                own = "".join(rnd.choice(string.ascii_letters + string.digits + more) for _ in range(size))
+                key = begin + own
+                for at in range(1, len(key)):
+                    for cut in (at,), sorted({at, rnd.randrange(1, len(key))}):
+                        text = "\n     | ".join(["no path", *(key[a:b] for a, b in zip((0, *cut), (*cut, None)))]) + " here"
+                        got = mask.mask(text).replace("\n     | ", "")
+                        if shown := [own[i:i + 10] for i in range(size - 9) if own[i:i + 10] in got]:
+                            self.fail(f"{begin} cut at {cut}: {shown[0]} in {got}")
+                        self.assertTrue(got.startswith("no ") and got.endswith(" here"), got)
+
+    def test_a_colour_mark_ends_no_key(self):
+        """In the middle of it, before it, and where the console breaks it; with its ESC and without."""
+        own = "Zebr1aQuo2kkaGnu3Emu"
+        for sign in ("\x1b[31m", "[31m", "\x1b[0m\n\x1b[36;1m     | \x1b[31;1m", "[0m\n[36;1m     | [31;1m", "\n[31;1m[0m[36;1m     | [31;1m"):
+            for begin in ("glpat" + "-", "EXAMPLE_KEY="):
+                for at in range(len(begin + own)):
+                    text = "it is " + sign.join(((begin + own)[:at], (begin + own)[at:at + 5], (begin + own)[at + 5:])) + " here"
+                    got = re.sub(r"\x1b?\[[0-9;]+m|\n +\| ", "", mask.mask(text))
+                    self.assertFalse([own[i:i + 10] for i in range(11) if own[i:i + 10] in got], (text, got))
+        for text in ("rate(total[5m]) and x[10m]", "it took[30ms] or [5min]", "took [2m30s] in all", "every [5minutes], load [1m/5m/15m], range [1m-5m]", "\x1b[31mred\x1b[0m"):
+            self.assertEqual(mask.mask(text), text)
+
+    def test_a_move_of_the_cursor_hides_no_key(self):
+        """Behind a word, as a spinner leaves it, and in the middle of the key: no blank stands in the text. What else the text holds changes nothing:
+        a line that hides more letters, or a second key of the other shape. Both doors: `kit find`, `kit habits`."""
+        for move in "\x1b[2K\x1b[1G", "\x1b[12C", "\x1b[5;20H\x1b[1A":
+            for start, own in ("hf_", "zebraquokkagnuemuokapilynxotterwolf"), ("glpat-", "Zebr1aQuo2kkaGnu3Emu"):  # only its beginning tells
+                behind, middle = f"done{move}{start}{own} here", f"it is {start}{own[:9]}{move}{own[9:]} here"
+                plain = f"progress{move}key: the value is shown in the table below, see there for more"
+                for shape, text in ("behind a word", behind), ("in the middle", middle), ("a plain line beside it", f"{middle}\n{plain}"), ("both shapes", f"{middle}\n{behind}"):
+                    for door in mask.mask, hide:
+                        with self.subTest(shape, move=move, start=start, door=door.__name__):
+                            got = door(text)
+                            self.assertFalse([own[i:i + 9] for i in range(len(own) - 8) if own[i:i + 9] in got], got)
+            self.assertEqual(mask.mask(f"done{move}ok"), f"done{move}ok")
+
+    def test_the_message_below_a_hidden_value_stays(self):
+        """PowerShell shows the command, underlines it and says below what is wrong: `kit habits` counts by that line."""
+        for code, shown in (("$token = Get-Thing", "$token = <masked>"), ("$key =", "$key ="), ("$pw = $a.Substring(0, 9)", "$pw = <masked>")):
+            for line in ("~~~~~~~~~", " " * 60 + "~", "^^^^ here", "---   ^ here", "----^^^^^^ here", "++++++++", "____^"):
+                with self.subTest(code, line=line):
+                    got = mask.mask(f"Line |\n   2 |  {code}\n     | {line}\n     | The term 'Get-Thing' is not recognized").splitlines()
+                    self.assertEqual((got[1], got[-1]), (f"   2 |  {shown}", "     | The term 'Get-Thing' is not recognized"))
+
+    def test_a_sign_of_an_underline_behind_the_break_ends_no_key(self):
+        for sign in "~", "-", "^", "--":
+            for name in "EXAMPLE_KEY=", "password: ":
+                with self.subTest(sign, name=name):
+                    self.assertNotIn("Quo2kkaGnu3Emu", mask.mask(f"no {name}Zebr1a\n     | {sign}Quo2kkaGnu3Emu here"))
+        rnd = random.Random(5)
+        for name, size, count in ("EXAMPLE_KEY=", 32, 21), ("password: ", 16, 18):
+            for n in range(count):
+                own = "".join(rnd.choices(string.ascii_letters + string.digits, k=size - 2)) + "7"
+                cut = len(own) - 10 - n % 5  # a longer rest is hidden for its own look
+                with self.subTest(name, n=n, cut=cut):
+                    got = mask.mask(f"no {name}{own[:cut]}\n     | ~{own[cut:]} here")
+                    self.assertFalse([own[i:i + 10] for i in range(size - 10) if own[i:i + 10] in got], got)
+
+    def test_what_the_console_breaks_and_is_no_key_stays(self):
+        for text in ("Get-Content: x.ps1:3\n     |  Cannot find path 'C:\\Projects\\shop\\web\\OrderListView2Han\n     | dler\\page.txt' because it does not exist.",
+                     "Line |\n   3 |  npm run build2\n     |  ~~~~~~~~~~~~~~\n     | The term 'npm' is not\n     | recognized as a name of a cmdlet", "a list\n    | one\n    | two2\n    | three",
+                     "the task-\n     | list2 of the risk-\n     | register is long, as is the key-\n     | board", "commit 0123456789abcdef0123\n     | 456789abcdef01234567"):
+            with self.subTest(text):
+                self.assertEqual(mask.mask(text), text)
+
+    def test_a_wish_keeps_the_words_behind_a_value(self):
+        for text, want in (("The token is wrong. Make it blue", "The token is <masked>. Make it blue"), ("My key: zebra7 and make it blue", "My key: <masked> and make it blue"),
+                           ("The password is my old zebra. Make it blue", "The password is <masked>. Make it blue"), ("The pass is \"old zebra\" and make it blue", "The pass is \"<masked>\" and make it blue"),
+                           ("password: my old zebra", "password: <masked>"), ("key: zebra", "key: <masked>")):
+            with self.subTest(text):
+                self.assertEqual(mask.mask(text, line=False), want)
+                self.assertNotIn("blue", mask.mask(text))
+
     def test_prose_with_such_a_name_stays(self):
         for text in ("the key point is that reviews are slow", "token count: 1200", "120k tokens: 30",
                      "pass the file: it is big", "write key: value in the config", "key: value", "the key is to ask first",
@@ -317,9 +414,11 @@ class Mask(unittest.TestCase):
 
     def test_no_text_takes_long(self):
         """Each took 14 s to over 25 s, or grew with the square of its length. Now under a second."""
-        for text in ("password" + " " * 40000, "password" * 5000, "pwd" * 100000, "password: " * 4000, "password is " * 4000,
+        for text in ("password" + " " * 40000, "password" * 5000, "pwd" * 100000, "login -p" * 5000, "--password " * 4000, "login " * 8000, "sshpass -p " * 4000, "\u043f\u0430\u0440\u043e\u043b\u044c" * 5000, "password: " * 4000, "password is " * 4000,
                      "http://a:b/" * 4000, "http://a:b@" * 4000, "://" + "a:" * 20000, "eyJaaaaaaaa-" * 4000, "--user" * 6000,
-                     "token" * 8000, "token" + " " * 40000 + "x", "key for " * 5000, "password" + "\"" * 40000, "bearer " * 6000,
+                     "token" * 8000, "gh" + "p_a1" * 6000 + ".", "gh" + "p_a1" * 6000 + " " * 20000 + ".", "eyJ" * 9000, ("eyJ" + "a" * 199) * 200, "token" + " " * 40000 + "x", "key for " * 5000, "password" + "\"" * 40000, "bearer " * 6000,
+                     "a1\n     | " * 8000, "a1 " * 20000 + "\n     | " * 4000, "gh" + "p_\n" * 9000, ("sk-" + "ant-") * 6000 + "1", "pin " * 9000, "x\n" + " " * 40000 + "| y", ("b1" * 200 + "\n     | ") * 100, "x\n     | " + "/sk-" * 25000 + ":" + KEY,
+                     "x\n     | " + "[0m" * 14000, "[1;" * 14000,
                      "basic " * 6000, f"{BEGIN} PRIVATE KEY-----" + " " * 40000 + ".",
                      f"{BEGIN} PRIVATE KEY-----\n" + "A1b2" * 10000 + ".",
                      f"{BEGIN} PRIVATE KEY-----\n" + "abcd1234abcd1234abcd\n" * 2000 + ".", "aB3xK9" * 7000, "a." * 20000,
@@ -327,12 +426,12 @@ class Mask(unittest.TestCase):
             with self.subTest(text[:40]):
                 start = time.monotonic()
                 mask.mask(text)
-                chats._who({"who": "owner", "text": text})
+                said.own(text)
                 self.assertLess(time.monotonic() - start, 5)
 
     def test_no_file_of_the_repository_holds_such_a_form(self):
         """GitHub raised an alarm over an example here, and the owner took it for a key of theirs."""
-        top, forms = common.HERE.parent, [mask.HEADER, *(rule for _, rule, _ in mask.RULES[:2])]
+        top, forms = common.HERE.parent, [mask.HEADER, *(rule for _, rule, _ in mask.RULES[1:3])]
         if not (top / ".git").exists():
             self.skipTest("a copy without git")
         listed = common.git("ls-files", "-z", "--cached", "--others", "--exclude-standard", cwd=top)
@@ -349,6 +448,6 @@ class Mask(unittest.TestCase):
                      "key docs/research/2026-11-21-context-flat.md", "http://localhost:5173/@fs/C:/x",
                      "ssh://git@example.com/a",
                      "Components/Orders/OrderListView2Handler/ButtonBarView3",
-                     "a basic understanding of tokens", "git push -u origin main", "the key claude-opus-4-5-20251101"):
+                     "a basic understanding of tokens", "docker login -p", "ssh -p 2222 me@host", "a login; mkdir -p docs/new", "mysql -u me --port 3306", "git push -u origin main", "pin: 13", "pin: 3.14.2", "spin=20261223", "the key claude-opus-4-5-20251101"):
             with self.subTest(text):
                 self.assertEqual(mask.mask(text), text)

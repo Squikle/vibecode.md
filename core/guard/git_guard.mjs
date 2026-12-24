@@ -13,8 +13,9 @@ const ALL = { sets: ["discard", "delete", "hooks", "history", "push"], pushAllow
 const POLICY = /roles\.json|roles\.py|gate_coord\.py/i  // the coordinator's own policy files
 
 const STRICT = { git_argv: ALL.sets, delete_guard: true, main_commit: [], main_merge_ff_only: true }  // as in `roles.py`
-const OPEN = ["model", "effort", "deny", "may_spawn"]  // what a project may say of a role, and `edit` of its own ones
-const TOOLS = ["edit", "glob", "grep", "question", "read", "shell", "webfetch", "websearch"]
+const OPEN = ["model", "effort", "color", "deny", "may_spawn", "his", "kinds"]  // what a project may say of a role
+const OWN = ["edit", "when", "gives"]  // and of its own ones
+const TOOLS = ["browser", "edit", "glob", "grep", "question", "read", "shell", "webfetch", "websearch"]
 
 const plain = (x) => !!x && typeof x === "object" && !Array.isArray(x)
 
@@ -28,17 +29,39 @@ function laid(reg, kit) {
     const kits = Object.hasOwn(roles, name) ? roles[name] : null, { agent: _, deny = [], ...rest } = plain(r) ? r : no(name, "is no object")
     if (kits?.agent.owner_chat) no(name, "is the owner's own chat, a project sets nothing there")
     if (!kits && (!/^[a-z][a-z0-9-]{0,39}$/.test(name) || name === "constructor")) no(name, "a name is small letters, digits and `-`")
-    const odd = [...("agent" in r ? ["agent"] : []), ...Object.keys(rest).filter((k) => !OPEN.includes(k) && (kits || k !== "edit"))]
+    const odd = [...("agent" in r ? ["agent"] : []), ...Object.keys(rest).filter((k) => !OPEN.includes(k) && (kits || !OWN.includes(k)))]
     if (odd.length) no(name, `a project cannot set ${odd.join(", ")}`)
-    const ban = (d) => TOOLS.includes(d) || (plain(d) && Object.keys(d).sort().join() === "shell,why" && [d.shell, d.why].every((v) => typeof v === "string" && v.trim()))
+    const says = (v) => typeof v === "string" && !!v.trim(), cases = (d) => !("but" in d) || (Array.isArray(d.but) && d.but.length > 0 && d.but.every(says))
+    const ban = (d) => TOOLS.includes(d) || (plain(d) && /^(but,)?shell,why$/.test(Object.keys(d).sort().join()) && says(d.shell) && says(d.why) && cases(d))
     if (!Array.isArray(deny) || !deny.every(ban)) no(name, "`deny` holds tools and `{\"shell\", \"why\"}`")
-    roles[name] = kits ? { ...kits, deny: [...(kits.deny ?? []), ...deny] } : { deny, agent: STRICT }
+    const kinds = rest.kinds ?? kits?.kinds ?? {}
+    if (!plain(kinds) || Object.keys(kinds).some((k) => !/^[a-z][a-z0-9]{0,19}$/.test(k) || k === "other")) no(name, "a kind is small letters and digits")
+    roles[name] = { ...(kits ? { ...kits, deny: [...(kits.deny ?? []), ...deny] } : { deny, agent: STRICT }), kinds }
   }
-  return { ...reg, roles }
+  const at = docsFolder(kit.docs_folder), out = {}
+  for (const [name, r] of Object.entries(roles)) {
+    const main = r.agent.main_commit?.flatMap((x) => (x !== "docs/" ? [x] : at.startsWith(".work/") ? [] : [`${at}/`]))
+    out[name] = { ...r, agent: { ...r.agent, ...(main ? { main_commit: main } : {}) } }
+    // a kind is the same role on another model
+    for (const kind of Object.keys(r.kinds ?? {})) {
+      if (Object.hasOwn(roles, `${name}-${kind}`)) no(`${name}-${kind}`, "a role has this name already")
+      out[`${name}-${kind}`] = { ...out[name], kind_of: name }
+    }
+  }
+  return { ...reg, roles: out }
+}
+
+export function docsFolder(said = "docs/") {  // where this project keeps its docs, read as `_docs_in` of `common.py` does
+  const raw = typeof said === "string" ? said.split(/[\\/]/) : [""], parts = raw.filter((x) => x && x !== ".")
+  const names = parts.map((x) => x.replace(/[. ]+$/, "").toLowerCase()), two = names.slice(0, 2).join("/")
+  if (!raw[0] || !parts.length || parts[0][0] === "~" || parts.join("").includes(":") || names.some((x) => !x || x === ".git")
+    || [".kit", ".opencode"].includes(names[0]) || ["tools", ".work", "tools/kit", ".work/kit"].includes(two))
+    throw new Error("`docs_folder` is no folder inside the project that docs may stand in")
+  return [names[0] === ".work" ? ".work" : parts[0], ...parts.slice(1)].join("/")
 }
 
 export function guarded(file, kitFile = "") {
-  // {roles: {agent: {sets, pushAllow, pushAt, deletes, main, ffOnly, ownLane, chat, reviews, deny}}, broken, own}. A table that cannot be
+  // {roles: {agent: {sets, pushAllow, pushAt, deletes, main, ffOnly, ownLane, chat, reviews, kit, looks, deny, base}}, broken, own}. A table that cannot be
   // read closes: `broken` says why, and every agent gets every rule. `own`: the file its owner edits: a project's
   // `.kit/kit.json` (the kit's copy is not its own to change), `roles.json` in the kit itself
   const own = /[\\/]core[\\/]roles[\\/]roles\.json$/.test(file) ? "core/roles/roles.json" : ".kit/kit.json"
@@ -53,10 +76,10 @@ export function guarded(file, kitFile = "") {
     reading = ".kit/kit.json"
     const reg = laid(table, kit), sets = kitSets(reg), roles = {}
     reading = "roles.json"
-    for (const [name, { agent = {}, reviews, deny } = {}] of Object.entries(reg.roles)) {
+    for (const [name, { agent = {}, reviews, kit, edit, deny, kind_of: base = name } = {}] of Object.entries(reg.roles)) {
       roles[name] = { sets: [], pushAllow: [], pushAt: [], ...sets[name], deletes: !!agent.delete_guard,
         main: agent.main_commit ?? null, ffOnly: !!agent.main_merge_ff_only, ownLane: !!agent.own_lane,
-        chat: !!agent.owner_chat, reviews: !!reviews, deny: (deny ?? []).filter((d) => d?.shell) }
+        chat: !!agent.owner_chat, reviews: !!reviews, kit, looks: !!kit && edit?.length === 0, base, deny: (deny ?? []).filter((d) => d?.shell) }
     }
     if (!Object.values(roles).some((r) => r.ffOnly)) throw new Error("no role in it has main_merge_ff_only")
     return { roles, broken: "", own }
@@ -66,13 +89,15 @@ export function guarded(file, kitFile = "") {
   }
 }
 
-export function start(root) {  // main's own hooks, put back at each start; "" or one line to log
+export const LEFT_OUT = "main hook not installed: "
+export function start(root) {  // main's own hooks, put back at each start; "" or one line to log (`LEFT_OUT`: try again)
   try {
     if (branchOf(root) !== "main") return ""  // a lane shares the hooks folder: it would write its own version there
     const said = install(root)
-    return /^(current|not a repository:)/.test(said) ? "" : `main hook: ${said}`
+    // `branchOf` has read `main` here, so "not a repository" is a git that could not look
+    return said === "current" ? "" : `${said.startsWith("not ") ? LEFT_OUT : "main hook: "}${said}`
   } catch (x) {
-    return `main hook not installed: ${x?.message ?? x}`
+    return LEFT_OUT + (x?.message ?? x)
   }
 }
 
@@ -109,7 +134,7 @@ async function read(g, root, { agent, command: typed, workdir, session, dir }, f
   const bare = command.replace(/[`^\\'"]/g, "")
   const at = resolve(await dir(), workdir ?? ".")
   let known
-  const trees = () => (known ??= lanes({ root, role: agent, ownLane: g.ownLane, session }))
+  const trees = () => (known ??= lanes({ root, role: g.base ?? agent, ownLane: g.ownLane, session }))
   if (g.deletes) {
     try {
       const why = deleteRefusal(command, { dirs: [at], place: (...a) => trees().place(...a),

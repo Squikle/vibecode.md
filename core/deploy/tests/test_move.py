@@ -1,34 +1,26 @@
-"""`kit move`: a made-up project of the older kit, with a thing of the owner's own in each place, there and back. The roles are
-the kit's real ones, the engine is the fake one; the gate and the tick are stand-ins."""
+"""`kit move --dry-run` and `--undo`: a made-up project of the older kit, with a thing of the owner's own in each place. The roles are
+the kit's real ones, the engine is the fake one."""
 import datetime
 import hashlib
+import itertools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
+import common  # noqa: E402
 import test_deploy  # noqa: E402  (as a module: its rows run in their own file)
+from deploy import older  # noqa: E402
+from roles import roles as roles_table  # noqa: E402
 from test_deploy import CORE, commit, git, put  # noqa: E402
 
-GATE = """import common
-def main(argv):
-    red = common.main_checkout().with_name("red").exists()
-    print("GATE", " ".join(argv), "RED: one test" if red else "GREEN")
-    return int(red)
-"""
-TICK = """import common
-def main(argv):
-    common.write(common.work() / "kit/on.json", {"said": argv})
-    return 0
-"""
-LIST = """from pathlib import Path
-def remember(folder):
-    (Path.home() / "list.txt").write_text(str(folder), encoding="utf-8")
-"""
 GEN = """import json, pathlib
 for name, role in json.loads(pathlib.Path("tools/work/roles.json").read_text(encoding="utf-8"))["roles"].items():
     at = pathlib.Path(f".opencode/agents/{name}.md")
@@ -46,14 +38,15 @@ def role(brief, **more):
 
 ROLES = {"_doc": "x", "roles": {
     "coordinator": role("docs/workflow/coordinator.md"), "builder": role("docs/workflow/lane-brief.md"),
-    "reviewer": role("docs/workflow/reviewer-brief.md"), "librarian": role("docs/workflow/librarian.md")}}
+    "reviewer": role("docs/workflow/reviewer-brief.md"), "librarian": role("docs/workflow/librarian.md"),
+    "integrator": role("docs/workflow/integrator-brief.md")}}
 PARTS = [{"name": "unit", "cmd": "python run.py", "paths": ["*"], "junit": ""}, {"name": "e2e", "cmd": ""}]
 OLD = {  # as that kit wrote them
     "AGENTS.md": "# demo: rules\n\n## 1. Work\n\n- Its own rule.\n\n| Tool | Use |\n|---|---|\n| `lk.py` | look |\n",
     ".opencode/plugins/git-guard.js": "// guard\n", ".opencode/commands/ask.md": "---\nmodel: a\ndescription: Ask\n---\nAsk.\n",
     ".opencode/opencode.json": json.dumps({"instructions": [".opencode/owner-profile.md"], "agent": {"general": {}}}, indent=1),
     "docs/workflow/coordinator.md": "Coordinate.\n", "docs/workflow/lane-brief.md": "# Lane\n\n- Build.\n",
-    "docs/workflow/reviewer-brief.md": "# Review\n\n- Look.\n", "docs/workflow/librarian.md": "Tidy.\n",
+    "docs/workflow/reviewer-brief.md": "# Review\n\n- Look.\n", "docs/workflow/librarian.md": "Tidy.\n", "docs/workflow/integrator-brief.md": "Join.\n",
     "docs/BACKLOG.md": "| Row |\n", "tools/ci/gate.py": "print(1)\n", "tools/work/lk.py": "print(2)\n", "tools/work/roles.py": GEN,
     "tools/work/main_hook.mjs": "export const TEXT = {}\n", "tools/jobs/jobs.py": "print(3)\n",
     "tools/work/roles.json": json.dumps(ROLES, indent=1), "tools/ci/ci.json": json.dumps({"cpu_max": 90, "nightly": {}, "parts": PARTS}, indent=1),
@@ -61,17 +54,146 @@ OLD = {  # as that kit wrote them
     **{f".opencode/agents/{name}.md": AGENT.format(HAIKU) for name in ROLES["roles"]}}
 
 
+class ComeBack(unittest.TestCase):
+    """Where a role goes that he took out of the older kit. Three letters each: coordinator, builder, reviewer. A letter is a provider,
+    a small one is switched off there, `-` is no row; `+K`: a role of his own at K, `+k`: switched off there."""
+    LEAD = ("coordinator", "builder", "reviewer")
+
+    def rows(self, text):
+        three, _, own = text.partition("+")
+        out = {name: {"model": f"{at.upper()}/m-{name}", "mode": "on" if at.isupper() else "off"} for name, at in zip(self.LEAD, three) if at != "-"}
+        return {**out, **({"mine": {"model": f"{own.upper()}/m-mine", "mode": "on" if own.isupper() else "off", "from": "reviewer"}} if own else {})}
+
+    def test_the_rule_in_rows(self):
+        for what, was, now, ends, asked in (
+                ("each at work stays", "KKK", "KOT", "KOT", ""),
+                ("deleted, its provider in use", "KKO", "KO-", "KOO", ""), ("deleted, its provider left", "KKK", "OT-", "OTO", ""),
+                ("deleted, one other left it", "KKK", "OK-", "OKK", ""), ("two deleted", "KKK", "-O-", "OOO", ""),
+                ("switched off, its provider in use", "KKK", "KOo", "KOO", ""), ("switched off, its provider left", "KKK", "OOk", "OOO", ""),
+                ("one off, one deleted", "KKK", "Ok-", "OOO", ""), ("never there", "OO-", "TT-", "TTT", ""),
+                ("one of his own counts only when alone", "KKK", "O--+T", "OOO", ""), ("only one of his own", "KKK", "---+O", "OOO", ""),
+                ("only one of his own, one off", "KKK", "k--+O", "OOO", ""), ("all off: where he was", "KKK", "oot", "OOT", ""),
+                ("one off, two deleted", "KKK", "o--", "OOO", ""), ("all deleted", "KKK", "---", "KKK", "all"), ("no table at all", "---", "---", "---", "all"),
+                ("his own is off, its provider left", "KKK", "OOO+k", "OOO+O", ""), ("his own is off, its provider in use", "KKK", "KOK+o", "KOK+O", ""),
+                ("his own is off, the kit's provider", "KKK", "KKK+o", "KKK+K", ""), ("his own at work stays", "KKK", "OOO+K", "OOO+K", "")):
+            with self.subTest(what):
+                rows, unsure = older._come_back(self.rows(now), self.rows(was))
+                self.assertEqual("".join(older._provider(rows[name]) or "-" for name in self.LEAD), ends[:3])
+                self.assertEqual(unsure, {*self.LEAD} if asked else set())
+                if "+" in ends:
+                    self.assertEqual(older._provider(rows["mine"]), ends[-1])
+
+    def test_one_that_follows_is_new_there_only_when_that_one_moved(self):
+        for was, now, moved in (("KKK", "KK-", False), ("OO-", "OO-", False), ("KKK", "OO-", True), ("KKO", "KKo", False)):
+            with self.subTest(now):
+                rows, _ = older._come_back(self.rows(now), self.rows(was))
+                self.assertEqual(older._provider(rows["reviewer"]) != older._provider(self.rows(was)["coordinator"]), moved)
+
+    def test_where_a_role_really_works(self):
+        """Each setting of the older kit's `roles.py` that sends the work of a role elsewhere than its row's `model` says."""
+        lane, three = "docs/workflow/lane-brief.md", {name: {"model": f"K/m-{name}", "mode": "on"} for name in self.LEAD}
+        word = {"role": "builder", "model": "O/said", "words": "x"}
+        for what, files, more, top, words, ends in (
+                ("the rows say it", (), {}, {}, (), "KKK"),
+                ("a program of its own", (), {"builder": {"models": {"agy": "g-4"}}}, {"provider": "agy"}, (), "K agy K"),
+                ("that program, where each session chooses", (), {"builder": {"models": {"agy": "g-4"}, "agent": {"pin_model": False}}}, {"provider": "agy"}, (), "K agy K"),
+                ("that program, and it has no model there", (), {"builder": {"models": {"x": "g-4"}}}, {"provider": "agy"}, (), "KKK"),
+                ("that program, for another role", (), {"reviewer": {"models": {"agy": "g-4"}}}, {"provider": "agy"}, (), "KKK"),
+                ("set back from it", (), {"builder": {"models": {"agy": "g-4"}}}, {"provider": "opencode"}, (), "KKK"),
+                ("his word", (), {}, {}, (word,), "KOK"),
+                ("his word for one kind of work", (), {}, {}, ({**word, "kind": "look"},), "KKK"),
+                ("one works alone", (), {"builder": {"briefs": [lane]}, "build": {"model": "O/m", "mode": "on", "unless": [lane]}}, {}, (), "KOK"),
+                ("one works alone, and that program is named", (), {"builder": {"briefs": [lane], "models": {"agy": "g"}}, "build": {
+                    "model": "O/m", "mode": "on", "unless": [lane]}}, {"provider": "agy"}, (), "KOK"),
+                ("many work", (lane,), {"builder": {"briefs": [lane]}, "build": {"model": "O/m", "mode": "on", "unless": [lane]}}, {}, (), "KKK"),
+                ("its brief is not here", (), {"reviewer": {"briefs": ["r.md"]}, "coordinator": {"model": "O/m"}, "builder": {"model": "O/m"}}, {}, (), "OOO"),
+                ("each session chooses", (), {"coordinator": {"agent": {"pin_model": False}}, "builder": {"model": "O/m"}, "reviewer": {"model": "O/m"}}, {}, (), "KOO"),
+                ("each session chooses, in all", (), {name: {"agent": {"pin_model": False}} for name in self.LEAD}, {}, (), "KKK")):
+            with self.subTest(what):
+                table = {**top, "roles": {**{name: {**role, **more.get(name, {})} for name, role in three.items()}, **{k: v for k, v in more.items() if k not in three}}}
+                said = json.dumps(table)
+                rows, first = older._at_work(files, table, words), older._at_work(files, {"roles": three})
+                rows, unsure = older._come_back(rows, first)
+                self.assertEqual("".join(f" {x} " if x[1:] else x for x in (older._provider(rows[name]) for name in self.LEAD)), ends)
+                self.assertEqual((json.dumps(table), unsure), (said, set()))
+
+    def test_what_a_row_says_holds_field_by_field(self):
+        """Provider, model and effort: another setting takes over only the field that it names, or that is not there."""
+        efforts = {"coordinator": "high", "builder": "medium", "reviewer": "low"}
+        rows = {name: {"model": f"K/{name}#{effort}", "mode": "on"} for name, effort in efforts.items()}
+        chooses, off = {"agent": {"pin_model": False}}, {"mode": "off"}
+        there = {"O/m": {"efforts": ["high", "low", "default"]}, "O/reviewer": {"efforts": None}, "O/builder": {"efforts": ["high", "default"]}}
+        both = {"coordinator": {"model": "O/m#high"}}
+        for what, more, words, live, name, ends in (
+                ("each session chooses", {"coordinator": chooses}, (), None, "coordinator", ("K/coordinator", "high")),
+                ("each session chooses, and it is off", {"coordinator": {**chooses, **off}}, (), None, "coordinator", ("K/coordinator", "high")),
+                ("his word", {}, ("O/m",), None, "builder", ("O/m", "medium")),
+                ("his word with an effort", {}, ("O/m#low",), None, "builder", ("O/m", "low")),
+                ("his word where each session chooses", {"builder": chooses}, ("O/m",), None, "builder", ("O/m", "medium")),
+                ("one works alone", {"build": {"model": "O/m#low"}}, (), None, "builder", ("O/m", "low")),
+                ("no effort anywhere", {"builder": {"model": "K/x"}}, (), None, "builder", ("K/x", "default")),
+                ("the effort in a field of its own", {"builder": {"model": "K/x", "effort": "low"}}, (), None, "builder", ("K/x", "low")),
+                ("two efforts: its own field counts", {"builder": {"model": "K/x#medium", "effort": "low"}}, (), None, "builder", ("K/x", "low")),
+                ("it follows, and its model is there", {**both, "builder": {"model": "O/m"}, "reviewer": off}, (), there, "reviewer", ("O/reviewer", "low")),
+                ("it follows, and its model is not there", {"coordinator": {"model": "K/x#low", **off}, "builder": {"model": "O/m#high"}, "reviewer": {"model": "O/m"}},
+                 (), there, "coordinator", ("O/m", "low")),
+                ("it follows, and its effort is not there", {**both, "builder": off, "reviewer": {"model": "O/m"}}, (), there, "builder", ("O/builder", "high")),
+                ("it follows, and says no effort", {**both, "builder": {"model": "K/x", **off}, "reviewer": {"model": "O/m"}}, (), there, "builder", ("O/m", "default"))):
+            with self.subTest(what):
+                now = older._at_work((), {"roles": {x: {**rows.get(x, {}), **more.get(x, {})} for x in {**rows, **more}}}, [{"role": name, "model": word} for word in words])
+                role = older._come_back(now, older._at_work((), {"roles": rows}), live)[0][name]
+                self.assertEqual((role["model"], role["effort"]), ends)
+
+    def test_the_two_lines_on_the_kits_own_roles_are_true(self):
+        """What its guards refuse is asked in `guard/tests/test_outside.py`."""
+        opens, closed = older.RIGHTS
+        self.assertRegex(opens, r"^Open in the new kit, .*: websearch for coordinator and builder; npx, uvx and pipx \(.*\) with any tool for every role; gh pr close for the coordinator$")
+        self.assertRegex(closed, r"^Closed now: the coordinator edits only \.work/ and docs/, the reviewer only \.work/; no role uses .* MCP server \(.*searxng\) "
+                         r"or sends anything off this machine \(git push, gh pr create, comment and merge on GitHub, curl with data\)$")
+        kits = json.loads((CORE / "roles/roles.json").read_text(encoding="utf-8"))["roles"]
+        self.assertEqual({name: (kits[name].get("edit"), "websearch" in kits[name]["deny"], "helper" in kits[name]["may_spawn"]) for name in self.LEAD}, {
+            "coordinator": ([".work/**", "docs/**"], False, True), "builder": (None, False, True), "reviewer": ([".work/**"], True, True)})
+        said = json.dumps([one.get("deny") for one in kits.values()])
+        self.assertEqual([word for word in ("npx", "uvx", "pipx") if word in said], [])
+
+    def test_a_role_of_his_own_writes_nowhere_new(self):
+        for edit, places, less in (
+                ("any", [".work/**"], ["code"]), ("none", [], []), ({"deny": ["src/*"]}, [".work/**"], ["code"]),
+                ({"only": [".work/plan/*", "*/.work/plan/*"]}, [".work/**"], []), ({"only": ["docs/*", "*/docs/*"]}, [".work/**", "docs/**"], []),
+                ({"only": ["docs/notes/*", "tools/docs/*", "*.md"]}, [".work/**"], ["docs/notes/*", "tools/docs/*", "*.md"])):
+            with self.subTest(edit):
+                self.assertEqual(older._places(edit), (places, less))
+
+    def test_the_rule_in_every_mix(self):
+        """No code to a provider that he does not use today without a question, and no question when a role at work tells."""
+        for was in itertools.product("KOT-", repeat=3):
+            for now in itertools.product("KOTkot-", repeat=3):
+                for own in ("", "+K", "+O", "+k", "+o"):
+                    text = "".join(now) + own
+                    rows, unsure = older._come_back(self.rows(text), self.rows("".join(was)))
+                    use = {x for x in text if x in "KOT"}
+                    if use and own:
+                        self.assertIn(older._provider(rows["mine"]), use, (was, text))
+                    if use or "".join(now).strip("-"):
+                        use = use or {x.upper() for x in now if x != "-"}
+                        self.assertFalse(unsure or {older._provider(rows[name]) for name in self.LEAD} - use, (was, text))
+                    else:
+                        self.assertEqual(unsure, {*self.LEAD}, (was, text))
+                    for name, x in zip(self.LEAD, now):
+                        if x in "KOT":
+                            self.assertEqual(rows[name], self.rows(text)[name])
+
+
 class Move(unittest.TestCase):
     run_kit, dirt = test_deploy.Deploy.run_kit, test_deploy.Deploy.dirt
 
     def setUp(self):
         test_deploy.Deploy.setUp(self)
-        for at in (CORE / "roles").rglob("*"):
+        for at in (*(CORE / "roles").rglob("*"), CORE / "design/how.md", CORE / "design/mistakes.md"):  # and what the prompts take in
             if at.is_file() and "tests" not in at.parts and "__pycache__" not in at.parts:
                 put(self.kit / "core" / at.relative_to(CORE), at.read_bytes().decode("utf-8"))
-        for path, text in (("core/gate/cli.py", GATE), ("core/tick/cli.py", TICK), ("skills/vibecode/scripts/projects.py", LIST)):
-            put(self.kit / path, text)
         commit(self.kit)
+        git(self.main, "config", "core.autocrlf", "false")  # as `git` here has it: the kit's own calls bring files back too
         for path, text in OLD.items():
             put(self.main / path, text)
         files = {path: self.sha(path) for path in OLD}
@@ -94,8 +216,28 @@ class Move(unittest.TestCase):
         put(at, json.dumps({**(json.loads(at.read_text(encoding="utf-8")) if at.exists() else {}), **more}))
         return json.loads(at.read_text(encoding="utf-8"))
 
+    def one_model(self):
+        """The scenes are of the three lead roles: each further role of the kit works on their model here."""
+        at = self.kit / "core/roles/roles.json"
+        said = json.loads(at.read_text(encoding="utf-8"))
+        for name, one in said["roles"].items():
+            if "model" in one and name not in older.LEAD:
+                one.update(model="opus-5.6", effort="high")
+        put(at, json.dumps(said, indent=2) + "\n")
+
     def move(self, *argv, **more):
         return self.run_kit("move", self.main, *argv, **{"env": self.env, **more})
+
+    def take_out(self, *models):
+        """The first half of a real move, which no command runs any more: `--undo` and `--remove` still know what a cut of an earlier kit's left."""
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import common; from deploy import deploy, grown, look, older\n"
+                "top, models = deploy.enter(sys.argv[2]), sys.argv[3:]\n"
+                "try: older.take_out(grown.plan(top, models, look.source(None)[3], None, (), ()) if grown.stands(top) else older.plan(top, models, None))\n"
+                "except common.Refused as e: sys.exit(f'STOPPED: {e}')")
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", code, str(self.kit / "core"), str(self.main), *models],
+                              capture_output=True, text=True, encoding="utf-8", env=self.env)
+        self.assertNotIn("Traceback", done.stderr)
+        return done.stdout + done.stderr
 
     def edit(self, path, act):
         put(self.main / path, act((self.main / path).read_bytes().decode("utf-8")))
@@ -110,8 +252,8 @@ class Move(unittest.TestCase):
         said = json.loads(OLD["tools/work/roles.json"])
         said["roles"]["builder"].update(model="other/claude-sonnet-5-6#medium")
         said["roles"]["builder"]["agent"]["word_deny"] = [["make deploy", "only he does"], "rm * x"]
-        said["roles"]["librarian"]["mode"] = "off"
-        said["roles"]["security"] = {**role("docs/workflow/security.md", description="Reads for leaks"), "from": "reviewer", "commands": ["security"]}
+        said["roles"]["librarian"]["mode"] = said["roles"]["integrator"]["mode"] = "off"
+        said["roles"]["security"] = {**role("docs/workflow/security.md", description="Reads for leaks", word_deny=[["curl -d", "no leak"], "a * b"]), "from": "reviewer", "commands": ["security"]}
         put(self.main / "tools/work/roles.json", json.dumps(said))
         put(self.main / ".opencode/agents/builder.md", AGENT.format("other/claude-sonnet-5-6#medium"))
         put(self.main / ".opencode/agents/security.md", AGENT.format(HAIKU))
@@ -120,83 +262,123 @@ class Move(unittest.TestCase):
         put(self.main / ".opencode/commands/tidy.md", "---\nagent: librarian\n---\nGo.\n")
         put(self.main / ".opencode/plugins/sound.js", "// his\n"), put(self.main / "tools/mine.py", "print(4)\n")
         self.edit(".opencode/opencode.json", lambda text: json.dumps({**json.loads(text), "mcp": {"maps": {"key": "SECRET"}}}))
-        put(self.main / "tools/ci/ci.json", json.dumps({"cpu_max": 70, "nightly": {"hours": [1]}, "parts": [
+        put(self.main / "tools/ci/ci.json", json.dumps({"cpu_max": 70, "nightly": {"hours": [1]}, "ship": {
+            "deploy": "make up", "health": "http://127.0.0.1:4000/ok", "notes": "x"}, "autodeploy_idle": ["docs/*"], "parts": [
             *PARTS, {"name": "own", "cmd": "python tools/ci/gate.py"}]}))
         put(self.main / "tools/ci/known-reds.json", '{"reds": [{"test": "a::b"}]}')
-        put(self.main / "tools/jobs/jobs.json", json.dumps({"prefix": "demo:", "jobs": [{"name": "watchdog"}, {"name": "export"}]}))
+        put(self.main / "tools/jobs/jobs.json", json.dumps({"prefix": "demo:", "jobs": [{"name": "watchdog"}, {"name": "export"},
+            {"name": "lk", "every": "1 hour", "run": ["tools/work/lk.py"]},
+            {"name": "backup", "every": "2 hours", "os": ["darwin"], "alert_exit": [1], "run": ["tools/mine.py", "--all"]}]}))
+        put(self.main / "größe.txt", "1\n")
         commit(self.main, "His own.")
+        put(self.main / "größe.txt", "2\n"), put(self.main / ".opencode/plugins/new.js", 'run("tools/work/lk.py")\n')
         put(self.main / ".git/hooks/pre-commit", "#!/bin/sh\nexit 0\n")
         put(self.main / ".work/coordinator-now.md", "- totals\n"), put(self.main / "his.txt", "open edit\n")
+        put(self.main / ".work/ci/machine.json", '{"autodeploy": true}')
         git(self.main, "branch", "parked", git(self.main, "commit-tree", "HEAD^{tree}", "-m", "x"))
 
     def all(self):
-        rows = git(self.main, "ls-files", "-co", "--exclude-standard").splitlines()
+        rows = git(self.main, "-c", "core.quotepath=off", "ls-files", "-co", "--exclude-standard").splitlines()
         return {path: (self.main / path).read_bytes() for path in rows}, git(self.main, "rev-parse", "HEAD^{tree}")
 
-    def test_there_and_back_with_his_own_in_each_place(self):
+    def test_the_look_with_his_own_in_each_place(self):
         self.his()
         before, head = self.all(), git(self.main, "rev-parse", "HEAD")
         said = self.move("--dry-run")
         self.assertEqual((self.all(), git(self.main, "rev-parse", "HEAD"), git(self.main, "tag"), self.world()["older_jobs"]),
                          (before, head, "", ["demo:watchdog", "demo-2:watchdog"]))
-        lose, carried, stays = re.fullmatch(r"(?s).*?WHAT YOU LOSE\n(.*)\n\nCARRIED OVER\n(.*)\n\nSTAYS AS IT IS\n(.*?)\n\n.*", said).groups()
+        lose, carried, stays = re.fullmatch(r"(?s).*?WHAT YOU LOSE\n(.*)\n\nCARRY OVER BY HAND \(this look writes nothing\)\n(.*)\n\nSTAYS AS IT IS\n(.*?)\n\n.*", said).groups()
         for where, words in ((lose, (
-                "AGENTS.md: your line 15, which names a tool", "docs/workflow/librarian.md, which you changed: the new kit has no such role",
+                "AGENTS.md: your line 15, which names a tool",
                 "guard or plugin .opencode/plugins/git-guard.js", "command .opencode/commands/ask.md", "older kit's tool tools/work/lk.py",
-                "agent file .opencode/agents/reviewer.md", "the older kit's timers in OpenCode: demo:watchdog\n", "your job export: nothing starts it",
-                "test part own: ", "your nightly", "role librarian, your change of mode", "a part of your change of word_deny",
-                "your role security: it writes no code any more", "the models chosen when the older kit was set up (coordinator, reviewer)")),
-                (carried, ("AGENTS.md: 4 lines of yours", "lane-brief.md: 1 line of yours, now in .kit/briefs/builder.md", "3 builders at once",
+                "agent file .opencode/agents/reviewer.md", "the older kit's timers in OpenCode: demo:watchdog\n", "your jobs export, lk: nothing starts them", "ship: your notes",
+                "test part own: ", "your nightly", "role librarian: you had switched it off, and it works again",
+                "role integrator, your change of mode: the new kit has no such role", "a part of your change of word_deny",
+                "your role security: it writes no code any more", "a part of agent.word_deny", *older.RIGHTS)),
+                (carried, ("AGENTS.md: 4 lines of yours", "lane-brief.md: 1 line of yours, to .kit/briefs/builder.md", "librarian.md: 1 line of yours, to .kit/briefs/librarian.md", "3 builders at once",
                            "the provider of sonnet-5.6", "role builder: model sonnet-5.6, effort medium and 1 forbidden command",
-                           "your role security: now in", "your tests (unit)", "1 known red test,", ".opencode/opencode.json: your mcp",
+                           "your role security: to .kit/kit.json and .kit/briefs/security.md; ", "role reviewer: model haiku-5.5, effort high", "your tests (unit)", "1 known red test,", "your own job backup, to .kit/jobs.json",
+                            "how your app starts again after each merge, to .kit/app.json", ".opencode/opencode.json: your mcp",
                            "told to read .work/coordinator-now.md, docs/BACKLOG.md")),
                 (stays, ("your own files: .opencode/plugins/sound.js, tools/mine.py\n", ".opencode/commands/tidy.md, your own, but it names",
-                         "your git hooks: pre-commit", "your open edits: his.txt", "branches that are not in main: parked"))):
+                         ".opencode/plugins/new.js, your own, but it names", "your git hooks: pre-commit",
+                         "your open edits: größe.txt, his.txt\n", "branches that are not in main: parked"))):
             for word in words:
                 with self.subTest(word=word):
                     self.assertIn(word, where + "\n")
         self.assertNotRegex(said, "SECRET|make deploy|Whole cents|Traceback")
+        self.assertNotRegex(carried, "now in|CARRIED", "nothing is there yet")
         self.assertNotIn("agents/builder.md", said)  # that kit's generator wrote it from the roles: no edit by hand
         shown = re.findall(r"To see it: (git .+)|, to see it: (git .+)", said)
-        self.assertGreater(len(shown), 6)
+        self.assertGreater(len(shown), 5)
         shows = {line: subprocess.run(line, cwd=self.main, shell=True, capture_output=True, text=True).stdout for line in map("".join, shown)}
         self.assertEqual([line for line, text in shows.items() if not text], [])
-        self.assertTrue(any("+- A glossary." in text for text in shows.values()))
-        self.assertRegex(self.move(), "(?s)5/5 .*Done: pro ject works with the new kit\\..*the same project.*type vibecode")
-        self.assertEqual({line: subprocess.run(line, cwd=self.main, shell=True, capture_output=True, text=True).stdout for line in shows}, shows)
-        read = lambda path: (self.main / path).read_text(encoding="utf-8")
-        self.assertEqual(read("AGENTS.md"), "# demo\n\nIt adds numbers.\n\n## Work\n\n| Tool | Use |\n|---|---|\n| `ours` | count |\n\n"
-                         "## House\n\n- Whole cents.\n")
-        self.assertEqual(read(".kit/briefs/builder.md"), "- Units on each number.\n")
-        self.assertRegex(read(".kit/briefs/security.md"), r"^You are the security of this project\. Reads for leaks\n\n- Never print a token\.\n$")
-        self.assertIn("`.work/coordinator-now.md`", read(".fake/agents/coordinator.json"))
-        self.assertEqual(json.loads(read(".kit/kit.json")), {
-            "engine": "fake", "name": "demo", "builders": 3, "models": {"sonnet-5.6": {"id": "other/claude-sonnet-5-6"}}, "roles": {
-                "builder": {"model": "sonnet-5.6", "effort": "medium", "deny": [{"shell": "make deploy", "why": "only he does"}]},
-                "security": {"model": "haiku-5.5", "effort": "high", "edit": [".work/**"], "deny": ["question"]}}})
-        self.assertEqual(json.loads(read(".kit/ci.json")), {"cpu_max": 70, "parts": [{"name": "unit", "cmd": "python run.py", "paths": ["*"]}]})
-        self.assertEqual(json.loads(read(".kit/known-reds.json")), {"reds": [{"test": "a::b"}]})
-        self.assertEqual(json.loads(read(".opencode/opencode.json")), {"mcp": {"maps": {"key": "SECRET"}}})
-        self.assertEqual((read("his.txt"), read("tools/mine.py"), (self.main / "tools/work").exists()), ("open edit\n", "print(4)\n", False))
-        self.assertEqual((git(self.main, "rev-parse", "before-core"), self.world()["older_jobs"]), (head, ["demo-2:watchdog"]))
-        self.assertEqual(json.loads(read(".work/kit/on.json")), {"said": ["tick", "mode", "all", "live"]})
-        self.assertFalse((self.home / "list.txt").exists())  # a copy among the temporary files
-        back = self.run_kit("deploy", self.main, "--remove")
-        self.assertEqual(self.all(), before)
-        line = re.search(r"timers do not come back by themselves; this sets them again: (.+) sync --apply", back)[1]
-        self.assertEqual(subprocess.run(line, shell=True, capture_output=True, text=True).stdout.strip(), "3")
+        self.assertTrue(any("+- Run `tools/work/lk.py` first." in text for text in shows.values()))
+
+    def test_a_record_without_a_list(self):
+        """Before 3.0.0-beta.31 that kit wrote none: its files are known by name, and each as it first came in."""
+        for path in OLD:
+            put(self.kit / "skills/vibecode/templates" / ("team" if "lane" in path else "always") / path, "{{ANY}}\n")
+        put(self.kit / "core/docs/cli.py", "def main(argv):\n    return 0\n"), put(self.kit / "skills/vibecode/templates/always/tools/work/check-docs.py", "x\n")
+        commit(self.kit)
+        put(self.main / "tools/work/check-docs.py", "print(6)\n")
+        put(self.main / "tools/work/kit.json", '{"version": "2.3.0"}'), commit(self.main)
+        self.edit("docs/workflow/lane-brief.md", lambda text: text + "- Units on each number.\n"), put(self.main / "tools/mine.py", "print(4)\n")
+        commit(self.main)
+        said = self.move("--dry-run")
+        self.assertIn("lane-brief.md: 1 line of yours, to .kit/briefs/builder.md", said)
+        self.assertIn("your own files: tools/mine.py\n", said)
+        self.assertNotRegex(said, "your change|which you changed")
 
     def test_nothing_of_his_own(self):
+        self.assertNotRegex(self.move("--dry-run"), "you changed|your change|To see it")
+
+    def line(self, line, code=0):
+        """What he is told to type."""
+        done = subprocess.run(line, shell=True, capture_output=True, text=True, env=self.env)
+        self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+        return done.stdout + done.stderr
+
+    def test_stopped_while_the_older_kit_goes_and_then_the_way_back(self):
+        before, hook, late = self.all(), self.main / ".git/hooks/reference-transaction", self.main / ".git/index.lock"
+        other_git = '#!/bin/sh\nwhile read a b ref; do [ "$1 $ref" = "committed refs/tags/before-core" ] && : > .git/index.lock; done\nexit 0\n'
+        for what, lock in (("an editor's git, before a file goes", late), ("the files are out", self.main / ".git/refs/heads/main.lock"), ("that git made a commit", late)):
+            with self.subTest(what=what):
+                self.world(older_jobs=["demo:watchdog"])
+                put(hook, other_git) if lock == late else put(lock, "")
+                hook.chmod(0o755) if lock == late else None
+                tag = git(self.main, "for-each-ref", "refs/tags")
+                self.assertIn("STOPPED: gate: git ", self.take_out())
+                self.assertEqual(self.world()["older_jobs"], [])
+                hook.unlink(missing_ok=True), lock.unlink()
+                if what == "that git made a commit":
+                    put(self.main / "back.txt", "x"), git(self.main, "add", "back.txt"), git(self.main, "commit", "-qm", "His.")
+                    before = self.all()
+                for argv in ((), ("--dry-run",), ("--back", "HEAD")):
+                    said = self.run_kit("deploy", self.main, "--remove", *argv, code=1)
+                    self.assertIn("a `kit move` was cut off while it took the older kit out; fix: to go back: ", said)
+                self.assertRegex(self.move(code=1), "a move was cut off here, and none goes on: .* --undo, then .*move\\.md")
+                back = re.search(r"to go back: (.+)", said)[1]
+                said = self.line(back)
+                self.assertEqual((git(self.main, "for-each-ref", "refs/tags"), git(self.main, "status", "--porcelain")), (tag, ""))
+                self.assertIn("no kit in", self.run_kit("deploy", self.main, "--remove"))
+                self.assertIn("no `kit move` was cut off here", self.line(back, 1))
+                self.assertEqual(self.all(), before)
+                self.assertEqual(self.line(re.search(r"this sets them again: (.+) sync --apply", said)[1]).strip(), "3")
+
+    def test_the_way_back_is_killed_after_its_commit(self):
         before = self.all()
-        said = self.move()
-        self.assertNotRegex(said, "you changed|your change|To see it")
-        self.assertEqual((self.main / "AGENTS.md").read_text(encoding="utf-8"), "# demo\n\nIt adds numbers.\n")
-        self.assertRegex(self.move(), "^3/5 (?s:.*)Done: ")  # once more: nothing to take out, and it is looked at again
-        for again in (True, False):
-            self.run_kit("deploy", self.main, "--remove")
-            self.assertEqual(self.all(), before)
-            if again:
-                self.assertRegex(self.move(), "(?s)1/5 .*Done: ")
+        for step in ("_tidy", "_left"):  # right after the commit; when all is done and not all is said
+            with self.subTest(step=step):
+                self.assertIn("1/5 ", self.take_out())
+                code = f"import os, sys; sys.path.insert(0, sys.argv[1]); from deploy import remove; remove.{step} = lambda *a: os._exit(9); remove.remove(sys.argv[2])"
+                done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", code, str(self.kit / "core"), str(self.main)],
+                                      capture_output=True, text=True, env=self.env)
+                self.assertEqual(done.returncode, 9, done.stdout + done.stderr)
+                self.assertRegex(self.run_kit("deploy", self.main, "--remove"), "this sets them again: .+ sync --apply")
+                self.assertEqual((self.all(), git(self.main, "status", "--porcelain")), (before, ""))
+                self.assertEqual([at.name for at in (self.main / ".git/hooks").glob("*") if at.suffix != ".sample"], [])
+                self.assertNotIn("sets them again", self.run_kit("deploy", self.main, "--remove"))
 
     def chat(self, **more):
         now = datetime.datetime.now().isoformat(timespec="seconds")
@@ -211,7 +393,12 @@ class Move(unittest.TestCase):
             if done:
                 commit(lane)
 
+        held = []
+
         def clear():
+            while held:
+                held.pop().close()
+            (self.main / ".git/index.lock").unlink(missing_ok=True)
             for at in (lane, self.main / ".work/half/tree"):
                 if at.exists():
                     git(self.main, "worktree", "remove", "--force", at)
@@ -235,6 +422,10 @@ class Move(unittest.TestCase):
                 ("his own tools/kit", lambda: put(self.main / "tools/kit/his.py", "print(5)\n"), "in the way of the new one: tools/kit/his.py; ", True),
                 ("an open .gitignore that needs a line", lambda: put(self.main / ".gitignore", ".work/\n"), "open edits in .gitignore, ", True),
                 ("an open merge", lambda: put(self.main / ".git/MERGE_HEAD", head + "\n"), "a merge is open in ", True),
+                ("a git that was cut off", lambda: put(self.main / ".git/index.lock", ""), "another git command is at work .*, or one was cut off; "
+                 "fix: .*over 10 minutes, first ask whether a commit message is open .*: delete \".*/.git/index.lock\", if nothing has changed it", True),
+                *([("a file open elsewhere", lambda: held.append(open(self.main / "tools/work/lk.py")),
+                    "held open by another program: tools/work/lk.py; fix: close ", True)] if sys.platform == "win32" else []),
                 ("no list of files", lambda: (put(self.main / "tools/work/kit.json", "{}"), commit(self.main)), "does not say which files .* upgrade", True)):
             with self.subTest(what=what):
                 act()
@@ -247,6 +438,235 @@ class Move(unittest.TestCase):
                 self.assertEqual(((self.all(), git(self.main, "rev-parse", "HEAD")), git(self.main, "tag")), (before, tag))
                 self.assertEqual(self.world()["older_jobs"], ["demo:watchdog", "demo-2:watchdog"])
                 clear()
+
+    def test_the_look_while_opencode_is_down(self):
+        self.world(away=True)
+        self.assertIn("the server is away). For the move itself OpenCode must run", self.move("--dry-run"))
+        self.assertEqual(git(self.main, "status", "--porcelain") + git(self.main, "tag"), "")
+
+    def asked(self, rows, words, files, lists, named):
+        """(the project's `.kit/kit.json`, what the move says of the roles, the refusal), of `_roles` in this process. `rows`: the older
+        kit's table as set up, and after each change of his; `lists`: what OpenCode says of its models, one time after the other."""
+        top, lists = self.main.with_name("asked"), [*lists]
+        put(top / ".work/owner-words.json", words)
+        old = SimpleNamespace(top=top, registry=older.REGISTRY, record={}, answers={}, files=files, json=lambda path: json.loads(rows[-1]), base=lambda path: rows[0],
+                              edit=lambda path: "git diff", text=lambda path: "")
+        out = SimpleNamespace(lost=[], carried=[], goes=[], drop=set(), put={}, stays=[])
+        engine = SimpleNamespace(models=lambda: lists.pop(0) if lists[1:] else lists[0])
+        with mock.patch.object(common, "engine", lambda: engine), mock.patch.object(common, "work", lambda: top / ".work"), \
+                mock.patch.object(roles_table, "STILL_S", 0):
+            try:
+                return older._roles(old, out, older._Gone(old, out), {}, [*named]), out, None
+            except common.Refused as e:
+                return None, out, e
+
+    def test_each_role_ends_on_a_model_that_is_there(self):
+        """Each scene is asked of `_roles` in this process; those of `whole` also go through the program: what its look prints, one of them
+        with a cut and the way back."""
+        table = (CORE / "roles/roles.py").read_bytes().decode("utf-8")
+        put(self.kit / "core/roles/roles.py", table.replace("\nSTILL_S = 10 ", "\nSTILL_S = 0 "))
+        self.one_model()
+        commit(self.kit)
+        self.addCleanup(os.chdir, os.getcwd()), os.chdir(self.main)  # the table asks where `main` is checked out, from the folder it stands in
+        head = git(self.main, "rev-parse", "HEAD")
+        lead = ("coordinator", "builder", "reviewer")
+        kits, big, small, mid, own = "claude-agent/claude-opus-5-6", "other/claude-opus-5-6", "other/claude-sonnet-5-6", "claude-agent/opus", "other/gpt-9"
+
+        def there(*ids):
+            return {x: {"input": 357143 if x in (kits, big) else None, "efforts": ["low"] if x.startswith("low/") else ["medium", "high", "default"]} for x in ids}
+        fix = '--model "{0}={1}#high"'.format
+        goes = {"each its own": ["coordinator: to other, model other/claude-sonnet-5-6, effort medium", "builder: to other, model other/gpt-9, effort high",
+                                 "reviewer: to claude-agent, model claude-agent/opus, effort high"],
+                "all there, and he says yes": [f"coordinator, builder and reviewer: to claude-agent, model {kits}, effort high (with the older kit: to other)"],
+                "he changed the builder alone": [f"coordinator and reviewer: to claude-agent, model {kits}, effort high", f"builder: to other, model {big}, effort high"],
+                "a list that comes late": [f"coordinator and reviewer: to claude-agent, model {kits}, effort high", f"builder: to other, model {own}, effort medium (with the older kit: to claude-agent)"],
+                "his provider has it": [f"coordinator, builder and reviewer: to other, model {big}, effort high"]}
+        three, yes, stay = (" ".join(fix(name, x) for name in lead) for x in (big, kits, small))
+        asks = "the provider is other with the older kit and would be claude-agent now; fix: if the owner agrees, as another provider may cost money, run the same line with this at its end: "
+        away, nobody = r"\. To stay with other: sign in to it in OpenCode, then run this again\Z", "gives no list of its models.*; fix: open OpenCode "
+        security = {"from": "reviewer", "model": own + "#high", "agent": {"description": "Reads for leaks"}}
+        lane, whole = "docs/workflow/lane-brief.md", {*goes, "one works alone, and moved"}
+        kept = {x: ("opus-5.6", "high") for x in lead}  # written down too; a row of the table names who ends on something else
+        for what, live, older, more, want in (
+                ("all there", there(kits, big, small), (small,) * 3, (), ({"sonnet-5.6": small}, {x: ("sonnet-5.6", "high") for x in lead})),
+                ("all there, and he says yes", there(kits, big, small), (small,) * 3, [f"{x}={kits}#high" for x in lead], ({}, {x: ("opus-5.6", "high") for x in lead})),
+                ("all there, and he stays", there(kits, own), (own,) * 3, [f"{x}={own}#high" for x in lead], ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
+                ("one of them stays", there(kits, own), (own,) * 3, (f"coordinator={kits}", f"builder={own}", f"reviewer={kits}"), (
+                    {"gpt-9": own}, {"coordinator": ("opus-5.6", "high"), "builder": ("gpt-9", "high"), "reviewer": ("opus-5.6", "high")})),
+                ("only the kit's", there(kits), (own,) * 3, (), f"coordinator, builder and reviewer: {asks}{yes}{away}"),
+                ("the kit's provider", there(kits), (HAIKU,) * 3, (), ({}, {})),
+                ("he changed the builder", there(kits), (kits, kits, kits, {"builder": {"model": own + "#high"}}), (), f"gate: builder: {asks}{fix('builder', kits)}{away}"),
+                ("he changed the builder alone", there(kits, big), (kits, kits, kits, {"builder": {"model": big + "#high"}}), (),
+                 ({"claude-opus-5-6": big}, {"builder": ("claude-opus-5-6", "high")})),
+                ("a role of his own", there(kits), (kits, kits, kits, {"security": security}), (), f"gate: security: {asks}{fix('security', kits)}{away}"),
+                ("a role of his own, and he says yes", there(kits), (kits, kits, kits, {"security": security}), (f"security={kits}#high",), ({}, {"security": ("opus-5.6", "high")})),
+                ("one taken out", there(kits, own), (own, own, own, {"reviewer": None}), (), ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
+                ("one taken out, and he says yes", there(kits, own), (own, own, own, {"reviewer": None}), [f"{x}={kits}#high" for x in lead], ({}, {x: ("opus-5.6", "high") for x in lead})),
+                ("one taken out, and he stays", there(kits, own), (own, own, own, {"reviewer": None}), [f"{x}={own}#high" for x in lead], ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
+                ("one taken out, only his provider", there(own), (own, own, own, {"reviewer": None}), (), ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
+                ("one taken out, only his provider, and named", there(own), (own, own, own, {"reviewer": None}), (f"reviewer={own}#high",), ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
+                ("one taken out, the kit's provider", there(kits), (HAIKU, HAIKU, HAIKU, {"reviewer": None}), (), ({}, {})),
+                ("one moved with the others, then taken out", there(kits, big), (kits,) * 3 + ({x: {"model": big + "#high"} for x in lead}, {"reviewer": None}), (), ({"opus-5.6": big}, {x: ("opus-5.6", "high") for x in lead})),
+                ("the others moved, one taken out", there(kits, own), (kits,) * 3 + ({**{x: {"model": own + "#high"} for x in lead}, "reviewer": None},), (), ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
+                ("one was never there", there(kits, own), (own, own, None), (), ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
+                ("one was never there, only his provider", there(own), (own, own, None), (), ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
+                ("the others moved on, one taken out", there("third/gpt-9", own), (own,) * 3 + ({**{x: {"model": "third/gpt-9#high"} for x in lead}, "reviewer": None},), (),
+                 ({"gpt-9": "third/gpt-9"}, {x: ("gpt-9", "high") for x in lead})),
+                ("all three taken out", there(own), (own,) * 3 + (dict.fromkeys(lead),), (),
+                 "coordinator, builder and reviewer: the older kit does not say any more which provider you use for them. It would be other now; "
+                 f"fix: if the owner agrees, .*: {' '.join(fix(x, own) for x in lead)}$"),
+                ("all three taken out, and he says where", there(own), (own,) * 3 + (dict.fromkeys(lead),), tuple(f"{x}={own}#high" for x in lead),
+                 ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
+                ("the others moved, one switched off", there(kits, own), (kits,) * 3 + ({**{x: {"model": own + "#high"} for x in lead}, "reviewer": {"mode": "off"}},), (),
+                 ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
+                ("one moved, one switched off, one taken out", there(kits, own), (kits,) * 3 + ({"coordinator": {"model": own + "#high"}, "builder": {"mode": "off"}, "reviewer": None},), (),
+                 ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
+                ("all three taken out, a role of his own stands", there(kits, own), (kits,) * 3 + ({"security": security, **dict.fromkeys(lead)},), (),
+                 ({"gpt-9": own}, {x: ("gpt-9", "high") for x in (*lead, "security")})),
+                ("builders on agy", there(kits), (kits,) * 3 + ({"builder": {"models": {"agy": "gemini-4"}}},), (),
+                 f"gate: builder: the provider is agy with the older kit and would be claude-agent now; fix: [^.]*: {fix('builder', kits)}"
+                 r"\. agy is a program of its own, and the new kit starts no role on it\Z"),
+                ("builders on agy, and he says yes", there(kits), (kits,) * 3 + ({"builder": {"models": {"agy": "gemini-4"}}},), (f"builder={kits}#high",), ({}, {})),
+                ("his word for the builder", there(kits), (kits,) * 3 + ({"librarian": {"when": "at night"}},), (), f"gate: builder: {asks}{fix('builder', kits)}{away}"),
+                ("his word for the builder, and it is there", there(kits, own), (kits,) * 3 + ({"librarian": {"when": "at night"}},), (), ({"gpt-9": own}, {"builder": ("gpt-9", "high")})),
+                ("each session of the coordinator chooses", there(mid), (mid, mid + "#medium", mid, {"coordinator": {"agent": {"pin_model": False}}}), (),
+                 ({"opus-5.6": mid}, {"builder": ("opus-5.6", "medium")})),
+                ("one works alone, and moved", there(kits), (kits,) * 3 + ({"build": {"model": own + "#high", "unless": ["docs/workflow/lane-brief.md"]}},), (),
+                 f"gate: builder: {asks}{fix('builder', kits)}{away}"),
+                ("his own one switched off at the provider he left", there(kits, own), (kits,) * 3 + (
+                    {**{x: {"model": own + "#high"} for x in lead}, "security": {**security, "model": kits + "#high", "mode": "off"}},), (),
+                 ({"gpt-9": own}, {x: ("gpt-9", "high") for x in (*lead, "security")})),
+                ("the kit's by its other name", there(kits, mid), (mid,) * 3, (f"builder={mid}#medium",), ({"opus": mid}, {**{x: ("opus", "high") for x in lead}, "builder": ("opus", "medium")})),
+                ("nobody changed them", there(kits, mid), (mid, mid + "#medium", mid), (), ({"opus": mid}, {**{x: ("opus", "high") for x in lead}, "builder": ("opus", "medium")})),
+                ("nobody changed them, a small one", there(kits, HAIKU[:-5]), (HAIKU,) * 3, (), ({}, {x: ("haiku-5.5", "high") for x in lead})),
+                ("no effort anywhere", there(kits, mid), (mid, mid + "#", mid), (), ({"opus": mid}, {**{x: ("opus", "high") for x in lead}, "builder": ("opus", "default")})),
+                ("only the effort is his", there(kits), (kits, kits + "#medium", kits), (), ({}, {"builder": ("opus-5.6", "medium")})),
+                ("no list", None, (small,) * 3, (), ({"sonnet-5.6": small}, {x: ("sonnet-5.6", "high") for x in lead})),
+                ("no list, and one named", None, (kits,) * 3, (f"builder={own}#medium",), nobody),
+                ("no list, the kit's provider", None, (HAIKU,) * 3, (), ({}, {x: ("haiku-5.5", "high") for x in lead})),
+                ("a list that comes late", there(kits, own), (kits,) * 3, (f"builder={own}#medium",), ({"gpt-9": own}, {"builder": ("gpt-9", "medium")})),
+                ("his provider has it", there(big), (big, big, big), (), ({"opus-5.6": big}, {})),
+                ("his provider has it no more", there(kits), (big,) * 3, (), f"{asks}{yes}{away}"),
+                ("his name for the newest one", there(mid), (mid, mid + "#medium", mid), (), ({"opus-5.6": mid}, {"builder": ("opus-5.6", "medium")})),
+                ("each its own", there(mid, small, own), (small + "#medium", own, mid), (), (
+                    {"opus-5.6": mid, "sonnet-5.6": small, "gpt-9": own},
+                    {"coordinator": ("sonnet-5.6", "medium"), "builder": ("gpt-9", "high")})),
+                ("each its own, and a ban of his", there(mid, small, own), (small + "#medium", own, mid), (), (
+                    {"opus-5.6": mid, "sonnet-5.6": small, "gpt-9": own},
+                    {"coordinator": ("sonnet-5.6", "medium"), "builder": ("gpt-9", "high")})),
+                ("one model, two providers", there(big, "third/claude-opus-5-6"), (big, "third/claude-opus-5-6", big), (), (
+                    {"opus-5.6": big, "claude-opus-5-6": "third/claude-opus-5-6"}, {"builder": ("claude-opus-5-6", "high")})),
+                ("one model, two providers, one of them the kit's", there(kits, "claude-agent/claude-sonnet-5-6", "third/claude-sonnet-5-6"), (
+                    "claude-agent/claude-sonnet-5-6", "third/claude-sonnet-5-6", kits), (), (
+                    {"claude-sonnet-5-6": "third/claude-sonnet-5-6"}, {"coordinator": ("sonnet-5.6", "high"), "builder": ("claude-sonnet-5-6", "high")})),
+                ("another provider's", there(big, own), (HAIKU,) * 3, (), f"does not have {kits}, the model of coordinator, builder and reviewer. "
+                 f"It has {big}; fix: sign in to claude-agent .*{three}"),
+                ("none like it", there(own, small), (HAIKU,) * 3, (), f'does not have {kits}, .* It has {small}, {own}; fix: .*{fix("coordinator", "<one of these>").replace("#high", "")}'),
+                ("none at all", {}, (HAIKU,) * 3, (), "It has none; fix: "),
+                ("one of them", there(big), (big, own, big), (), ({"opus-5.6": big}, {})),
+                ("his effort", there("low/claude-opus-5-6"), ("low/claude-opus-5-6#low",) * 3, (), (
+                    {"opus-5.6": "low/claude-opus-5-6"}, {name: ("opus-5.6", "low") for name in ("coordinator", "builder", "reviewer")})),
+                ("no such effort", there("low/claude-opus-5-6"), ("low/claude-opus-5-6",) * 3, (), "low/claude-opus-5-6 has no effort 'high', only low"),
+                ("named", there(small, own), (HAIKU,) * 3, (f"coordinator={small}", f"builder={own}#medium", f"reviewer={small}"), (
+                    {"sonnet-5.6": small, "gpt-9": own}, {"coordinator": ("sonnet-5.6", "high"), "builder": ("gpt-9", "medium"), "reviewer": ("sonnet-5.6", "high")})),
+                ("named, and too strong", there(kits, "other/claude-fable-5-2"), (HAIKU,) * 3, ("builder=other/claude-fable-5-2",),
+                 "builder cannot run on other/claude-fable-5-2: it is stronger than the kit's opus-5.6"),
+                ("named, and not there", there(kits), (HAIKU,) * 3, (f"builder={own}",), f"does not have {own}, the model of builder. "),
+                ("named for nobody", there(kits), (HAIKU,) * 3, (f"artist={own}",), "no role artist")):
+            with self.subTest(what):
+                said = json.loads(OLD["tools/work/roles.json"])
+                for name, id_ in zip(lead, older):
+                    if id_:
+                        said["roles"][name]["model"] = id_.removesuffix("#") if "#" in id_ else id_ + "#high"  # `<id>#`: no effort
+                    else:
+                        del said["roles"][name]
+                rows = [json.dumps(said)]
+                if "a ban" in what:
+                    said["roles"]["builder"]["agent"]["word_deny"] = ["make deploy"]
+                for step in older[3:] or [{}] * ("a ban" in what):
+                    for name, one in step.items():
+                        said["roles"][name] = {**said["roles"].get(name, {}), **(one or {})}
+                        if one is None:
+                            del said["roles"][name]
+                    said.update({"provider": "agy"} if "on agy" in what else {})
+                    rows.append(json.dumps(said))
+                words = json.dumps([{"n": 1, "role": "builder", "model": own, "kind": None, "words": "Build there."}] * ("his word" in what))
+                files, late = {*OLD} - {lane} if "works alone" in what else {*OLD}, [None, None] * ("late" in what)
+                out = sorted(name for step in older[3:] for name, one in step.items() if one is None)
+
+                def holds(got, shown):
+                    self.assertEqual(({name: one["id"] for name, one in got.get("models", {}).items()},
+                                      {name: (one["model"], one["effort"]) for name, one in got["roles"].items()}), (want[0], {**kept, **want[1]}))
+                    self.assertEqual(re.findall(r"- role (\w+): you had taken it out", shown), out)
+                    if what == "the others moved, one switched off":
+                        self.assertIn(f"role reviewer: its model {kits}: no role at work is with that provider", shown)
+                    for name in lead if "the kit's provider" in what and "no list" not in what else ():
+                        self.assertIn(f"role {name}: its model {HAIKU[:-5]}: this OpenCode does not have it. It starts on {kits}, effort high", shown)
+                    for some, who in ((("all there", "nobody changed them, a small one"), "coordinator, builder and reviewer"), (("only the effort is his", "he changed the builder alone"), "builder")):
+                        line = f'your models stay. The new kit would take {kits}, effort high: take "model" and "effort" of {who} out of "roles" in .kit/kit.json'
+                        self.assertEqual(line in shown, what in some, who) if what in some or "the kit's provider" in what else None
+
+                got, says, no = self.asked(rows, words, files, [*late, live], more)
+                if isinstance(want, str):
+                    self.assertRegex(str(no), want)
+                    self.assertEqual((len(str(no).splitlines()), no.code), (1, 2 if want == "no role artist" else 1))
+                else:
+                    self.assertIsNone(no)
+                    holds(got, "\n".join(f"- {x}" for x in says.lost + says.carried))
+                    self.assertEqual(says.goes, goes.get(what, says.goes))
+                if what not in whole:
+                    continue
+                git(self.main, "reset", "-q", "--hard", head)
+                git(self.main, "clean", "-fdq")
+                shutil.rmtree(self.main / ".work", ignore_errors=True)  # each one by itself, also after a red one
+                if git(self.main, "tag"):
+                    git(self.main, "tag", "-d", "before-core")
+                put(self.main / "tools/work/roles.json", rows[0])
+                rec = json.loads((self.main / "tools/work/kit.json").read_text(encoding="utf-8"))
+                rec["files"]["tools/work/roles.json"] = self.sha("tools/work/roles.json")
+                put(self.main / "tools/work/kit.json", json.dumps(rec))
+                commit(self.main, "Set up with these.")
+                for text in rows[1:]:
+                    if lane not in files:
+                        (self.main / lane).unlink()
+                    put(self.main / "tools/work/roles.json", text)
+                    commit(self.main, "His change.")
+                self.world(models=live, older_jobs=[], lists=late)
+                before = self.all()
+                argv = [x for one in more for x in ("--model", one)]
+                if isinstance(want, str):
+                    for look in (["--dry-run"], []):
+                        text = self.move(*argv, *look, code=1)
+                        self.assertRegex(text, want)
+                        self.assertEqual((len(text.splitlines()), self.all(), git(self.main, "tag")), (1, before, ""))
+                    continue
+                look = self.move("--dry-run", *argv)
+                self.assertIn("".join(f' --model "{x}"' for x in more), look.splitlines()[-1])
+                self.assertEqual(re.search(r"(?s)WHERE YOUR CODE GOES\n(.*?)\n\n", look)[1].splitlines(), [f"- {x}" for x in goes[what]])
+                if what == "each its own":
+                    self.cut()
+                    self.assertIn("Back: ", self.move("--undo"))
+                    self.assertEqual((self.all(), git(self.main, "status", "--porcelain")), (before, ""))
+                holds(got, look)
+
+    def test_a_model_named_after_a_move_was_cut_off(self):
+        table = (CORE / "roles/roles.py").read_bytes().decode("utf-8")
+        put(self.kit / "core/roles/roles.py", table.replace("\nSTILL_S = 10 ", "\nSTILL_S = 0 "))
+        self.one_model()
+        commit(self.kit)
+        before, one, two = self.all(), "one/gpt-9", "two/gpt-9"
+        self.world(models={x: {"input": 357143, "efforts": ["high"]} for x in (one, two, "claude-agent/claude-opus-5-6")})
+        ways = {x: [y for name in ("coordinator", "builder", "reviewer") for y in ("--model", f"{name}={x}")] for x in (one, two)}
+        lock = self.main / ".git/refs/heads/main.lock"
+        put(lock, "")
+        self.assertIn("STOPPED: ", self.take_out(*ways[one][1::2]))
+        lock.unlink()
+        half = self.all()
+        for more in (["--dry-run"], []):  # what lies there half is of the first one
+            self.assertRegex(self.move(*ways[two], *more, code=1), r"\Agate: a move with .*one/gpt-9.* was cut off here; fix: .* --undo, then run this again\Z")
+            self.assertEqual(self.all(), half)
+        self.move("--undo")
+        self.assertEqual(self.all(), before)
 
     def test_which_tool_it_was_worked_on_in(self):
         text = str(self.main)
@@ -267,61 +687,212 @@ class Move(unittest.TestCase):
                 self.assertEqual("--leave-chats" in said, bool(first))
                 for line in lines:
                     self.assertIn(line, said)
-        put(self.main / ".work/seat.json", '{"env": "pi"}')
-        self.assertIn("Done: ", self.move("--leave-chats"))
 
-    def test_it_stops_and_goes_on(self):
-        call = "python" if sys.platform == "win32" else "python3"
-        red, hook = self.main.with_name("red"), self.main / ".git/hooks/pre-commit"
-        put(hook, "#!/bin/sh\nexit 1\n")  # the commit of the new kit is refused, the older one is out by then
-        hook.chmod(0o755)
-        said = self.move(code=1)
-        self.assertRegex(said, f"(?s)STOPPED: .*the older kit is out and the new one is not in.*To go on: {call} .* move .*To go back: .* deploy .* --remove")
-        self.assertFalse((self.main / ".work/kit/on.json").exists())
-        hook.unlink()
-        put(red, "")
-        said = self.move(code=1)
-        self.assertRegex(said, "(?s)^2/5 .*STOPPED: your tests are not green: GATE gate run main RED: one test\n.*does nothing by itself yet\\."
-                               "\nTo go on: repair the tests, then .* move .*\nTo go back: .* deploy .* --remove$")
-        self.assertFalse((self.main / ".work/kit/on.json").exists())
-        red.unlink()
-        self.assertRegex(self.move(), "(?s)^3/5 .*Done: ")
-
-    def test_the_way_back_when_the_new_kit_did_not_come_in(self):
-        before, hook = self.all(), self.main / ".git/hooks/pre-commit"
-        put(hook, "#!/bin/sh\necho lint: no node_modules >&2\nexit 1\n")
-        hook.chmod(0o755)
-        for what, act in (("its commit was refused", lambda: None), ("cut off before it was staged", lambda: git(self.main, "reset", "-q")),
-                          ("and he went on", lambda: (put(self.main / "later.txt", "x"), git(self.main, "add", "later.txt"),
-                                                      git(self.main, "commit", "-qnm", "Later.", "--", "later.txt")))):
-            with self.subTest(what=what):
-                said = self.move(code=1)
-                self.assertIn("\nSTOPPED: git commit said: lint: no node_modules\n", said)
-                line = re.search(r"To go back: (.+)", said)[1]
-                act()
-                look = subprocess.run(line + " --dry-run", shell=True, capture_output=True, text=True, cwd=self.main)
-                self.assertIn("what an unfinished `kit move` left, then go back to before-core", look.stdout + look.stderr)
-                done = subprocess.run(line, shell=True, capture_output=True, text=True, cwd=self.main)
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertRegex(done.stdout, "(?s)back to before-core, undone with it: .* Take the older kit out.*this sets them again: ")
-                now, tree = self.all()
-                now.pop("later.txt", None)
-                self.assertEqual((now, git(self.main, "status", "--porcelain")), (before[0], ""))
-        self.assertTrue((self.main / "later.txt").exists())
-        (self.main / "tools/work/lk.py").unlink()  # as when a move is cut off while it takes files out
+    def test_no_way_back_over_a_half_that_nobody_wrote_down(self):
         git(self.main, "tag", "-f", "before-core")
-        self.assertRegex(self.run_kit("deploy", self.main, "--remove", code=1), "a `kit move` was cut off .*; fix: let it end, .* move ")
+        for path in (".opencode/commands/ask.md", "tools/work/lk.py"):  # as when a move is cut off while it takes files out
+            (self.main / path).unlink()
+            self.assertRegex(self.run_kit("deploy", self.main, "--remove", code=1), f"a `kit move` was cut off .*; fix: bring back what it took out, in .*: git restore -- {re.escape(path)}, then")
+            git(self.main, "restore", path)
 
-    def test_a_real_project_gets_into_the_list(self):
-        away = self.main.with_name("other temp")
-        away.mkdir()
-        said = self.move(env={**self.env, **{name: str(away) for name in ("TMP", "TEMP", "TMPDIR")}})
-        self.assertEqual((self.home / "list.txt").read_text(encoding="utf-8"), str(self.main), said)
+    def test_the_move_itself_goes_by_the_page(self):
+        """A real run would take the older kit out and write what it carries over into `.kit/` of the project, which the hidden folder never reads."""
+        his = json.dumps({"version": "1"})
+        put(self.main / "his.json", his), commit(self.main, "His own.")
+        before, head = self.all(), git(self.main, "rev-parse", "HEAD")
+        self.assertRegex(self.move(code=1), r"has the older kit, .* where the new one never looks; fix: go by the page .*move\.md")
+        self.assertEqual((self.all(), git(self.main, "rev-parse", "HEAD"), git(self.main, "tag"), (self.main / ".vibecode").exists()), (before, head, "", False))
+        self.assertRegex(self.move("--dry-run").splitlines()[-1], r"^Nothing was changed\. To do it: .*move\.md\. This look again: .* --dry-run")
+
+    def older_tests(self):
+        """Test files as the older kit brought them, and one of his."""
+        record = json.loads((self.main / "tools/work/kit.json").read_text(encoding="utf-8"))
+        for path in ("tools/ci/tests/test_gate.py", "tools/work/tests/test_lk.py", "tools/work/tests/kit.py"):
+            put(self.main / path, "import unittest\n")
+            record["files"][path] = self.sha(path)
+        put(self.main / "tools/work/kit.json", json.dumps(record))
+        put(self.main / "tests/test_a.py", "x = 1\n"), put(self.main / "tools/check_a.py", "x = 1\n")
+
+    def test_the_older_kits_own_tests_do_not_come_along(self):
+        self.older_tests()
+        pytest, find = "uv run pytest -q -o addopts= --import-mode=prepend ", "python3 -I -X utf8 -m unittest discover -q -s "
+        gone = {"tools": pytest + "tools --junitxml=.work/junit/tools.xml", "chain": f"{find}tools/ci/tests && {find}tools/work/tests",
+                "advice": find + "tools/work/tests", "one": "python -m pytest tools/work/tests/test_lk.py::Look",
+                "module": "python -m unittest tools.work.tests.test_lk"}
+        stay = {"unit": "python run.py", "all": "pytest -q", "script": "npm run tools", "mark": "pytest -m tools tests"}
+        less = {"both": (pytest + "tests tools/work/tests", pytest + "tests"), "steps": (f"pytest tests && {find}tools/ci/tests", "pytest tests"),
+                "but": ("pytest --ignore=tools/ci/tests --ignore=tools/work/tests", "pytest")}
+        odd = {"odd": "pytest tests -c tools/work/lk.py", "cd": "cd tools/work && python -m unittest", "tool": "pytest tests && python tools/ci/gate.py"}
+        said = {**gone, **stay, **{name: old for name, (old, _) in less.items()}, **odd}
+        parts = [{"name": name, "cmd": cmd} for name, cmd in said.items()]
+        next(part for part in parts if part["name"] == "both").update(
+            rerun='pytest tests tools/work/tests -k "{name}"', paths=["tests/*", "tools/work/*"])
+        put(self.main / "tools/ci/ci.json", json.dumps({"parts": parts}))
+        put(self.main / "tools/ci/known-reds.json", json.dumps({"reds": [{"part": "tools", "test": "a"}, {"part": "unit", "test": "b"}]}))
+        commit(self.main)
+        look = self.move("--dry-run")
+        lose, carried = re.search(r"(?s)WHAT YOU LOSE\n(.*)\n\nCARRY OVER BY HAND \(this look writes nothing\)\n(.*)\n\nSTAYS", look).groups()
+        for name in gone:
+            with self.subTest(name=name):
+                self.assertRegex(lose, f"- test part {name}: it tested the older kit's own tools, and all [12] test files it ran go with them")
+        for name in odd:
+            with self.subTest(name=name):
+                self.assertIn(f"- test part {name}: its command names a tool of the older kit, and I cannot tell what is left of it; write it anew", lose)
+        for name, words in (("both", "tools/work/tests"), ("steps", "tools/ci/tests"), ("but", "--ignore=tools/ci/tests, --ignore=tools/work/tests")):
+            self.assertIn(f"- test part {name}: without {words}, which goes\n", carried)
+        self.assertIn(f"your tests ({', '.join([*stay, *less])}), to .kit/ci.json\n", carried)
+        self.assertIn("- 1 known red test, to .kit/known-reds.json", carried)
+
+    def test_a_part_with_a_test_of_his_own_stays(self):
+        self.older_tests()
+        put(self.main / "tools/ci/ci.json", json.dumps({"parts": [{"name": "tools", "cmd": "pytest tools"}]}))
+        for what, path, text in (("his test beside theirs", "tools/test_mine.py", "x = 1\n"),
+                                 ("his tests have names of their own", "pytest.ini", "[pytest]\npython_files = check_*.py\n")):
+            with self.subTest(what=what):
+                put(self.main / path, text), commit(self.main)
+                self.assertIn("- your tests (tools), to ", self.move("--dry-run"))
+                (self.main / path).unlink(), commit(self.main)
+        self.assertRegex(self.move("--dry-run"), "(?s)- test part tools: it tested .*- tests: no other part has a command\\. Tell ")
+
+    def test_a_part_that_cannot_be_told(self):
+        self.older_tests()
+        put(self.main / "tools/ci/tests/check.py", "x = 1\n"), put(self.main / "tools/doc.py", "x = 1\n"), put(self.main / "other/test_b.py", "x = 1\n")
+        self.edit(".gitignore", lambda text: text + "e2e/\n"), put(self.main / "e2e/test_e.py", "x = 1\n")
+        for name, text in (("path", "import sys\nsys.path.insert(0, 'tools/work')\nimport lk\n"), ("module", "from tools.work import lk\n"),
+                           ("joined", "import pathlib\nx = pathlib.Path('tools') / 'work'\n")):
+            put(self.main / f"tests/test_{name}.py", text)
+        find = "python -m unittest discover -s tools/ci/tests "
+        along = {"pattern": find + "-p check.py", "long": find + "--pattern=check.py", "option": "pytest -o python_files=check.py tools/ci/tests",
+                 "doctest": "pytest --doctest-modules tools", "chosen": "pytest -k gate tools"}
+        out = {"ignored": "pytest e2e tools/work/tests", "root": "pytest tools/work/tests --rootdir app/tests", "both at once": "pytest tools/work/tests & pytest tests"}
+        parts = {**along, **out, "uses": "pytest tests", "his": "pytest other"}
+        put(self.main / "tools/ci/ci.json", json.dumps({"parts": [{"name": name, "cmd": cmd} for name, cmd in parts.items()]}))
+        commit(self.main)
+        look = self.move("--dry-run")
+        lose, carried = re.search(r"(?s)WHAT YOU LOSE\n(.*)\n\nCARRY OVER BY HAND \(this look writes nothing\)\n(.*)\n\nSTAYS", look).groups()
+        self.assertNotIn("test files it ran go with them", lose)
+        for name in along:
+            with self.subTest(name=name):
+                self.assertIn(f"- test part {name}: tests of the older kit's own tools ran in it, and they go. I cannot tell whether one of yours is left in it; it comes along", lose)
+        for name in out:
+            with self.subTest(name=name):
+                self.assertIn(f"- test part {name}: its command names a tool of the older kit, and I cannot tell what is left of it; write it anew", lose)
+        with self.subTest(name="uses"):
+            self.assertIn("- test part uses: it runs tests/test_joined.py, tests/test_module.py, tests/test_path.py, which name the older kit's tools", lose)
+        with self.subTest(name="his"):
+            self.assertNotIn("test part his", look)
+            self.assertIn(f"- your tests ({', '.join([*along, 'uses', 'his'])}), to ", carried)
+
+    def cut(self):
+        """`kit move` as it stops when another git holds `main`: all files are out, nothing is committed."""
+        self.world(older_jobs=["demo:watchdog"])
+        lock = self.main / ".git/refs/heads/main.lock"
+        put(lock, "")
+        self.assertIn("STOPPED: gate: git ", self.take_out())
+        lock.unlink()
+        self.assertEqual(self.world()["older_jobs"], [])
+
+    def test_a_commit_of_his_takes_the_half_along(self):
+        self.his()
+        put(self.main / "größe.txt", "3\n"), commit(self.main)
+        start = git(self.main, "rev-parse", "HEAD")
+        for what, half, call in (("half of it", True, ["commit", "-qam", "His."]), ("all of it", False, ["commit", "-qam", "His."]),
+                                 ("amended", True, ["commit", "--amend", "-qam", "His."])):
+            with self.subTest(what=what):
+                git(self.main, "reset", "-q", "--hard", start), git(self.main, "tag", "-d", *git(self.main, "tag").split())
+                before = self.all()
+                self.cut()
+                if half:
+                    some = [path for path in git(self.main, "diff", "--name-only", "HEAD").splitlines()][::2]
+                    git(self.main, "restore", "--source=HEAD", "--staged", "--worktree", "--", *some)
+                put(self.main / "größe.txt", f"{what}\n"), git(self.main, *call)
+                look = self.move("--dry-run")
+                self.assertRegex(look, "a commit since then took \\d+ files of the older kit along. .*tools/|a commit since then took \\d+ files")
+                self.assertIn("a `kit move` was cut off", self.run_kit("deploy", self.main, "--remove", code=1))
+                said = self.move("--undo")
+                self.assertRegex(said, "one more commit brings them back: ")
+                now = self.all()[0]
+                self.assertEqual((now.pop("größe.txt"), before[0].pop("größe.txt")), (f"{what}\n".encode(), b"3\n"))
+                self.assertEqual((now, git(self.main, "status", "--porcelain")), (before[0], ""))
+                self.assertRegex(said, "this sets them again: .+ sync --apply")
+                self.assertIn("no kit in", self.run_kit("deploy", self.main, "--remove"))
+
+    def test_an_amended_commit_after_the_cut(self):
+        before = self.all()
+        self.cut()
+        git(self.main, "commit", "--amend", "--only", "-qm", "In other words.")
+        for argv in ((), ("--back", "HEAD")):
+            self.assertRegex(self.run_kit("deploy", self.main, "--remove", *argv, code=1), "a `kit move` was cut off .* --undo")
+        self.assertRegex(self.move("--undo"), "as before the move.*\n.*this sets them again: .+ sync --apply")
+        self.assertEqual((self.all(), git(self.main, "status", "--porcelain")), (before, ""))
+        self.assertRegex(self.run_kit("deploy", self.main, "--remove"), "no kit in .*\nthe older kit is in; should its timers be missing, this sets them: .+ sync --apply")
+
+    def test_a_killed_git_is_no_answer(self):
+        """A killed git may end with 1, which is also its "no". Each question before a write, killed in turn: a refusal, or it goes well."""
+        self.his(), self.cut()
+        git(self.main, "commit", "-qam", "His.")
+        script = self.home / "killed.py"
+        put(script, """import subprocess, sys
+sys.path.insert(0, sys.argv[1])
+import common
+from deploy import back, older, remove
+real, dead = common.run, sys.argv[3]
+def run(args, *more, **kw):
+    line = " ".join(map(str, args))
+    if args[0] == "git" and "restore" in args:
+        print("WRITES", flush=True)
+    if args[0] == "git" and dead in line:
+        print("KILLED", line, flush=True)
+        return subprocess.CompletedProcess(args, 1, "", "")
+    return real(args, *more, **kw)
+common.run = run
+from deploy import move
+try:
+    if sys.argv[4] == "undo":
+        sys.exit(move.move(sys.argv[2], undo=True))
+    if sys.argv[4] == "remove":
+        sys.exit(remove.remove(sys.argv[2]))
+    exec(sys.argv[4])
+except common.Refused as e:
+    print("REFUSED", e)
+""")
+        def killed(dead, act):
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(script), str(self.kit / "core"), str(self.main), dead, act],
+                                  capture_output=True, text=True, encoding="utf-8", env=self.env)
+            return done.stdout + done.stderr
+        open_ = git(self.main, "show", "--name-only", "--format=", "--diff-filter=M", "HEAD").splitlines()[0]  # his commit took it along
+        mark = self.main / ".work/kit/move.json"
+        half, said_there = git(self.main, "rev-parse", "HEAD"), mark.read_text(encoding="utf-8")
+        for dead, act in (("diff --no-ext-diff --no-renames --name-only -z", "undo"), ("diff --no-renames --name-only -z", "undo"),
+                          ("ls-files -v", "undo"), ("log -F --grep", "undo"), ("log -F --grep", "remove")):
+            with self.subTest(dead=dead, act=act):
+                git(self.main, "reset", "-q", "--hard", half), put(mark, said_there), put(self.main / open_, "an edit of his\n")
+                said = killed(dead, act)
+                self.assertNotIn("WRITES", said)
+                self.assertIn("REFUSED", said)
+                self.assertEqual((self.main / open_).read_text(encoding="utf-8"), "an edit of his\n")
+        for call in ('deploy.commit(top, ["x"], "X.")', 'look.has(top, "HEAD", older.RECORD)', "older.stands(top)", "older.halted(top)", 'older._whole_way_back(top, "HEAD", "HEAD")', "remove._tag(top)",
+                     'remove._older_kit(top, "HEAD")', 'remove._older(top, "HEAD")', "remove._known(top)", "deploy.no_merge(top)", "back.index(top)",
+                     'back.moved(top, "HEAD")', 'back.done(top, "HEAD")', 'back.first_deploy(top, "HEAD", "HEAD")'):
+            with self.subTest(call=call):
+                self.assertIn("REFUSED", killed("", "import os; from pathlib import Path; from deploy import deploy, look; top = Path(sys.argv[2]); os.chdir(top); print(" + call + ")"))
+
+    def test_undo_as_a_look(self):
+        git(self.main, "config", "maintenance.auto", "false")  # after a commit git tidies up on its own, while the files are compared
+        self.cut()
+        files = lambda: {path: path.read_bytes() for path in self.main.rglob("*") if path.is_file() and path.name != "index"}
+        for what, act, words in (("cut", lambda: put(self.main / "his.txt", "x"), "Nothing was changed. --undo alone brings the older kit back"),
+                                 ("and committed", lambda: git(self.main, "commit", "-qam", "His."), "Nothing was changed. .*one more commit brings them back: ")):
+            with self.subTest(what=what):
+                act()
+                was = files()
+                self.assertRegex(self.move("--undo", "--dry-run"), words)
+                self.assertEqual(files(), was)
 
     def test_a_project_without_tests(self):
         put(self.main / "tools/ci/ci.json", '{"parts": []}')
         commit(self.main)
-        self.assertRegex(self.move(), "(?s)tests: the older kit knew no command.*4/5 No tests: .*Done: .*without tests so far")
+        self.assertIn("tests: the older kit knew no command", self.move("--dry-run"))
 
 
 if __name__ == "__main__":

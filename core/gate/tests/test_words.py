@@ -29,7 +29,7 @@ class Words(unittest.TestCase):
                 with self.subTest(front + argv), mock.patch.object(file, "main", return_value=7) as called, \
                         mock.patch.object(cli, "gate_file", return_value=gate):
                     self.assertEqual(cli.main(front + argv), 7)
-                    called.assert_called_once_with(rest)
+                    called.assert_called_once_with(rest, **({"heard": False} if file is gate else {}))  # only a `ship` with the owner's word is heard
 
     def test_as_kit_py_calls_it(self):
         """As the package's `gate.cli`: the name `gate` is taken by the package, and `gate.py` still answers."""

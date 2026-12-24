@@ -2,10 +2,10 @@
 // `agent.main_commit`: the files it commits there (`x/` is a folder); `agent.main_merge_ff_only`: `main` only catches
 // up with its upstream. `kit merge` commits in its own process, unseen; a typed commit while `MERGE_HEAD` stands ends a
 // merge and passes. `main_hook.mjs` guards the same at the ref, for a call no reader understands.
-import { execFileSync } from "node:child_process"
-import { existsSync, realpathSync } from "node:fs"
+import { existsSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
 import { commits } from "./git_argv.mjs"
+import { runSync } from "./program.mjs"
 import { isMain, root } from "./root.mjs"
 
 const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this check cannot read (a variable, `~`, " +
@@ -25,15 +25,25 @@ export function mainRefusal(command, main, workdir, ffOnly) {
     "looks at git in that folder" : why
 }
 
+function stands(dir) {  // a repository holds `dir`: read by its real path, and past an empty `.git`, which git takes for none
+  try {
+    for (let top = root(realpathSync.native(dir)); top; top = dirname(top) === top ? "" : root(dirname(top))) {
+      const at = join(top, ".git")
+      if (statSync(at).isFile() || existsSync(join(at, "HEAD"))) return true
+    }
+    return false
+  } catch { return existsSync(dir) }  // there, but not to be read
+}
+
 function ask(dir, a, lost) {  // git's words; it throws on git's own "no", and with a note in `lost` when git failed twice
   for (let t = 0; ; t++) {
     let x = "said nothing"
     if (!lost.length) try {
-      const out = execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
+      const out = runSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
       if (out.trim() || !SAYS.test(a.join(" "))) return out
     } catch (e) {
       // in a repository 128 is a failure too: a file git could not read just now
-      if (e.status === 1 || (e.status === 128 && (CLOSES.test(a.join(" ")) || !existsSync(dir) || !root(dir)))) throw e
+      if (e.status === 1 || (e.status === 128 && (CLOSES.test(a.join(" ")) || !stands(dir)))) throw e
       x = e.code ?? e.signal ?? `exit ${e.status}`
     }
     if (t || lost.length) { lost.push(`\`git ${a.join(" ")}\` in \`${dir}\`: ${x}`); throw new Error(lost[0]) }
@@ -51,20 +61,30 @@ function ruled(command, main, workdir, ffOnly, lost) {
   // `went`: the earlier calls of this command that change a branch; the tree is read before any of them has run
   const onMain = (dir, went = []) => {  // now, or after them; false: detached, or no repository
     const now = said(dir, "symbolic-ref", "-q", "HEAD")
-    if (isMain(now) || !went.length) return isMain(now)
+    return isMain(now) || (went.length > 0 && endsOn(dir, went, now))
+  }
+  const endsOn = (dir, went, now, unread = "main") => {  // on `main` after `went`; `unread`: what a name in a variable counts as
     const here = top(dir)
     let on = here ? now : null, before = null  // null: no tree there yet, nothing left yet
     for (const w of went) {
       if (!w.dirs) { if (isMain(w.to ?? "main")) on = "main"; continue }  // which tree cannot be read: it may be this one
       const at = resolve(workdir, ...w.dirs), there = top(at)
       if ((there || here ? there !== here : !inside(at, dir)) || (on === null && !w.tree)) continue
-      const to = /^(-|@\{-1\})$/.test(w.to ?? "") ? before ?? (said(dir, "check-ref-format", "--branch", "@{-1}") || "main") : w.to ?? "main"
+      const to = /^(-|@\{-1\})$/.test(w.to ?? "") ? before ?? (said(dir, "check-ref-format", "--branch", "@{-1}") || "main") : w.to ?? unread
       if (to && !isMain(to) && !commit(here ? dir : workdir, to)) continue  // a file, or no branch: it stays where it was
       [on, before] = [to, on]
     }
     return isMain(on ?? "")
   }
-  const cs = commits(command)
+  const cs = commits(command, (dirs) => {
+    const is = (p) => !!statSync(p, { throwIfNoEntry: false })?.isDirectory()
+    let at = resolve(workdir, ...dirs)
+    // not read here, so no word that it is missing: a pattern (`../lan*`) and git bash's `/c/x`
+    if (/[*?[]/.test(dirs.at(-1)) || (process.platform === "win32" && /^\/[a-z](\/|$)/i.test(dirs.at(-1))) || is(at)) return ""
+    do at = dirname(at); while (!is(at) && dirname(at) !== at)
+    return at
+  })
+  const stayed = cs.gone && ` (\`cd ${cs.gone}\` leads to no such folder, so what follows it runs where the shell stood)`
   // `main_merge_ff_only`: a hand merge into `main` skips `kit merge`'s checks (TEST GONE, NO GATE ON HEAD), so by
   // hand `main` only catches up with its upstream (kit-trial-fixes-3 review: `--ff-only lane` and `pull . lane` passed)
   const commit = (dir, rev) => { try { return git(dir, "rev-parse", "-q", "--verify", `${rev}^{commit}`).trim() } catch { return "" } }
@@ -88,7 +108,7 @@ function ruled(command, main, workdir, ffOnly, lost) {
   const into = (spec) => isMain(spec.replace(/^\+/, "").split(":").at(-1))  // a refspec whose end is `main`
   const tracking = (spec) => spec.includes(":") && spec.replace(/^\+/, "").split(":").at(-1).startsWith("refs/remotes/")
   const NOT = (dir, what) => `main-guard: ${dir ? `\`${dir}\` is on \`main\`, where ` : ""}a branch merges by ` +
-    `\`kit merge\` only; ${what}. By hand only \`git merge --ff-only origin/main\` (or \`'@{u}'\`), ` +
+    `\`kit merge\` only; ${what}${stayed}. By hand only \`git merge --ff-only origin/main\` (or \`'@{u}'\`), ` +
     "`git pull --ff-only` from a remote, `--abort` and `--continue` pass"
   for (const m of ffOnly ? cs.merges : []) {
     if (!m.dirs || m.blind) return UNREAD
@@ -135,16 +155,24 @@ function ruled(command, main, workdir, ffOnly, lost) {
     // no pathspec: the staged files and each `git add <path>` of this command; every changed one when `-a` or
     // another call in it can stage them
     const more = c.all || (!cs.adds && (cs.length > 1 || /[;&|\n]/.test(command)))
-    const files = c.paths.length ? c.paths.map((p) => path(dir, p))
-      : [...lines("diff", "--cached", "--name-only"), ...(more ? lines("diff", "--name-only") : []),
+    const fresh = c.fresh ? relative(dir, resolve(workdir, ...c.fresh)) : ""  // made in this call: no file in it yet
+    const files = c.paths.length ? c.paths.map((p) => path(dir, fresh && !isAbsolute(p) ? join(fresh, p) : p))
+      : [...(fresh ? [path(dir, fresh)] : []), ...lines("diff", "--cached", "--name-only"), ...(more ? lines("diff", "--name-only") : []),
         ...(more ? lines("ls-files", "-o", "--exclude-standard", "--full-name") : []),
         ...(more ? [] : (cs.adds ?? []).flatMap((a) => a.paths.map((p) => path(resolve(workdir, ...a.dirs), p))))]
+    // a program of this call may write, and has not run: a clean tree says nothing, so what the call stages counts by its name
+    if (!c.paths.length && cs.writes) for (const a of c.all ? [null] : c.named) for (const p of a?.paths ?? [""]) {
+      const at = a ? path(dir, resolve(workdir, ...a.dirs, p)) || "." : "any changed file"
+      if (!/^(\.\.(\/|$)|[a-z]:)/i.test(at)) files.push(at)  // else in another tree
+    }
     const bad = [...new Set(files.filter((p) => !ok(p)))]
-    if (bad.length)  // the advice moves no tree: a main tree other sessions share stays on `main`
+    if (bad.length)  // the advice moves no tree that the call does not move: a main tree other sessions share stays on `main`
       return `main-guard: \`${dir}\` is on \`main\`, where this role commits by hand only ` +
-        `${main.join(" ") || "nothing"}, not ${bad.slice(0, 3).join(" ")}. A lane commits in its own tree (the ` +
+        `${main.join(" ") || "nothing"}, not ${bad.slice(0, 3).join(" ")}${stayed}. A lane commits in its own tree (the ` +
         "shell call's `workdir` set to it); a batch's work goes on its branch (HANDOVER step 1) and merges by " +
-        "`kit merge`; an allowed file is committed alone, by path"
+        "`kit merge`; an allowed file is committed alone, by path" + (endsOn(dir, c.went, "main", "") ? "" :
+          ". This call changes the branch itself, but it is read before it runs: the `git switch`, `git checkout -b` or " +
+          "`git worktree add` goes in a call of its own, first; then the rest")
   }
   return ""
 }

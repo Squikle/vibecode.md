@@ -352,20 +352,51 @@ NEAR_CROWN = (
     (1, 3, (11, -8), (15, 3)), (1, 3, (-19, -6), (-35, 6)),
     (2, 3, (11, -4), (13, 10)), (2, 3, (-12, 0), (-19, 12)),
 )
-# The far crown is too small for curves, so it is drawn by hand: a quarter cell a character, the digit is the leaf tone.
-FAR_CROWN = (
-    "......2222......2222......",
-    "....222222222.222222222...",
-    "...22.....22222222....22..",
-    "..22....11112222111....22.",
-    "..2...1111..2222.1111...2.",
-    "....111....022220..111....",
-    "...11....000.22.000..11...",
-    "..11....00...22...00..11..",
-    "..1....00..........00..1..",
-    ".......0............0.....",
-)
-FAR_HUB = (13, 3)
+# The far crown is too small for curves, so it is drawn by hand: a quarter cell a character, the character is the tone.
+# Its hub and the stencil, one for the wide pictures and one for the compact.
+FAR_CROWN = ((15, 4), (
+    "......3roo...................",
+    "...rr3222oo......3333333.....",
+    "..r32..1122o..33332222223....",
+    ".r3......1221.1321...12223...",
+    ".....rr443322111123444..122..",
+    "...rr4433322110011233344..12.",
+    "..r3332...2211001..223334..1.",
+    ".r332................2334....",
+    ".332..................2334...",
+    ".32....................233...",
+    ".2......................23...",
+))
+FAR_SMALL = ((11, 3), (
+    "....rroo....3333.....",
+    "..rr2221o..332223....",
+    ".r.....122121..1223..",
+    ".....rr443112344..12.",
+    "..rr44332100123344.1.",
+    ".r333..22.00..2334...",
+    ".332............334..",
+    ".32..............33..",
+))
+# Where its two hanging leaves go on over the letters: the row of the stencil this begins at, and the rows.
+# A tip ends inside the upper edge of a stroke: at least half of the stroke runs on under it, or it cuts the letter.
+FAR_TIPS = (9, (
+    ".12....................233...",
+    ".22.....................34...",
+    ".2...........................",
+))
+SIDE_TIPS = (9, (
+    ".12....................233...",
+    ".22....................134...",
+    ".22......................34..",
+    ".2...........................",
+))
+SMALL_TIPS = (6, (
+    ".12.............334..",
+    ".22..............4...",
+))
+# Its tones: 0 in the crown's shadow to 4 on a lit edge, rose and orange toward the sun.
+FAR_LEAF = {"0": (50, 26, 106), "1": (80, 43, 153), "2": (114, 66, 204), "3": (150, 98, 236), "4": (190, 146, 254),
+            "r": (206, 112, 186), "o": (250, 160, 108)}
 LEAF = ((70, 36, 138), (112, 62, 200), (154, 100, 236), (192, 146, 255))  # three purples and a lit edge
 SUNLIT = ((214, 128, 216), (255, 170, 118), (255, 226, 96))  # violet to yellow by way of rose, never a brown
 
@@ -439,7 +470,7 @@ DRIFT = {
 # The trunks' colours: dark to lit, then the sunny rim.
 PALM = {"dark": (46, 22, 98), "mid": (92, 48, 170), "lit": (150, 94, 236), "rim": (255, 144, 78), "sun": (255, 196, 110),
         "rose": (232, 88, 172)}
-FAR = .34  # how far the farther palm fades to the night
+FAR = .2  # how far the farther palm fades to the night
 SHADOW = (7.5, 5)  # the drop shadow: one step down and to the right, the same under every letter and the line
 V_SIZE, V_SHIFT, V_BOLD = 1.08, 22, 1.18  # the V against the other letters: size, nearer the i, bolder
 V_WIDE = {116: (1.07, 1.1, -4)}  # per picture width: the V's extra size, width and shift
@@ -535,7 +566,7 @@ def scene(cols, rows):
     # the palms: from the dot, one leaning left, one right; violet, the trunks lit orange on the sunny side
     faded = {name: mix(rgb, BG, FAR * (.6 if name in ("rim", "sun") else 1)) for name, rgb in PALM.items()}
 
-    def trunk(shape, tone, sunny_right, foot_y, top_y, whole=None):
+    def trunk(shape, tone, sunny_right, foot_y, top_y, whole=None, edge=12, shade=0, halo=7):
         """Dark purple at the foot, violet above, a ring every second row; the sunny edge turns rose, then orange by the crown."""
         span = {}
         for m in shape:
@@ -546,24 +577,30 @@ def scene(cols, rows):
         def height(y):
             return (foot_y - y) / (foot_y - top_y)
 
+        def shaded(y):
+            """The crown's shadow on the top of the trunk."""
+            return .8 * max(0, min(1, 1.6 - (y - top_y) / shade)) if shade else 0
+
         def body(x, y):
             lo, hi = span[int(y / PY)]
             across = (x / PX - .5 - lo) / max(1, hi - lo)
             colour = ramp((tone["dark"], tone["mid"], tone["lit"]), (across if sunny_right else 1 - across) * .65 + .4 * height(y))
-            return mix(colour, BG, .3) if int(y / CH) % 2 else colour
+            colour = mix(colour, BG, .3) if int(y / CH) % 2 else colour
+            return mix(colour, tone["dark"], shaded(y))
 
         def rim(x, y):
-            return ramp((tone["mid"], tone["mid"], tone["lit"], tone["rose"], tone["rim"], tone["rim"], tone["sun"]), height(y))
+            colour = ramp((tone["mid"], tone["mid"], tone["lit"], tone["rose"], tone["rim"], tone["rim"], tone["sun"]), height(y))
+            return mix(colour, tone["dark"], .4 * shaded(y))
 
-        canvas.clear(canvas.grown(shape, 7 * k) - (whole or shape))  # the dark edge never cuts the trunk itself
+        canvas.clear(canvas.grown(shape, halo * k) - (whole or shape) if halo else set())  # the dark edge never cuts the trunk itself
         canvas.paint(shape, "body", body)
-        canvas.paint(shape - canvas.shifted(shape, (-12 if sunny_right else 12) * k, 0), "rim", rim)
+        canvas.paint(shape - canvas.shifted(shape, (-edge if sunny_right else edge) * k, 0), "rim", rim)
 
     def curved(foot, ctrl, top, width):
         path = bezier([foot, ctrl, top], 24)
         return canvas.stroke([(x, y, (width - width * .38 * n / 24) * k) for n, (x, y) in enumerate(path)])
 
-    def stamp(pixels, tones):
+    def stamp(pixels, dark):
         """Writes quarter cells into the picture; over the sun a leaf is one dark silhouette."""
         for (cu, cv), tone in pixels.items():
             if not (0 <= cu < cols * 2 and 0 <= cv < rows * 2):
@@ -572,21 +609,17 @@ def scene(cols, rows):
                 for i in range(cu * SX // 2, (cu + 1) * SX // 2):
                     at = j * canvas.w + i
                     over_sun = canvas.samples[at] and canvas.samples[at][0] == "sun"
-                    canvas.samples[at] = ("crown", tones[0] if over_sun else tone)
+                    canvas.samples[at] = ("crown", dark if over_sun else tone)
             canvas.chars.pop((cu // 2, cv // 2), None)
 
-    def drawn(stencil, hub, tones):
-        hu, hv = round(hub[0] / (CW / 2)), round(hub[1] / (CH / 2))
-        narrow = min(1, 1.2 * kx)  # the narrow layouts have room for more
-        wide, high = round(len(stencil[0]) * narrow), round(len(stencil) * min(1, ky))
-        left, top = hu - round(FAR_HUB[0] * narrow), hv - round(FAR_HUB[1] * min(1, ky))
-        pixels = {}
-        for v in range(high):
-            for u in range(wide):
-                tone = stencil[int((v + .5) * len(stencil) / high)][int((u + .5) * len(stencil[0]) / wide)]
-                if tone != ".":
-                    pixels[left + u, top + v] = tones[int(tone)]
-        stamp(pixels, tones)
+    def drawn(art, hub, tips=None):
+        """Stamps a crown drawn by hand, or its tips; before the sun, its stripes and gaps alike, it is one dark shape."""
+        (left, top), stencil = art
+        first, stencil = tips or (0, stencil)
+        left, top = round(hub[0] / (CW / 2)) - left, round(hub[1] / (CH / 2)) - top + first
+        pixels = {(left + u, top + v): key for v, line in enumerate(stencil) for u, key in enumerate(line) if key != "."}
+        stamp({(cu, cv): LEAF[0] if math.hypot((cu + .5) * CW / 2 - sx, (cv + .5) * CH / 2 - sy) < sr else FAR_LEAF[key]
+               for (cu, cv), key in pixels.items()}, LEAF[0])
 
     def crown(leaves, hub, tones, light):
         """Stamps the leaves as quarter cells: a lit upper edge, a notched lower one, its shadow on what lies under."""
@@ -614,7 +647,7 @@ def scene(cols, rows):
         for du in (-1, 0):
             for dv in (0, 1):
                 pixels[hu + du, hv + dv] = tones[0]
-        stamp(arched({at_: tone for at_, tone in pixels.items() if at_[1] >= 0}), tones)
+        stamp(arched({at_: tone for at_, tone in pixels.items() if at_[1] >= 0}), tones[0])
 
     def arched(pixels):
         """Where the frame cuts a leaf flat, its ends step down half a cell, so the top reads as an arch."""
@@ -634,13 +667,15 @@ def scene(cols, rows):
         return pixels
 
     near_crown = (dot_x - 92 * kx, 72 * ky)
-    far_crown = (dot_x + 188 * kx, 98 * ky)
+    far_crown = (dot_x + 184 * kx, 96 * ky)
     near = curved((dot_x + 24 * kx, H + 6), (dot_x + 84 * kx, 172 * ky), near_crown, 15.5)
-    far = curved((dot_x + 48 * kx, H + 6), (dot_x + 154 * kx, 240 * ky), far_crown, 12.5)
-    behind = {m for m in far if (m // canvas.w + .5) * PY > base((m % canvas.w + .5) * PX) - 60 * ky}
-    trunk(behind, faded, False, H, far_crown[1], far)
-    drawn(FAR_CROWN, far_crown, [mix(c, BG, .08) for c in LEAF])
-    trunk(near, PALM, True, H, near_crown[1])
+    # the right palm: out of the left one's foot in one straight line, a layer the word and the line only cover, never cut
+    root = (dot_x + 42 * kx, H + 6)
+    far = curved(root, ((root[0] + far_crown[0]) / 2, (root[1] + far_crown[1]) / 2), far_crown, 12.5)
+    trunk(far, faded, False, H, far_crown[1], edge=6, shade=26 * ky, halo=0)
+    drawn(FAR_CROWN if cols >= 90 else FAR_SMALL, far_crown)
+    layer = {m: canvas.samples[m] for m in far - near if canvas.samples[m][0] in ("body", "rim")}
+    trunk(near, PALM, True, H, near_crown[1], near | far)
     crown(NEAR_CROWN, near_crown, LEAF, SUNLIT)
 
     # the underline: one brush stroke, thin at its left end, over its shadow. Its top follows the curve in eighth steps;
@@ -663,21 +698,27 @@ def scene(cols, rows):
         foot = last = min(foot, last)  # the foot only climbs, or one column stands out as a notch
         for mask, high, low in ((under, top, foot), (shade, foot, edge_ + (CH if foot > edge_ else CH / 2))):
             mask |= canvas.polygon([(c * CW, high), ((c + 1) * CW, high), ((c + 1) * CW, low), (c * CW, low)])
-    canvas.clear(canvas.grown(under | shade, 6 * k) - under - shade)
+    canvas.clear(canvas.grown(under | shade, 6 * k) - under - shade - set(layer))
     canvas.paint(under, "word", lambda x, y: mix((160, 236, 255), CYAN, x / (500 * kx)))
     canvas.paint(shade, "edge", MAGENTA)
 
-    # in front of the underline; the word, drawn next, still covers them
-    for whole, tone, top in ((far, faded, far_crown[1]), (near, PALM, near_crown[1])):
-        low = {m for m in whole if (m // canvas.w + .5) * PY > base((m % canvas.w + .5) * PX) - 10 * ky}
-        trunk(low, tone, tone is PALM, H, top, whole)
+    # from the letters' foot down both trunks stand in front of the underline, the far one darker;
+    # the near one's dark edge is the shadow that parts them. The word, drawn next, covers both.
+    def footed(mask):
+        return {m for m in mask if (m // canvas.w + .5) * PY > base((m % canvas.w + .5) * PX) - 10 * ky}
+
+    back = footed(far - canvas.grown(near, 7 * k))
+    trunk(back, {name: mix(rgb, BG, .34 * (.6 if name in ("rim", "sun") else 1)) for name, rgb in PALM.items()},
+          False, H, far_crown[1], far | near)
+    trunk(footed(near), PALM, True, H, near_crown[1], near | (set(layer) - footed(layer)) | back)
+    canvas.clear(footed(canvas.grown(near, 24 * k) & canvas.grown(back, 24 * k)) - near - back)  # no chip of line between them
 
     edge = set()
     if cols >= 90:  # the small word has no shadow: pink closes the gaps in its letters
         edge = canvas.shifted(word, *SHADOW) - word
         edge = (edge - lip) | (canvas.shifted(word, SHADOW[0], 0) - word) & lip  # no pink lid on the d
     both = word | edge
-    canvas.clear(canvas.grown(both, 6.5 * k) - both)
+    canvas.clear(canvas.grown(both, 6.5 * k) - both - set(layer))
 
     def chrome(x, y):
         """Left: pale to violet chrome. Right: flat cyan. It changes along the bend."""
@@ -694,20 +735,10 @@ def scene(cols, rows):
             tone = ramp((chrome((i + .5) * PX, (j + .5) * PY), (110, 210, 255), BLUE), f)  # as the cloud begins
             canvas.samples[m] = ("word", tone)
 
-    cells = [[cell(canvas, c, r) for c in range(cols)] for r in range(rows)]
+    # the tips of the far crown's two hanging leaves lie over the letters
+    drawn(FAR_CROWN if cols >= 90 else FAR_SMALL, far_crown, FAR_TIPS if cols > 90 else SIDE_TIPS if cols == 90 else SMALL_TIPS)
 
-    # the far trunk from its hub down behind the letters, a cell wide: it fills the night the leaves and letters leave free
-    c = round(far_crown[0] / (CW / 2)) // 2
-    for r in range(int(far_crown[1] // CH) + 1, rows):
-        glyph, fg, bg = cells[r][c]
-        groups = {v[0] for v in samples_of(canvas, c, r) if v}
-        bark = mix(PALM["mid"], PALM["lit"], .25 if r % 2 else .85)
-        if glyph == " " and not groups & {"word", "edge"}:
-            cells[r][c] = ("\u258e", PALM["rim"], bark)  # in the clear: with its warm edge toward the sun
-        elif bg is None:
-            cells[r][c] = (glyph, fg, bark)
-        if "word" in groups:
-            break
+    cells = [[cell(canvas, c, r) for c in range(cols)] for r in range(rows)]
 
     for (c, r), dot in hills(cols, rows).items():
         if cells[r][c] == BLANK:
@@ -732,65 +763,33 @@ def scene(cols, rows):
     aura(cells, (sx, sy, sr))
     return cells
 
-# The small logo: two palms on one shared foot, both trunks bent `))`, one filled outline; then `.md`.
-# Pixels of a 10x20 cell. A leaf is (bend x, bend y, tip x, tip y, half width) from the left crown's hub.
-LOGO_SIZE = (18, 6)
-LOGO_FOOT, LOGO_HUBS = (56, 118), ((31, 36), (102, 36))
-LOGO_ARMS = ((61, 66), (96, 86))  # each trunk's bend point: both right of the straight line
-LOGO_LEAVES = ((-24, -17, -30, 21, 5.5), (-16, -40, -32, -10, 5), (13, -42, 30, -13, 5), (26, -17, 30, 19, 5.5))
-MD = ["...............CC", "...............CC", "...CCCCCCCC.CCCCC", "...CC.CC.CC.CC.CC", "...CC.CC.CC.CC.CC",
-      "CC.CC.CC.CC.CCCCC"]  # half columns by half rows
-MD_AT = (17, 6)
+# The small logo: two palms on one shared foot, both trunks bent `))`; then `.md`. Set by hand, a glyph a cell: at this size
+# a curve turned into cells leaves half-dark squares at its edges. Per row: the glyphs, the tone of each, the tone under it.
+# The shade stands only in cells that are full of leaf or trunk, never on the night beside them.
+LOGO = (("▗▅▖▗▅▄ ▄▆▖▗▅▖     ", "476584.587574", "............."),
+        ("▗▆▆▃▂▄ ▗▇▃▄▆▄     ", "356335.462165", "..276....783."),
+        ("▘  ▜▙▝ ▘ ▟▍ ▝▎    ", "3..23325.3o.32", ".............."),
+        ("    ▜▋  ▗▌      █ ", "....35..46", ".....q...r"),
+        ("    ▐▍▍▟▌▘█▜▛█▐▛█ ", "....23v35v", ".....6..v."),
+        ("    ▐▌▌▛▗▖█▐▌█▐▙█ ", "....1343", ".....34."))
+LOGO_VIOLET = ((40, 22, 86), (72, 40, 142), (106, 62, 192), (140, 94, 230), (164, 122, 238), (186, 154, 240))  # tones 0 to 9
+LOGO_LIT = {"o": (244, 154, 126), "r": (226, 118, 162), "q": (200, 100, 178), "v": (160, 90, 212)}  # a trunk's sunny edge
+LOGO_MD = ((106, 178, 255), (126, 162, 255), (146, 146, 255))  # `.md` from the dot to the `d`
+LOGO_WARM = (240, 136, 176), {12: .1, 13: .25, 14: .08, 15: .19, 16: .42}  # the same sun on the letters, by column
+LOGO_SHADE = (70, 70, 190), {4: .06, 5: .14}  # and their shade, by row
 
 
-def logo(leaves=LOGO_LEAVES, arms=LOGO_ARMS, hubs=LOGO_HUBS, flat=None):
-    """The logo's cells; `flat` draws the outline in that one colour."""
-    canvas = Canvas(*LOGO_SIZE)
-    foot = LOGO_FOOT
-    trunks, rim, crowns = set(), set(), set()
-    for side, (hub, bend) in enumerate(zip(hubs, arms)):
-        path = bezier([foot, bend, hub], 24)
-        arm = canvas.stroke([(x, y, 10 - 5 * n / 24) for n, (x, y) in enumerate(path)])
-        trunks |= arm
-        low = 40 if side else 58  # the left trunk leans across its own light near the crown: it starts lower
-        rim |= {m for m in arm - canvas.shifted(arm, -5, 0) if (m // canvas.w + .5) * PY > low}
-        for bx, by, tx, ty, r in leaves:
-            turn = -1 if side else 1
-            path = bezier([hub, (hub[0] + bx * turn, hub[1] + by), (hub[0] + tx * turn, hub[1] + ty)], 16)
-            crowns |= canvas.stroke([(x, y, max(1, r * math.sin(math.pi * (.22 + .78 * n / 16)) ** .7))
-                                     for n, (x, y) in enumerate(path)])
-    trunks |= canvas.polygon([(foot[0] - 14, 120), (foot[0] - 7, 100), (foot[0] + 7, 100), (foot[0] + 13, 120)])
-    top = min(hub[1] for hub in hubs)
+def logo():
+    """The logo's cells."""
+    def tone(key):
+        return None if key == "." else LOGO_LIT.get(key) or ramp(LOGO_VIOLET, int(key) / 9)
 
-    def bark(x, y):
-        return ramp(((48, 22, 102), (84, 42, 160), (122, 72, 212)), (120 - y) / (120 - top))
+    def letter(c, r):
+        warm = mix(ramp(LOGO_MD, (c - 8) / 8), LOGO_WARM[0], LOGO_WARM[1].get(c, 0) * (6 - r) / 3)
+        return mix(warm, LOGO_SHADE[0], LOGO_SHADE[1].get(r, 0))
 
-    def lit(x, y):
-        up = (112 - y) / (112 - top)
-        return mix(bark(x, y), ramp(((150, 80, 210), (232, 90, 168), (255, 168, 90)), up * 1.25 - .15), up * 1.7)
-
-    def leaf(x, y):
-        return ramp(((184, 138, 252), (140, 86, 232), (100, 56, 180)), y / 50)
-
-    canvas.paint(trunks, "logo", flat or bark)
-    canvas.paint(rim, "logo", flat or lit)
-    canvas.paint(crowns, "logo", flat or leaf)
-    for j, line in enumerate(MD):
-        for i, ink in enumerate(line):
-            if ink == "C":
-                x, y = (MD_AT[0] + i) * CW / 2, (MD_AT[1] + j) * CH / 2
-                canvas.paint(canvas.polygon([(x, y), (x + CW / 2, y), (x + CW / 2, y + CH / 2), (x, y + CH / 2)]),
-                             "logo", CYAN)
-    def crisp(c, r):
-        """A cell without the faint squares around a small shape: a tone close to the night is the night."""
-        glyph, fg, bg = cell(canvas, c, r)
-        dim = lambda colour: colour and max(abs(x - y) for x, y in zip(colour, BG)) < 44
-        bg = None if dim(bg) else bg
-        if dim(fg):
-            return BLANK if not bg else (glyph, BG, bg)
-        return glyph, fg, bg
-
-    return [[crisp(c, r) for c in range(canvas.cols)] for r in range(canvas.rows)]
+    return [[BLANK if glyph == " " else (glyph, tone(ink[c]), tone(under[c])) if c < len(ink) else (glyph, letter(c, r), None)
+             for c, glyph in enumerate(line)] for r, (line, ink, under) in enumerate(LOGO)]
 
 
 SUN_GLOW = (255, 50, 150)

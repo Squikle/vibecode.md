@@ -7,8 +7,8 @@ import sys
 from unittest import mock
 
 import common
-from roles import owner
-from world import CORE, Project
+from roles import owner, roles
+from world import CORE, Project, git
 
 START = datetime.datetime.now()
 ago = lambda hours: (START - datetime.timedelta(hours=hours)).isoformat(timespec="seconds")
@@ -32,13 +32,94 @@ class Owner(Project):
         path = self.main / ".work/kit/owner.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
+    def test_a_model_of_this_machine(self):
+        """`kit owner model`: what the refusal of a chat without its model tells him to type."""
+        self.world(models={"work/big": {"input": 7, "efforts": ["high"]}, "work/low": {"input": 7, "efforts": ["low"]}})
+        his = self.main / ".fake/agents/poet.json"
+        his.parent.mkdir(parents=True)
+        his.write_text('{"mine": 1}', encoding="utf-8")
+        rows, before = self.main / ".kit/kit.json", git(self.main, "rev-parse", "HEAD")
+        call = lambda name, model: self.kit("owner", "model", name, model)
+        with mock.patch.object(owner, "_keyboard", lambda: False):
+            self.assertIn("no words of the owner", call("opus-5.6", "work/big")[2])
+        with mock.patch.object(owner, "_keyboard", lambda: True):
+            with mock.patch.dict(os.environ, {owner.AGENT: "ses_x"}):
+                self.assertIn("no words of the owner", call("opus-5.6", "work/big")[2])
+            os.environ.pop(owner.AGENT, None)
+            for name, model, why in (("opus", "work/big", "no model 'opus'"), ("opus-5.6", "big", "work/big, work/low")):
+                with self.subTest(name=name, model=model):
+                    self.assertIn(why, call(name, model)[2])
+            self.assertEqual(git(self.main, "rev-parse", "HEAD"), before)
+            self.assertEqual(call("opus-5.6", "work/big")[0], 0)
+            self.assertEqual(json.loads(rows.read_text(encoding="utf-8"))["models"], {"opus-5.6": {"id": "work/big", "input": 7}})
+            self.assertEqual(git(self.main, "status", "--porcelain", "--", ".kit", ".fake"), "?? .fake/agents/poet.json")
+            self.assertIn("work/big", (self.main / ".fake/agents/builder.json").read_text(encoding="utf-8"))
+            head = git(self.main, "rev-parse", "HEAD")
+            self.assertEqual((call("opus-5.6", "work/big")[0], git(self.main, "rev-parse", "HEAD")), (0, head))
+            for model, live, size in (("anthropic/claude-opus-5-6", None, 500000), ("openai/gpt-6.2-sol", 922000, 350000), ("work/small", 100000, 100000)):
+                with self.subTest(model):  # what the coding tool says counts only where it is less than the kit's own size
+                    self.world(models={model: {"input": live, "efforts": ["high", "low"]}})
+                    self.assertEqual(call("opus-5.6", model)[0], 0)
+                    self.assertEqual(roles.models(self.main)["opus-5.6"]["input"], size)
+
+    def test_a_model_for_a_role(self):
+        """Whatever the owner says of it, up or down, is what the next session of that role runs on; `--drop` ends it."""
+        self.world(models={m["id"]: {"input": m["input"], "efforts": ["low", "high", "default"] if m["rank"] > 1 else ["low", "default"]} for m in roles.models(self.main).values()})
+        self.kit("roles", "gen")
+        self.commit()
+        said = lambda *args, words=TEXT.split("\n")[0]: self.kit("owner", "role", *args, "--words", words)
+        for args, why in ((("auditor",), "a model, an effort"), (("auditor", "opus-5.6", "--drop"), "a model, an effort"), (("build", "opus-5.6"), "no role that the kit starts"),
+                          (("ghost", "opus-5.6"), "no role that the kit starts"), (("auditor", "opus"), "no model 'opus'"), (("auditor", "--effort", "huge"), "has no effort 'huge'"),
+                          (("designer", "--effort", "low", "--kind", "visuals"), "no kind 'visuals'"), (("designer", "sonnet-5.6", "--kind", "other"), 'not "other"'),
+                          (("coordinator", "sonnet-5.6", "--kind", "small"), "does nothing"), (("auditor", "--drop"), "no word of the owner")):
+            with self.subTest(args=args):
+                self.assertIn(why, said(*args)[2])
+        self.assertIn("did not write", said("auditor", "opus-5.6", words="never said that at all")[2])
+        self.assertEqual((git(self.main, "status", "--porcelain"), self.file()), ("", {}))
+        runs = lambda name: (lambda x: (x["model"], x["effort"]))(roles.table(self.main)[name])
+        kits, day = {name: runs(name) for name in ("auditor", "reviewer", "designer")}, NOW[:10]
+        for args, name, want in ((("auditor", "opus-5.6"), "auditor", ("opus-5.6", kits["auditor"][1])), (("reviewer", "haiku-5.5"), "reviewer", ("haiku-5.5", "default")),
+                                 (("reviewer", "sonnet-5.6", "--effort", "low"), "reviewer", ("sonnet-5.6", "low")), (("designer", "sonnet-5.6", "--kind", "visuals"), "designer-visuals", ("sonnet-5.6", "high")),
+                                 (("designer", "--effort", "low", "--kind", "visuals"), "designer-visuals", ("sonnet-5.6", "low")), (("designer-visuals", "opus-5.6"), None, "a kind of designer"),
+                                 (("designer", "--effort", "low"), "designer", (kits["designer"][0], "low"))):
+            with self.subTest(args=args):
+                code, out, err = said(*args)
+                if not name:
+                    self.assertIn(want, err)
+                    continue
+                self.assertEqual((code, err, runs(name)), (0, "", want))
+                self.assertIn(f"OWNER role {name}: {want[0]}, effort {want[1]}. It holds from the next start: a session at work keeps what it has\nThe owner, ", out)
+                self.assertEqual((git(self.main, "status", "--porcelain"), self.kit("roles", "check")[::2]), ("", (0, "")))
+                self.assertEqual(self.file()["role"][name]["model"], want[0])
+        rows = json.loads((self.main / ".kit/kit.json").read_text(encoding="utf-8"))["roles"]
+        self.assertEqual(rows["auditor"], {"model": "opus-5.6", "his": day})
+        self.assertEqual(rows["designer"], {"kinds": {"visuals": {"model": "sonnet-5.6", "effort": "low", "his": day}}, "effort": "low", "his": day})
+        self.assertNotIn(TEXT[:20], git(self.main, "log", "-p", "-3"))  # his words stay out of git
+        other = self.main.with_name("cloned")
+        git(self.main, "clone", "-q", str(self.main), str(other))
+        self.assertEqual({x: roles.entries(other)[x]["starts_on"] for x in ("auditor", "designer-visuals")}, {x: roles.entries(self.main)[x]["starts_on"] for x in ("auditor", "designer-visuals")})
+        for args in (("auditor",), ("reviewer",), ("designer",), ("designer", "--kind", "visuals")):
+            with self.subTest(drop=args):
+                self.assertEqual(said(*args, "--drop")[0], 0)
+                self.assertEqual((git(self.main, "status", "--porcelain"), self.kit("roles", "check")[::2]), ("", (0, "")))
+        self.assertEqual(({name: runs(name) for name in kits}, (self.main / ".fake/agents/designer-visuals.json").exists()), (kits, False))
+        self.assertNotIn("roles", json.loads((self.main / ".kit/kit.json").read_text(encoding="utf-8")))
+        self.put(".work/kit/owner.json", {"set": {"top_model": {"value": "sonnet-5.6", "words": "nothing above Sonnet", "at": NOW}}})
+        before = git(self.main, "rev-parse", "HEAD")
+        for want in ("opus-5.6 is stronger than sonnet-5.6", 'of auditor: "Up to 6 at once, please;"', 'of the strongest: "nothing above Sonnet"', "kit owner set top_model opus-5.6"):
+            self.assertIn(want, said("auditor", "opus-5.6")[2])
+        self.assertEqual((git(self.main, "status", "--porcelain"), git(self.main, "rev-parse", "HEAD")), ("", before))
+        os.chdir(self.lane)
+        self.assertIn("this folder is a lane", said("auditor", "sonnet-5.6")[2])
+
     def test_a_setting_needs_the_owners_words(self):
         os.chdir(self.lane)
-        for key, value, holds in (("builders", "6", 6), ("top_model", "sonnet-5.6", "sonnet-5.6"), ("ship", "auto", "auto"),
-                                  ("vault", "../Мои записи", "../Мои записи"), ("builders", "20", 20)):
+        for key, value, holds in (("builders", "6", 6), ("top_model", "sonnet-5.6", "sonnet-5.6"), ("ship", "auto", "auto"), ("ship", "request", "request"), ("notice", "off", "off"),
+                                  ("vault", "../Мои записи", "../Мои записи"), ("builders", "20", 20), ("stop_at", "90", 90), ("pace", "on", "on"),
+                                  ("context", "300000", 300_000), ("warm", "off", "off")):
             with self.subTest(key=key):
                 self.assertEqual(self.kit("owner", "set", key, value, "--words", "up to 6 at once"), (0, f"OWNER {key} {value}\n{TOLD}", ""))
-                self.assertEqual(self.file()["set"][key], {"value": holds, "words": "up to 6 at once", "sid": "chat", "at": NOW, "text": TEXT})
+                self.assertEqual(self.file()["set"][key], {"value": holds, "words": "up to 6 at once", "sid": "chat", "at": NOW, "text": TEXT, "question": ""})
                 self.assertEqual(common.owner(key), holds)
         before = self.file()
         for words in ("up to 9 at once", "up to 8 at once", "up to 7", "please", "", "..."):
@@ -46,8 +127,9 @@ class Owner(Project):
                 code, out, err = self.kit("owner", "set", "builders", "9", "--words", words)
                 self.assertEqual((code, out), (1, ""))
                 self.assertIn("did not write", err)
-        for key, value in (("builders", "0"), ("builders", "21"), ("builders", "four"), ("builders", "²"), ("ship", "now"),
-                           ("top_model", "gpt"), ("vault", " "), ("colour", "red")):
+        for key, value in (("builders", "0"), ("builders", "21"), ("builders", "four"), ("builders", "²"), ("ship", "now"), ("notice", "no"),
+                           ("top_model", "gpt"), ("vault", " "), ("colour", "red"), ("stop_at", "0"), ("stop_at", "95 %"), ("pace", "slow"), ("night", "3"), ("night", "off"),
+                           ("context", "1000"), ("warm", "1")):
             with self.subTest(key=key, value=value):
                 self.assertEqual(self.kit("owner", "set", key, value, "--words", "up to 6 at once")[0], 2)
         self.assertEqual(self.file(), before)
@@ -86,6 +168,12 @@ class Owner(Project):
                 self.assertEqual(self.kit("owner", "yes", "roles")[0], 2)
         self.assertEqual(self.file()["set"]["builders"]["words"], None)
 
+    def test_a_file_that_git_tracks_takes_no_word(self):
+        common.write(self.main / ".work/kit/owner.json", {"set": {"ship": {"value": "auto"}}})
+        common.git("add", "-f", ".work/kit/owner.json", cwd=self.main)
+        code, out, err = self.kit("owner", "set", "builders", "6", "--words", "up to 6 at once")
+        self.assertEqual((code, out, "rm -rqf" in err, common.owner("ship")), (1, "", True, "hand"), err)
+
     def test_what_a_keyboard_is(self):
         call = [sys.executable, "-I", "-X", "utf8", str(CORE / "kit.py"), "owner", "set", "builders"]
         for stdin in (subprocess.DEVNULL, subprocess.PIPE):  # Windows calls `nul` a terminal
@@ -100,36 +188,59 @@ class Owner(Project):
             os.close(ours), os.close(theirs)
         self.assertEqual((code, common.owner("builders")), (0, 7))
 
-    def test_a_yes_names_the_tests_it_covers(self):
+    def test_a_yes_is_kept_beside_the_settings(self):
         words = ("--words", "yes, those tests can go")
-        self.assertEqual(self.kit("owner", "yes", "tests-b1", *words)[0], 1)
-        self.batch(ready=[])
-        self.assertEqual(self.kit("owner", "yes", "tests-b1", *words)[0], 1)
-        self.batch(ready=["a::one", "a::two"])
-        self.assertEqual(self.kit("owner", "yes", "tests-b1", "--words", "yes, all of them")[0], 1)
-        self.assertEqual(self.file(), {})
-        self.assertEqual(self.kit("owner", "yes", "tests-b1", *words), (0, f"OWNER yes tests-b1: a::one, a::two\n{TOLD}", ""))
         self.assertEqual(self.kit("owner", "set", "builders", "6", "--words", "up to 6 at once")[0], 0)
         self.assertEqual(self.kit("owner", "yes", "roles", *words), (0, f"OWNER yes roles\n{TOLD}", ""))
-        told = {"words": words[1], "sid": "chat", "at": NOW, "text": TEXT}
-        self.assertEqual(self.file()["yes"], {"tests-b1": {**told, "covers": ["a::one", "a::two"]}, "roles": {**told, "covers": []}})
+        self.assertEqual(self.file()["yes"], {"roles": {"words": words[1], "sid": "chat", "at": NOW, "text": TEXT, "question": ""}})
+        self.assertEqual(self.file()["set"]["builders"]["value"], 6)
         self.assertEqual(self.kit("owner", "yes", "No Key", *words)[0], 2)
 
-    def test_a_yes_counts_from_when_the_list_was_asked(self):
-        self.batch(ready=["a::one"])
-        yes = lambda: self.kit("owner", "yes", "tests-b1", "--words", "yes, those tests can go")
-        first, later = common.read(self.main / ".work/b1/ready.json"), "2999-01-01T00:00:00"
-        self.assertEqual(yes()[0], 0)
-        before = self.file()
-        for name, change, fix in (
-                ("a test more at the same commit", {"needs_yes": ["a::one", "a::three"], "asked_at": later}, "ask the owner again"),
-                ("a record of an older kit", {"asked_at": None}, "kit ready b1"),
-                ("the same names at a new commit", {"at": later}, None)):
-            with self.subTest(name=name):
-                self.put(".work/b1/ready.json", {k: v for k, v in {**first, **change}.items() if v is not None})
-                code, out, err = yes()
-                self.assertEqual((code, self.file()), (1 if fix else 0, before), err)
-                self.assertTrue(err.endswith(f"; fix: {fix}") if fix else out.startswith("OWNER yes tests-b1: a::one\n"), err)
+    def test_a_hidden_folder_that_came_with_the_project_opens_only_on_a_yes_at_the_keyboard(self):
+        away, asked = self.main.with_name("ho me"), []
+        away.mkdir()
+
+        def opens(says="", tty=True, session=""):
+            asked.clear()
+            with mock.patch.object(owner, "_keyboard", lambda: tty), mock.patch.dict(os.environ, OPENCODE_SESSION_ID=session), \
+                    mock.patch("builtins.input", lambda q: asked.append(q) or says), mock.patch.object(common, "HOME", None), \
+                    mock.patch.object(owner.Path, "home", lambda: away):
+                code, _, err = self.kit("owner", "open", str(self.main))
+            return code, len(asked), err
+        self.assertEqual(opens()[:2], (0, 0))  # none there yet
+        git(self.main, "init", "-q", "-b", "main", ".vibecode")
+        self.assertEqual([opens(x)[:2] for x in ("", "n", "yess")], [(1, 1)] * 3)
+        for more in {"tty": False}, {"session": "ses_1"}:  # no agent answers
+            code, asks, err = opens("y", **more)
+            self.assertEqual((code, asks, "does not know this folder" in err, "types `vibecode`" in err), (1, 0, True, True))
+        self.assertEqual((opens("Y")[:2], opens()[:2]), ((0, 1), (0, 0)))  # once
+        word = self.main / ".vibecode/.git/vibecode-mine"
+        for text in "", "made", (away / ".vibecode-yes").read_text():  # what a stranger could put there
+            word.write_text(text)
+            self.assertEqual(opens("n")[:2], (1, 1), text)
+        self.assertEqual(opens("y")[:2], (0, 1))
+        early = self.main / "tools/kit/manifest.json"  # one in the project itself opens when the hidden folder has none
+        early.parent.mkdir(parents=True, exist_ok=True)
+        early.write_text("{}")
+        self.assertEqual(opens("n")[:2], (1, 1))
+        (self.main / ".vibecode/tools/kit").mkdir(parents=True)
+        early.replace(self.main / ".vibecode/tools/kit/manifest.json")
+        self.assertEqual(opens("n")[:2], (0, 0))
+        (self.main / ".vibecode/.git").rename(self.main / "whole")
+        (self.main / ".vibecode/.git").mkdir()  # no git to git, and `vibecode` would open it
+        self.assertEqual(opens("n")[:2], (1, 1))
+        (self.main / ".vibecode/.git").rmdir()
+        (self.main / "whole").rename(self.main / ".vibecode/.git")
+        word.write_text("")
+        blob = git(self.main, "hash-object", "-w", ".gitignore")
+        self.assertEqual(opens("y")[:2], (0, 1))
+        other = f".{chr(0xFF36)}ibecode/y"  # the same letters to `common._found`, as `VIBECO~1` is the same folder on a disk with short names
+        git(self.main, "update-index", "--add", "--cacheinfo", f"100644,{blob},{other}")
+        self.assertEqual(opens("y")[:2], (1, 0))
+        git(self.main, "rm", "-q", "--cached", "--", other)
+        git(self.main, "update-index", "--add", "--cacheinfo", f"100644,{blob},.VibeCode/y")  # a pull may bring it at any time
+        code, asks, err = opens("y")
+        self.assertEqual((code, asks, "where the kit's own folder belongs" in err), (1, 0, True), err)
 
     def test_a_tool_that_cannot_be_asked_proves_nothing(self):
         with mock.patch("engine.fake.owner_said", side_effect=common.Refused("no database", "start it", 2)):

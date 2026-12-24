@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_portable import REPO, tracked  # noqa: E402
 
 SOURCE, OWNER, HANDLE, SURNAME = "en" + "ide", "mi" + "sha", "squ" + "ik", "dov" + "halov"
-FIRST = "Mich" + "ael"  # the first name in the plugin's kept lines (KEPT, below)
+FIRST = "Mich" + "ael"  # the first name: with the surname it is a hit in the kept lines (KEPT, below) too
 # the source project, the owner's first name, the handle of the owner's accounts and folders, the surname. Each
 # exception names its English words exactly, never "after a letter" or "before a letter": under re.I that would hide
 # `fromSource`, `\bSource` and `OwnerPlans`. Kept: the chemistry words `selenide` and `arsenide`, and `mishap(s)`.
@@ -53,11 +53,12 @@ WORDS = words(private_words())
 # part is removed, the rest of the line is still scanned
 URL = re.compile(rf"github\.com[/:]{HANDLE}le/", re.I)
 # kept in these files only: a verbatim copy of the owner's ctxpick plugin (upstream on GitHub, updated by recopying,
-# templates/opencode-global/README.md); a recopy brings these lines back
+# templates/opencode-global/README.md). The handle stands in them, by the owner's word; a recopy may bring the full name back: a hit
 PLUGIN = "skills/vibecode/templates/opencode-global/tui-plugins/ctxpick/"
-HOLDER = re.compile(rf"^Copyright \(c\) \d{{4}} {FIRST} {SURNAME}$", re.I)  # the license's own line, the kit's too (the owner's word)
-KEPT = {"LICENSE": HOLDER, PLUGIN + "LICENSE": HOLDER,
-        PLUGIN + "package.json": re.compile(rf'^\s*"author": "{FIRST} {SURNAME}",?$', re.I)}
+MOVED = "machine/tui-plugins/ctxpick/"  # its home; PLUGIN goes with the older kit
+HOLDER = re.compile(rf"^Copyright \(c\) \d{{4}} {HANDLE}$", re.I)  # the license's own line, the kit's too (the owner's word)
+KEPT = {"LICENSE": HOLDER} | {place + name: line for place in (PLUGIN, MOVED) for name, line in (
+    ("LICENSE", HOLDER), ("package.json", re.compile(rf'^\s*"author": "{HANDLE}",?$', re.I)))}
 
 
 def hits(rel: str, text: str, found_by: re.Pattern = WORDS) -> list[str]:
@@ -112,11 +113,12 @@ class NoSourceNames(unittest.TestCase):
             with self.subTest(machine=text):
                 self.assertEqual(len(hits("a.md", text)), want)
         self.assertEqual(hits(f"t/{MAC_WORD}-only.json", ""), [f"t/{MAC_WORD}-only.json: its path"])
-        for name, line in (("LICENSE", f"Copyright (c) 2026 {FIRST} {SURNAME.title()}"),
-                           (PLUGIN + "LICENSE", f"Copyright (c) 2026 {FIRST} {SURNAME.title()}"),
-                           (PLUGIN + "package.json", f'  "author": "{FIRST} {SURNAME.title()}",')):
+        for name, line in (("LICENSE", f"Copyright (c) 2026 {HANDLE.title()}"),
+                           (PLUGIN + "LICENSE", f"Copyright (c) 2026 {HANDLE.title()}"),
+                           (PLUGIN + "package.json", f'  "author": "{HANDLE.title()}",')):
             with self.subTest(kept=name):
                 self.assertEqual(hits(name, line), [])
+                self.assertEqual(len(hits(name, line.replace(HANDLE.title(), f"{FIRST} {SURNAME.title()}"))), 1)
                 self.assertEqual(len(hits(name, f"{SOURCE}\n{line} {OWNER}")), 2)
 
     def test_private_words_come_from_the_clone_s_git_folder_and_the_env_and_are_hits(self):
@@ -142,7 +144,7 @@ class NoSourceNames(unittest.TestCase):
                  "u16be.md": b"\xfe\xff" + line.encode("utf-16-be"), "u8bom.md": line.encode("utf-8-sig"),
                  "copy.md": f"Copyright (c) 2026 {FIRST} {SURNAME.title()}".encode(), "gone.md": b"clean",
                  "clean.md": "naïve café".encode(),
-                 PLUGIN + "LICENSE": f"Copyright (c) 2026 {FIRST} {SURNAME.title()}".encode()}
+                 PLUGIN + "LICENSE": f"Copyright (c) 2026 {HANDLE.title()}".encode()}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             subprocess.run(["git", "init", "-q", str(root)], check=True)

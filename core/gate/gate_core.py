@@ -21,8 +21,8 @@ from lock import END_AT, PID, alive, hold_text, since, started, time_up, too_lon
 
 HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE.parent))  # last: under this name a file of the gate wins over the kit's
+import common as kit  # noqa: E402
 from common import _kill_tree as kill_tree, write  # noqa: E402, F401 - `write`: a result file, whole or not at all
-ROOT = next((p for p in HERE.parents if (p / ".git").exists()), HERE.parents[1])  # the checkout this code runs from
 
 WINDOWS = os.name == "nt"
 NO_WINDOW = 0x08000000 if WINDOWS else 0
@@ -144,20 +144,27 @@ def trunk(cwd) -> str:
     return next((b for at in ("refs/heads/", "refs/remotes/origin/") for b in TRUNKS if at + b in have), "main")
 
 
+def checkout() -> Path:
+    """The top of the project, or of the hidden folder for a job on vibecode (`--of`); for a kit that lies in neither the worktree
+    this code lies in. git is asked there. In a folder below, files that came with a pull (`HEAD`, `objects/`, `refs/`) may look to
+    git like a repository of their own."""
+    return next((p for p in (kit.HOME and kit.place(kit.OF) or HERE, *HERE.parents) if (p / ".git").exists()), HERE)
+
+
 def default_base(cwd=None) -> str:
     """What a diff is measured from when neither `--base` nor ci.json's `base` says: the local `main`, which merges
     land on and which may be pushed late (a lane's diff from `origin/main` would hold the merged, unpushed batches);
     `origin/main` only where the repository has no `main`. Where `origin/main` holds commits `main` lacks, the diff
     from `main` only grows: a plan is never too small."""
-    name = trunk(cwd or HERE)
-    ok = run(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"], cwd=cwd or HERE).returncode == 0
+    name = trunk(cwd or checkout())
+    ok = run(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{name}"], cwd=cwd or checkout()).returncode == 0
     return name if ok else f"origin/{name}"
 
 
 def caller(repo: Path | None = None) -> Path:
     """The worktree the current folder is in when it is one of `repo`'s (default: the tree kit gate runs from), else
     `repo`: main's `kit gate run` from a lane's folder takes the lane's `HEAD`, never another repository's."""
-    repo = repo or ROOT
+    repo = repo or checkout()
 
     def common(where) -> str:
         return os.path.normcase(str(Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=where))
@@ -169,10 +176,14 @@ def caller(repo: Path | None = None) -> Path:
         return repo
 
 
+def git_dir() -> Path:
+    """The repository's own git folder, one for all its worktrees."""
+    return Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=checkout()))
+
+
 def main_tree() -> Path:
-    """The main checkout: the folder that holds the shared `.git` (its `.work/` holds results, logs and locks)."""
-    common = git("rev-parse", "--path-format=absolute", "--git-common-dir", cwd=HERE)
-    return Path(common).parent
+    """The main checkout: the folder that holds the shared `.git`."""
+    return git_dir().parent
 
 
 def main_checkout(cwd) -> Path | None:
@@ -192,27 +203,31 @@ def data(name: str) -> str:
 
 
 def found(name: str) -> str | None:
-    """The text of `.kit/<name>` in the main checkout, so no branch judges itself by its own copy; `main`'s committed
+    """The text of `.kit/<name>` in the hidden folder, else in the main checkout, so no branch judges itself by its own copy; `main`'s committed
     one when no worktree has `main` checked out; None when there is none. A sparse checkout only hides a file: git's
     index has it then, marked `S`."""
-    if tree := main_checkout(HERE):
+    if tree := kit.HOME or main_checkout(checkout()):
         path = tree / ".kit" / name
         if path.exists():
             return path.read_text(encoding="utf-8")
         hidden = git("ls-files", "-t", "--", f".kit/{name}", cwd=tree).startswith("S ")
         return git("show", f":.kit/{name}", cwd=tree) if hidden else None
-    shown = run(["git", "show", f"{default_base()}:.kit/{name}"], cwd=HERE)
+    shown = run(["git", "show", f"{default_base()}:.kit/{name}"], cwd=checkout())
     return shown.stdout if shown.returncode == 0 else None
 
 
 def load(path: str | None) -> dict:
-    """The main checkout's `.kit/ci.json` with this machine's `.work/ci/machine.json` (git-ignored, or `--config`)
-    merged over it. A new project has none yet, or one that is no object: the batch that adds it brings its own
+    """The main checkout's `.kit/ci.json` with this machine's own file (`PLACE`, or `--config`) merged over it; only that
+    one names another machine (`THIS_COMPUTERS`). A new project has none yet, or one that is no object: the batch that adds it brings its own
     (`of_commit`), and a `ship` refuses one that is no object (`_unread`): its deploy is not known. Refused here only
     when `main` has a good one committed."""
+    if kit.OF:
+        import own  # noqa: PLC0415 - it imports this module
+        return {**DEFAULTS, **own.config(), "name": platform.node().split(".")[0].lower() or "this", "main": str(kit.HOME), "home": str(kit.HOME)}
     text, broken = found("ci.json"), {}
     if (own := an_object(text or "")) is None:
-        shown = run(["git", "show", f"{default_base()}:.kit/ci.json"], cwd=HERE)
+        at = kit.HOME or checkout()
+        shown = run(["git", "show", f"{default_base(at)}:.kit/ci.json"], cwd=at)
         if an_object(shown.stdout if shown.returncode == 0 else "") is not None:
             print("gate: .kit/ci.json is gone from main's checkout, or no JSON object there, though main has a good one "
                   "committed; fix: `git restore .kit/ci.json` there", file=sys.stderr)
@@ -220,9 +235,17 @@ def load(path: str | None) -> dict:
         if text is not None or shown.returncode == 0:
             broken = {"_unread": "main's .kit/ci.json is no JSON object"}
             print(f"gate: {broken['_unread']}: a gate counts it as none, and `ship` refuses until it is corrected", file=sys.stderr)
+    if named := [k for k in THIS_COMPUTERS if (own or {}).get(k)]:
+        own = {k: v for k, v in own.items() if k not in named}
+        print(f"gate: {' and '.join(f'`{k}`' for k in named)} in .kit/ci.json counts for nothing: a pull can bring that file, "
+              f"and where the code is sent is this computer's to say; fix: move it to {PLACE}", file=sys.stderr)
+    if not path and (main_tree() / BEFORE).exists():
+        print(f"gate: {BEFORE} is not read: a pull can bring a file to that place; `kit gate take-over` shows it, and its owner "
+              f"moves it to {PLACE} with --yes, or deletes it", file=sys.stderr)
     config = {**over({**DEFAULTS, **(own or {})}, machine(path)), **broken}
     config.setdefault("name", platform.node().split(".")[0].lower() or "this")
     config["main"] = str(main_tree())
+    config["home"] = str(kit.HOME or config["main"])
     return config
 
 
@@ -234,8 +257,18 @@ def an_object(text: str) -> dict | None:
     return said if isinstance(said, dict) else None
 
 
+# This computer's own settings lie in git's own folder: no pull, merge or checkout writes there, also not one that breaks
+# off. `BEFORE`: where they lay, which is never read (`gate_place.py` moves it).
+PLACE, BEFORE = ".git/vibecode/machine.json", ".work/ci/machine.json"
+THIS_COMPUTERS = ("hosts", "remote")  # to which other machines the tree is sent: no file of the project says it
+
+
+def machine_file() -> Path:
+    return (kit.HOME / ".git" if kit.HOME else git_dir()) / "vibecode" / "machine.json"
+
+
 def machine(path: str | None) -> dict:
-    local = Path(path) if path else main_tree() / ".work" / "ci" / "machine.json"
+    local = Path(path) if path else machine_file()
     return json.loads(local.read_text(encoding="utf-8")) if local.exists() else {}
 
 
@@ -250,14 +283,18 @@ def over(config: dict, top: dict) -> dict:
 COMMITS_OWN = ("parts", "docs_only", "precheck", "precheck_minutes", "setup", "setup_timeout", "stop_reds", "docker")
 
 
-NO_PARTS = ('it names no test command, so nothing would be tested. This batch adds the project\'s own test commands as parts; '
+NO_PARTS = ('it names no test command, so nothing would be tested. The test commands are a setting of vibecode and land before the code: tell the coordinator, '
+            'who puts them in with `kit own` (a project that has no tests yet: any check as `cmd`, a lint for example, and `"no_tests": true` beside it); '
             'the shortest .kit/ci.json: {"parts": [{"name": "tests", "cmd": "<the command that runs the tests>"}]}')
 
 
 def of_commit(config: dict, sha: str, path: str | None) -> dict:
     """`load(path)`'s config with `COMMITS_OWN` from the sha's own `.kit/ci.json` (a key it lacks: the default), the
     machine's file over both. A commit without the file gets main's, said on stderr. ValueError: it does not parse, or
-    has no `parts` list while main names parts; when main names none either, it counts as an empty list (`NO_PARTS`)."""
+    has no `parts` list while main names parts; when main names none either, it counts as an empty list (`NO_PARTS`). With a
+    hidden folder no commit of the project says anything: a test setting lands there, before the code it tests."""
+    if kit.HOME:
+        return config
     shown = run(["git", "show", f"{sha}:.kit/ci.json"], cwd=config["main"], timeout=GIT_S)
     if shown.returncode == -9:
         raise SystemExit(f"git show {sha[:8]}:.kit/ci.json: {shown.stderr}")
@@ -272,11 +309,16 @@ def of_commit(config: dict, sha: str, path: str | None) -> dict:
         own = {**(own if isinstance(own, dict) else {}), "parts": []}
     kept = {k: v for k, v in config.items() if k not in COMMITS_OWN}
     said = {k: own.get(k, DEFAULTS.get(k)) for k in COMMITS_OWN if k in own or k in DEFAULTS}
-    return over({**kept, **said}, {k: v for k, v in machine(path).items() if k in COMMITS_OWN})
+    return over({**kept, **said, "mains_docs": config.get("docs_only", DEFAULTS["docs_only"])}, {k: v for k, v in machine(path).items() if k in COMMITS_OWN})
+
+
+def home(config: dict) -> Path:
+    """The folder with `.work/`: results, logs and locks. A log is named from there on."""
+    return Path(config.get("home") or config["main"])
 
 
 def out_dir(config: dict) -> Path:
-    return Path(config["main"]) / ".work" / "ci"
+    return home(config) / ".work" / "ci"
 
 
 def matches(path: str, globs: list[str]) -> bool:
@@ -286,9 +328,11 @@ def matches(path: str, globs: list[str]) -> bool:
 
 def strays(files, config: dict, owned: list[list[str]]) -> list[str]:
     """The `files` that no part answers for: in none of the globs `owned` (a list per part), nor in `docs_only`. A change
-    of one may break any part, so a reused part ran on the same ones, and `ship` wants a gate of every part."""
-    known = [*(config.get("docs_only", DEFAULTS["docs_only"]) or []), *(g for globs in owned for g in globs)]
-    return [f for f in files if not matches(f, known)]
+    of one may break any part, so a reused part ran on the same ones, and `ship` wants a gate of every part. A document is
+    what `main`'s own list calls one too (`mains_docs`): no commit calls its code that, and so needs no test."""
+    docs = config.get("docs_only", DEFAULTS["docs_only"]) or []
+    mains, known = config.get("mains_docs", docs) or [], [g for globs in owned for g in globs]
+    return [f for f in files if not matches(f, known) and not (matches(f, docs) and matches(f, mains))]
 
 
 # ---------------------------------------------------------------- plan
@@ -447,7 +491,7 @@ def against(found: list[dict]) -> list[dict]:
 
 def outdone(path: Path) -> bool:
     """Whether the passed result `path` is not the commit's last word: a red of the commit is open (`against`), or one,
-    an old one too, was found after the result's run had begun, by the count of the reds it knew (`reds_before`, its own
+    an old one too, was found after the result's gate was planned, by the count of the reds it knew (`reds_before`, its own
     old ones in it): a clock may be set back, and the count never stands still, as closed ones count too. False
     for a result that did not pass: it says so itself."""
     try:

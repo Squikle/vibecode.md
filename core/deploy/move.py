@@ -1,116 +1,64 @@
-"""`kit move <project>`: one command from the older kit to this one. `--dry-run` says what the owner loses, what is carried over
-and what stays. The move itself stops at the first thing that is wrong and says where the project stands; the same command
-goes on from there."""
+"""`kit move <project> --dry-run`: what the owner of a project with the older kit loses, what is to be carried over by hand and what stays. The
+move itself goes by a page, `guide/move.md`: without `--dry-run` such a project is refused, as what
+it carried over would land where the hidden folder never looks. `--undo` brings back what the real move of an earlier kit left half out."""
 import contextlib
 import datetime
-import io
 import json
 import os
 import re
-import sys
-import tempfile
 from pathlib import Path
 
 import common
-from deploy import deploy, look, older, remove
-from deploy.look import KIT, ask
+from deploy import back as way
+from deploy import deploy, grown, look, older, once, remove
 
+PAGE = common.HERE / "guide" / "move.md"
 NAMES = {"pi": "pi", "claude": "Claude Code", "opencode": "OpenCode"}
 
 
-def move(project, dry=False, leave=False):
+def move(project, dry=False, leave=False, undo=False, models=(), branch=None, off=(), keep=(), past=()):
     top = deploy.enter(project)
+    if undo:
+        remove._idle(top)
+        return older.undo(top, dry, past)
     if look.is_kit(top):
         common.refuse(f"{top} is the kit itself", "name another project", 2)
-    if older.stands(top):
+    if said := older.halted(top):
+        if models and [*models] != (had := said.get("models", [])):  # what lies there half is of the other ones
+            common.refuse(f"a move with {' '.join(f'--model {x}' for x in had) or 'no --model'} was cut off here", f"{_call('move', top)} --undo, then run this again")
+        if branch and branch != said.get("with"):
+            common.refuse(f"a move {'with ' + said['with'] if said.get('with') else 'without --with'} was cut off here", f"{_call('move', top)} --undo, then run this again")
+        branch = said.get("with")
+        if not dry:
+            common.refuse(f"a move was cut off here, and none goes on: {top.name} moves by a page", f"{_call('move', top)} --undo, then {PAGE}")
+        remove._idle(top)
+        if taken := older.bring_back(top, dry, past):
+            print(f"A move was cut off here, and a commit since then took {len(taken)} files of the older kit along. This brings them back, "
+                  f"in a commit, and then the older kit as it was: {_call('move', top)} --undo\nThe files: {', '.join(taken)}\nNothing was changed.")
+            return 0
+    between = remove._tag(top) and way.between(top, remove.START)  # that run took the older kit out
+    if not between and ((own := grown.stands(top)) or older.stands(top)):
         chats, seat = _chats(top)
         remove._idle(top)
-        plan = older.plan(top)
-        kit, _, _, files = look.source(None)
+        source = kit, _, _, files = look.source(None)
+        if (off or keep) and not own:
+            common.refuse("--off and --keep are for a project that made its agents itself", "leave them away", 2)
+        plan = grown.plan(top, models, files, branch, off, keep) if own else older.plan(top, models, branch)
+        again = "".join(f' {word} "{x}"' for word, some in (("--model", models), ("--with", [branch] * bool(branch)), ("--off", off), ("--keep", keep), ("--past-hook", past)) for x in some)
         deploy.before_first(top, kit, files, plan.drop)
+        deploy.models_there(files, json.loads(plan.put[".kit/kit.json"]))
         _show(plan, chats, seat)
+        if plan.open:
+            common.refuse(*once.asks(plan.open))
+        deploy.hooks_first(top, plan.work["tree"], source, past)
         if dry:
-            print(f"\nNothing was changed. To do it: {_call('move', top)}" + " --leave-chats" * (seat != "opencode"))
+            print(f"\nNothing was changed. To do it: {PAGE}. This look again: {_call('move', top)} --dry-run{again}" + " --leave-chats" * (seat != "opencode"))
             return 0
         if seat != "opencode" and not leave:
             common.refuse(f"this project was worked on in {NAMES[seat]}, and the new kit works in OpenCode only",
-                          f"if that is right for you: {_call('move', top)} --leave-chats")
-        print()
-        older.take_out(plan)
-    elif dry:
-        print(f"No older kit in {top.name}. The move would " + (
-            "test the project and turn the new kit on" if look.committed(top) else "put the new kit in, test the project and turn it on"))
-        return 0
-    return _in(top)
-
-
-def _in(top):
-    if not look.committed(top) or look.unsaved(top, look.in_head(top), look.compare(top, look.committed(top))[1]):
-        print("2/5 Putting the new kit in, up to 2 minutes.", flush=True)
-        code, said = _quietly(deploy.deploy, top)
-        if code:
-            guards = "guard not loaded" in said
-            return _stop(top, "OpenCode runs, and has not taken up the new guards" if guards else said,
-                         "the new kit is in, and does nothing by itself yet" if look.committed(top) else
-                         "the older kit is out and the new one is not in. Your own files are as they were",
-                         "close OpenCode, then " * guards)
-    print("3/5 Checking it.", flush=True)
-    code, said = _quietly(look.status, top)
-    if code:
-        return _stop(top, said, "the new kit is in, and does nothing by itself yet")
-    parts = (common.read(top / ".kit/ci.json") or {}).get("parts")
-    if parts:
-        print(f"4/5 Running your tests ({', '.join(str(part.get('name')) for part in parts)}). This takes as long as they take.", flush=True)
-        done = common.run(_kit(top, "gate", "run", "main"), 7200, cwd=top)
-        if done.returncode:
-            lines = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()]
-            return _stop(top, "your tests are not green: " + (lines[-1] if lines else f"exit {done.returncode}"),
-                         "the new kit is in, and does nothing by itself yet", "repair the tests, then ")
-    else:
-        print("4/5 No tests: the project names none. Tell the coordinator how it is tested; until then no work gets into main.")
-    print("5/5 Turning it on.", flush=True)
-    done = common.run(_kit(top, "tick", "mode", "all", "live"), 300, cwd=top)
-    if done.returncode:
-        return _stop(top, (done.stderr or done.stdout).strip(), "the new kit is in and tested, and does nothing by itself yet")
-    _list(top)
-    print(f"\nDone: {top.name} works with the new kit{'' if parts else ', without tests so far'}.\n"
-          "It is the same project, with its files and its history. Only the chat is new: ask it \"where were we?\".\n"
-          "To open it, type vibecode in this folder.")
-    return 0
-
-
-def _list(top):
-    """Into the list of projects that `vibecode` offers from any folder. A copy among the temporary files is no project."""
-    if Path(tempfile.gettempdir()).resolve() in top.parents:
-        return
-    there = common.HERE.parent / "skills/vibecode/scripts"
-    if (there / "projects.py").is_file():
-        common.run([sys.executable, "-I", "-X", "utf8", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import projects; "
-                    "projects.remember(sys.argv[2])", there, top], 60)
-
-
-def _stop(top, why, state, first=""):
-    print(f"\nSTOPPED: {' '.join(why.split())}\nWhere {top.name} stands: {state}.\nTo go on: {first}{_call('move', top)}\n"
-          f"To go back: {_call('deploy', top)} --remove", file=sys.stderr)
-    return 1
-
-
-def _quietly(act, *args):
-    """(exit code, what it printed): its lines are for who works on the kit."""
-    said = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
-            code = act(*args)
-    except common.Refused as e:
-        if git := re.match(r"(?s)git ([a-z-]+) .*?: (.+)", e.why):  # its own words, without a call and warnings that name every file
-            lines = [line for line in git[2].splitlines() if line.strip() and not line.startswith("warning: ")]
-            return e.code, f"git {git[1]} said: {' '.join(lines[-5:] or [git[2]])}"
-        return e.code, f"{e.why}. What helps: {e.fix}"
-    return code, said.getvalue()
-
-
-def _kit(top, *args):
-    return [sys.executable, "-I", "-X", "utf8", top / KIT / "kit.py", *args]
+                          f"if that is right for you: {_call('move', top)}{again} --leave-chats")
+        common.refuse(f"{top.name} has the older kit, and this command would write its settings where the new one never looks", f"go by the page {PAGE}")
+    common.refuse(f"no older kit in {top.name}, so there is nothing to look at", f"to put the new kit in: {_call('deploy', top)}")
 
 
 def _call(word, top):
@@ -145,12 +93,14 @@ def _typed(at):
 def _show(plan, chats, seat):
     if seat != "opencode":
         print(f"This project was worked on in {NAMES[seat]}. The new kit works in OpenCode only: from now on you open it there.\n")
-    print(f"{plan.top.name}: from the older kit to the new one\n\nWHAT YOU LOSE")
+    print(f"{plan.top.name}: from the older kit to the new one\n\nWHERE YOUR CODE GOES")
+    print(*(f"- {row}" for row in plan.goes), "\nWHAT YOU LOSE", sep="\n")
     for tool, (many, last) in chats.items():
         when = datetime.date.fromtimestamp(last).isoformat()
         print(f"- {many} chat{'s' * (many > 1)} in {NAMES[tool]}, the newest of {when}: they stay "
               + ("in OpenCode's list, but the work goes on in a new coordinator chat" if tool == "opencode" else
                  f"on this computer, and {NAMES[tool]} still opens them, but the work goes on in a new chat in OpenCode"))
-    for title, rows in (("", plan.lost), ("CARRIED OVER", plan.carried), ("STAYS AS IT IS", plan.stays)):
-        print(*([f"\n{title}"] if title else []), *(f"- {row}" for row in rows), sep="\n")
-    print(f"\n{len(plan.drop)} files of the older kit go. Each file as it was stays in git: git show {remove.START}:<file>")
+    for title, rows in (("", plan.lost), ("CARRY OVER BY HAND (this look writes nothing)", plan.carried), ("SWITCHED OFF", plan.off), ("STAYS AS IT IS", plan.stays)):
+        if rows or title != "SWITCHED OFF":
+            print(*([f"\n{title}"] if title else []), *(f"- {row}" for row in rows), sep="\n")
+    print(f"\n{len(plan.drop - {*plan.put})} files of {'its own' if plan.version == grown.Grown.version else 'the older kit'} go. Each file as it was stays in git: git show {remove.START}:<file>")

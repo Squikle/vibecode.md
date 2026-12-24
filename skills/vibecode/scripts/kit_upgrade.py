@@ -427,6 +427,7 @@ def main(argv: list) -> int:
         print("\n".join(kit_fixes.missing(target, new) + [machine(target)]))
         behind, _, missing = counts(rows)
         return 1 if behind or missing or rec is None else 0
+    print("This renews the older kit. The way to the new one, for an agent asked to update a project: https://github.com/Squikle/vibecode.md/blob/main/UPDATE.md")
     apply_it = "--apply" in opts
     print("applied:" if apply_it else "plan only, nothing changed (--apply writes it):")
     park, take, keep = f".work/kit-upgrade/{version()}/", "--take-kit" in opts, "--keep-mine" in opts

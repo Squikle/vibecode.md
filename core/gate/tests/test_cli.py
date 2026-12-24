@@ -43,6 +43,9 @@ class Project(unittest.TestCase):
         cls.main.git("symbolic-ref", "HEAD", f"refs/heads/{cls.BRANCH}")
         shutil.copytree(GATE, cls.main.root / "kit/gate", ignore=shutil.ignore_patterns("tests", "__pycache__"))
         shutil.copy(GATE.parent / "common.py", cls.main.root / "kit")
+        shutil.copy(GATE.parent / "kit.py", cls.main.root / "kit")
+        for part in ("roles", "engine", "deploy"):  # `ship` asks the first two whose words it goes by, and `roles` needs the third
+            shutil.copytree(GATE.parent / part, cls.main.root / "kit" / part, ignore=shutil.ignore_patterns("tests", "__pycache__"))
         cls.main.commit("start", {".gitignore": "kit/\n.work/\n", "t.py": suite(False), ".kit/ci.json": ci("t.py")})
 
     def lane(self, name: str, files: dict) -> Repo:
@@ -194,6 +197,7 @@ sys.exit(cli.main(sys.argv[1:]))"""
                 gate = subprocess.Popen([*self.kit(), "run", sha], cwd=lane.root, env={**os.environ, "PIDS": str(folder)},
                                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 self.addCleanup(gate.stdout.close)
+                self.addCleanup((folder / "go.txt").touch)  # the second part waits for it, also when this test fails
                 self.assertTrue(self.until((folder / "in.txt").exists, 30), "the second part did not start")
                 pid = int((folder / "left.txt").read_text())
                 self.assertTrue(core.alive(pid), "it ended before the gate")
@@ -365,6 +369,31 @@ class FirstBatch(Project):
                 lane.commit("the parts", {".kit/ci.json": json.dumps(example)})
                 code, out, err = self.gate(lane.root, "run", "HEAD")
                 self.assertEqual((code, " GREEN " in out), (0, True), out + err)
+
+
+class WhoShips(Project):
+    def test_an_agent_ships_only_with_the_owners_word(self):
+        """Theirs is looked up; `ship: auto`, said once for all, is how the tick's own push goes. At their own keyboard they need none."""
+        put = lambda name, what: ((self.main.root / name).parent.mkdir(parents=True, exist_ok=True), (self.main.root / name).write_text(json.dumps(what), encoding="utf-8"))
+        put(".kit/kit.json", {"engine": "fake", "ship": "auto"}), put(".work/kit/fake.json", {"sessions": [], "messages": {}})
+        sha = self.main.git("rev-parse", "HEAD")
+        for more, word, agent, why in (((), None, True, "without the owner's words"), (("--words", "ship it now"), None, True, "did not write 'ship it now'"),
+                                       (("--words", "ship it now"), "auto", True, "did not write 'ship it now'"), ((), "request", True, "without the owner's words"),
+                                       ((), "auto", True, None), ((), None, False, None)):
+            with self.subTest(more=more, word=word, agent=agent):
+                put(".work/kit/owner.json", {"set": {"ship": {"value": word}} if word else {}})
+                with mock.patch.dict(os.environ, {"KIT_FAKE": "1", **({"OPENCODE_SESSION_ID": "ses_x"} if agent else {})}):
+                    code, out, err = self.gate(self.main.root, "ship", sha, *more)
+                if why:
+                    self.assertEqual((code, out, why in err), (2, "", True), err)
+                else:
+                    self.assertEqual(out.startswith(f"SHIP {sha[:8]} "), True, out + err)
+        put(".work/kit/owner.json", {"set": {}})
+        for what, by in (("the file by its path", ("gate.py", "ship")), ("an option before the word", ("cli.py", "--config", ".kit/ci.json", "ship"))):
+            with self.subTest(what):
+                done = subprocess.run([sys.executable, "-I", "-X", "utf8", self.main.root / "kit/gate" / by[0], *by[1:], sha], cwd=self.main.root, capture_output=True, text=True,
+                                      encoding="utf-8", env={**os.environ, "KIT_FAKE": "1", "OPENCODE_SESSION_ID": "ses_x"}, timeout=60)
+                self.assertEqual((done.returncode != 0, done.stdout, "without the owner's words" in done.stderr), (True, "", True), done.stderr)
 
 
 class Master(Project):

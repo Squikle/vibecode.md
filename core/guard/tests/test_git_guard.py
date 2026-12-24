@@ -221,7 +221,12 @@ class Guard(unittest.TestCase):
               "git -C docs switch main; git commit -m x", "git switch main; git -C docs commit -m x", "cd docs; git switch main; cd ..; git commit -m x",
               "git -C $x switch main; git commit -m x", "git worktree add ../w main; git -C ../w commit -am x", "git worktree add ../w main; cd ../w; git commit -m x",
               "git worktree add ../w main && git -C ../w/docs commit -m x", "git worktree add ../main; git -C ../main commit -m x",
-              "git worktree add ../w feat; git -C ../w switch main; git -C ../w commit -m x", "git -C ../lane switch main; git -C ../lane commit -m x")],
+              "git worktree add ../w feat; git -C ../w switch main; git -C ../w commit -m x", "git -C ../lane switch main; git -C ../lane commit -m x",
+              # `--` ends the options of `switch`, a file follows it only for `checkout`; the value of an option is no branch and no folder
+              "git switch -- main; git commit -m x", "git switch -q -- main; git commit -am x", "git switch --conflict merge main; git commit -m x",
+              "git worktree add --lock --reason why ../w main; git -C ../w commit -m x",
+              # `-B` puts a branch that is there already into the new tree
+              *(f"git worktree add {b} ../w; git -C ../w commit -m x" for b in ("-B main", "-Bmain", "-fB main", "-B $b")))],
             *[(c, not_ff) for c in ("git switch main; git cherry-pick feat", "git switch main; git revert HEAD", "git switch main; git am x.patch",
               "git switch main; git merge feat", "git switch main; git reset --hard feat", "git worktree add ../w main; git -C ../w merge feat")],
             *[(c, PASS) for c in ("git switch -c y; git commit -m x", "git switch -c y main; git commit -m x", "git checkout -b y main; git commit -m x",
@@ -230,7 +235,10 @@ class Guard(unittest.TestCase):
               "git switch --detach main; git commit -m x", "git checkout --detach main; git commit -m x", "git switch main; git reset", "git switch main; git reset HEAD", "git switch main; git reset main", "git switch main; git status",
               "git commit -m 'git switch main; git commit'", "git worktree add ../w main; git commit -m x", "git worktree add -b y ../w main; git -C ../w commit -m x",
               "git worktree add ../w feat; git -C ../w commit -m x", "git -C ../lane switch main; git commit -m x", "git switch main; git -C ../lane commit -m x",
-              "git clone . ../c; git -C ../c switch main; git -C ../c commit -m x")],
+              "git clone . ../c; git -C ../c switch main; git -C ../c commit -m x",
+              "git switch main; git switch -- feat; git commit -m x", "git switch -c y -- main; git commit -m x", "git switch --detach -- main; git commit -m x",
+              "git checkout -- main; git commit -m x", "git worktree add ../w main; git -C ../other commit -m x", "git switch --conflict merge feat; git commit -m x",
+              "git worktree add -B y ../w main; git -C ../w commit -m x")],
         ]
         self.git("worktree", "add", "-q", "-b", "lane", str(self.tmp / "lane"))
         who = ("builder", "reviewer", "coordinator", "general")
@@ -243,14 +251,146 @@ class Guard(unittest.TestCase):
         self.git("switch", "-q", "main")
         self.git("switch", "-q", "work")
         said = guard_run.judge(self.root, guard_run.table(self.tmp, roles), [{"agent": "builder", "command": f"git {c}; git commit -m x"}
-                                                                            for c in ("switch -", "checkout '@{-1}'")])
-        self.assertEqual([s.startswith(went) for s in said], [True, True], said)
+                                                                            for c in ("switch -", "switch -- -", "checkout '@{-1}'", "switch @{-1}", "switch -q @{-1}", "switch @\\{-1\\}")])
+        self.assertEqual([s.startswith(went) for s in said], [True] * 6, said)
+
+    def test_a_cd_into_a_folder_that_is_not_there_goes_nowhere(self):
+        lane = self.tmp / "lane"
+        self.git("branch", "feat")
+        self.git("worktree", "add", "-q", "-b", "lane", str(lane))
+        for at in (self.root, lane):
+            (at / "a.js").write_text("a\n", encoding="utf-8")
+            self.git("add", "a.js", at=at)
+        on, not_ff, went = f"main-guard: `{self.root}` is on `main`, where this role", f"main-guard: `{self.root}` is on `main`, where a branch", "main-guard: this call goes to `main`"
+        rows = [
+            *[(c, self.root, on) for c in ("cd ../gone; git commit -m x", "cd ../gone\ngit add -A\ngit commit -m x", "Set-Location ../gone; git add -A; git commit -m x",
+              "pushd ../gone; git commit -m x", "pushd ../lane; pushd ../gone; popd; git commit -m x", "pushd ../gone; popd; git commit -m x", "cd ../gone/a; cd ../b; git commit -m x", "cd a.js; git commit -m x", "cd ../lane; cd ../r; cd ../gone; git commit -m x",
+              # nothing before the `cd` makes a folder there
+              "echo hi; cd ../gone; git commit -m x", "ls; git status; $x = 'y'; cd ../gone; git commit -m x", "git checkout -q feat -- .; cd ../gone; git commit -m x",
+              "cd ../gone; mkdir y; git commit -m x",
+              # nor does a git call that reads or commits in another tree
+              "git -C ../lane status; cd ../gone; git commit -m x", "git -C ../lane add a.js; git -C ../lane commit -m y; cd ../gone; git commit -m x")],
+            ("cd ../gone; git merge feat", self.root, not_ff), ("cd ../gone; git cherry-pick feat", self.root, not_ff),
+            *[(c, lane, went) for c in ("cd ../gone; git switch main; git commit -m x", "git switch main; cd ../gone; git commit -m x")],
+            *[(c, self.root, PASS) for c in ("mkdir ../x; cd ../x; git init; git commit -m x", "mkdir -p ../x && cd ../x && git init && git commit -m x", "$null = New-Item -ItemType Directory ../x; cd ../x; git init; git commit -m x",
+              "(mkdir ../x); cd ../x; git init; git commit -m x", "cp -r ../lane ../x; cd ../x; git commit -m x", "python make.py; cd ../x; git commit -m x", "mkdir ../x; git status; cd ../x; git init; git commit -m x",
+              "git worktree add ../x feat; cd ../x; git commit -m x", "git worktree add -b y ../x; cd ../x; git add -A; git commit -m x", "git clone . ../x; cd ../x; git switch -c y; git commit -m x",
+              "git -C ../lane switch feat; cd ../lane/new; git commit -m x", "cd ../lane; git commit -m x", "cd ../lan*; git commit -m x", "cd ../gone; cd ../lane; git commit -m x", "pushd ../lane; git commit -m x; popd",
+              "cd ../gone; git status", "cd ../gone || mkdir ../gone; cd ../gone; git init; git commit -m x")],
+            ("cd ../gone; git commit -m x", lane, PASS), ("cd ../gone; git add -A; git commit -m x", lane, PASS),
+            ("pushd web; npm test; popd; git add -A; git commit -m x", lane, PASS), ("Push-Location web; ls; Pop-Location; git commit -m x", lane, PASS),
+        ]
+        roles = {n: {**guard_run.ROLES.get(n, {}), "main_commit": [], "git_argv": [], "delete_guard": False} for n in ("builder", "reviewer", "coordinator")}  # this wall alone
+        calls = [{"agent": a, "command": c, "workdir": str(at)} for c, at, _ in rows for a in roles]
+        wants = [want for *_, want in rows for _ in roles]
+        for call, want, got in zip(calls, wants, guard_run.judge(self.root, guard_run.table(self.tmp, roles), calls), strict=True):
+            with self.subTest(**call):
+                self.assertTrue(got.startswith(want) if want else got == "", got)
+                self.assertEqual("no such folder" in got, want in (on, not_ff), got)
+
+    def test_a_folder_the_call_makes_belongs_to_the_tree_it_lies_in(self):
+        lane = self.tmp / "lane"
+        self.git("branch", "feat")
+        self.git("worktree", "add", "-q", "-b", "lane", str(lane))
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "a.md").write_text("a\n", encoding="utf-8")
+        self.git("add", "docs/a.md")
+        self.git("commit", "-q", "-m", "docs")  # a clean tree: the guard finds no file to name but the new folder
+        on, not_ff, went = f"main-guard: `{self.root}` is on `main`, where this role", f"main-guard: `{self.root}` is on `main`, where a branch", "main-guard: this call goes to `main`"
+        on_docs = f"main-guard: `{self.root / 'docs'}` is on `main`, where this role"
+        end = "git add .; git commit -m x"
+        rows = [
+            *[(c, self.root, on) for c in (f"mkdir new; cd new; {end}", "mkdir -p new/a && cd new/a && git add . && git commit -m x", f"md new; Set-Location new; {end}", f"MKDIR new; pushd new; {end}",
+              f"New-Item -ItemType Directory new; cd new; {end}", f"$null = New-Item -ItemType Directory -Force -Path new; cd new; {end}", f"ni new -ItemType Directory | Out-Null; cd new; {end}",
+              f"if (-not (Test-Path new)) {{ mkdir new }}; cd new; {end}", f"[ -d new ] || mkdir new; cd new; {end}", f"test -d new || mkdir new; cd new; {end}", f"mkdir new; cd new; echo hi > a.js; touch b.js; {end}",
+              f"mkdir new; Set-Content new/a.js x; cd new; {end}", "mkdir new; git -C new add .; git -C new commit -m x", "mkdir new; cd new; git commit -am x", "mkdir new; cd new; git commit -m x a.js",
+              f"mkdir ../r/new; cd ../r/new; {end}", f"if (!(Test-Path new)) {{ mkdir new }}; cd new; {end}")],
+            *[(c, self.root, on_docs) for c in (f"mkdir docs/new; cd docs; cd new; {end}", "mkdir docs/new; cd docs/new; git commit -m x a.js", "mkdir docs/new; cd docs/new; git commit -m x ../../a.js")],
+            ("mkdir new; cd new; git merge feat", self.root, not_ff), ("mkdir new; cd new; git reset --hard feat", self.root, not_ff),
+            ("mkdir new; cd new; git switch main; git commit -m x", lane, went), ("git switch main; mkdir new; cd new; git commit -m x", lane, went),
+            *[(c, self.root, PASS) for c in (f"mkdir new; cd new; git init; {end}", f"mkdir -p new && cd new && git init -q && {end}", f"$null = New-Item -ItemType Directory new; cd new; git init; {end}", f"git init new; cd new; {end}", f"git init new; mkdir y; cd new; {end}",
+              f"git clone ../lane new; cd new; git switch -c y; {end}", f"mkdir new; git worktree add new/w feat; cd new/w; {end}", f"git worktree add ../w; cd ../w; {end}", f"mkdir ../w; git worktree add ../w feat; cd ../w; {end}",
+              f"mkdir ../lane/new; cd ../lane/new; {end}", f"mkdir new; cd ../lane; {end}", f"mkdir new; {end.replace('git', 'git -C ../lane')}", f"New-Item -ItemType Junction new -Target ../lane; cd new; {end}",
+              f"mkdir ../x; cd ../x; {end}", "mkdir new; cd new; git status")],
+            (f"mkdir new; cd new; {end}", lane, PASS), (f"mkdir -p docs/a/b; cd docs/a/b; {end}", lane, PASS),
+        ]
+        roles = {n: {"main_commit": [], "main_merge_ff_only": True, "git_argv": [], "delete_guard": False} for n in ("builder", "reviewer", "coordinator")}  # this wall alone
+        calls = [{"agent": a, "command": c, "workdir": str(at)} for c, at, _ in rows for a in roles]
+        # a role that commits `docs/` by hand does so from a new folder there as well, and nothing else
+        roles["docs"] = {**roles["builder"], "main_commit": ["docs/"]}
+        calls += [{"agent": "docs", "command": c} for c in (f"mkdir docs/new; cd docs/new; {end}", "mkdir docs/new; cd docs/new; git commit -m x a.md", "mkdir docs/new; cd docs/new; git commit -m x ../a.md",
+                                                           f"mkdir new; cd new; {end}", "mkdir docs/new; cd docs/new; git commit -m x ../../a.js")]
+        wants = [want for *_, want in rows for _ in range(3)] + [PASS] * 3 + [on, on_docs]
+        for call, want, got in zip(calls, wants, guard_run.judge(self.root, guard_run.table(self.tmp, roles), calls), strict=True):
+            with self.subTest(**call):
+                self.assertTrue(got.startswith(want) if want else got == "", got)
+
+    def test_what_a_call_writes_and_then_commits_counts_by_the_name_it_stages(self):
+        lane = self.tmp / "lane"
+        self.git("branch", "feat")
+        self.git("worktree", "add", "-q", "-b", "lane", str(lane))
+        (self.root / "docs").mkdir()
+        for name in ("docs/a.md", "k.js"):
+            (self.root / name).write_text("a\n", encoding="utf-8")
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "docs")  # a clean tree: git names no file before the call has run
+        end, on = "git commit -m x", f"main-guard: `{self.root}` is on `main`, where this role commits by hand only "
+        at_docs = on.replace(str(self.root), str(self.root / "docs"))
+        rows = [  # the call, the file its refusal names, a refusal also for a role that commits `docs/` by hand
+            *[(f"{c}; {end}", name, True) for c, name in (("echo hi > b.js; git add .", "."), ("Set-Content b.js hi; git add b.js", "b.js"), ("echo hi | tee b.js; git add ./b.js", "b.js"),
+              ("python make.py; git add -A", "any changed file"), ("python make.py; git add -u", "any changed file"), ("python make.py; git add docs/a.md b.js", "b.js"),
+              ("python make.py; git add docs/a.md; git add b.js", "b.js"), ("python make.py; git add docs/../b.js", "b.js"), ("python make.py; git add ..b.js", "..b.js"), ("python make.py; git add $f", "$f"), ("$f = 'b.js'; python make.py; git add $f", "b.js"),
+              ("python make.py; git -C docs add ../b.js", "b.js"), ("python make.py; git add docs/a.md --pathspec-from-file=l", "any changed file"), ("cd ../gone; echo hi > b.js; git add b.js", "b.js"),
+              ("mkdir b; echo hi > b/c.js; git add b", "b"), ("git rm -q k.js", "k.js"), ("git mv docs/a.md l.js", "l.js"), ("git checkout feat -- k.js", "k.js"), ("git checkout feat k.js", "k.js"),
+              ("git restore -s feat -S .", "any changed file"), ("git apply --index p", "any changed file"), ("git apply -3 p", "any changed file"), ("git stash pop --index", "any changed file"),
+              ("git update-index --add b.js", "any changed file"))],
+            ("echo hi > b.js; git add b.js; git commit -m x docs/a.md", "docs/a.md", False),  # by path: that file alone
+            ("echo hi > k.js; git commit -am x", "any changed file", True), ("python make.py && git commit --all -m x", "any changed file", True),
+            *[(f"{c}; {end}", name, False) for c, name in (("python make.py; git add docs/a.md", "docs/a.md"), ("echo hi > docs/b.md; git add docs", "docs"), ("python make.py; git add -A docs/", "docs"),
+              ("$f = 'docs/b.md'; echo hi > $f; git add $f", "docs/b.md"), ("mkdir docs/n; echo hi > docs/n/a.md; git -C docs/n add a.md", "docs/n/a.md"), ("git checkout -q main; echo hi > docs/b.md; git add docs/b.md", "docs/b.md"), ("git rm -q docs/a.md", "docs/a.md"),
+              (f"python make.py; git add '{self.root / 'docs' / 'a.md'}'", "docs/a.md"))],
+            *[(c, None, False) for c in (f"git status; git add .; {end}", f"git diff | head; git add -A; {end}", f"python make.py; {end}", f"cd ../lane; echo hi > b.js; git add .; {end}",
+              "echo hi > b.js; git -C ../lane add .; git -C ../lane commit -m x", f"git -C ../lane add b.js; git -C ../lane rm k.js; {end}", f"git checkout -- k.js docs/a.md; {end}", f"git checkout -b y main; {end}",
+              f"git restore k.js; {end}", f"git restore -S k.js; {end}", f"git apply p; git stash pop; {end}", "python make.py; git add b.js; git status", f"python make.py; {end}; git add b.js")],
+        ]
+        rows += [(f"cd docs; echo hi > n.md; git add .; {end}", "docs", False), (f"cd docs; python make.py; git add ../b.js; {end}", "b.js", True)]
+        none = {"main_merge_ff_only": True, "git_argv": [], "delete_guard": False}  # this wall alone
+        roles = {"builder": {**none, "main_commit": []}, "docs": {**none, "main_commit": ["docs/"]}}
+        calls = [{"agent": a, "command": c} for c, *_ in rows for a in roles]
+        wants = [name if a == "builder" or both else None for _, name, both in rows for a in roles]
+        for call, name, got in zip(calls, wants, guard_run.judge(self.root, guard_run.table(self.tmp, roles), calls), strict=True):
+            with self.subTest(**call):
+                self.assertTrue(got.startswith((on, at_docs)) if name else got == "", got)
+                self.assertIn(f" {name} " if name else "", f" {got.split(', not ')[-1].split('. A lane')[0]} ")
+
+        # a call that leaves `main` before it commits is told to do that in a call of its own, one that stays there is not
+        (self.root / "w").mkdir()
+        rest = f"echo hi > b.js; git add .; {end}"
+        rows = [
+            *[(c, True) for c in (*(f"{c}; {rest}" for c in ("git switch -c y", "git checkout -q -b y", "git switch feat", "git switch --detach", "git switch -c $n", "git switch $n", "git switch -c y; mkdir new; cd new",
+              "git switch main; git switch -c y", "git worktree add -b y w; cd w")), "git switch -c y && echo hi > b.js && git add -A && git commit -m x", "git checkout -b y; python make.py; git commit -am x")],
+            *[(f"{c}; {rest}", False) for c in ("git status", "git switch main", "git switch nope", "git switch -c y; git switch main", "git switch -c y; git switch -", "git -C ../lane switch -c y", "git worktree add -b y ../w")],
+            (f"git worktree add -b y ../w; cd ../w; {rest}", None),
+        ]
+        judge = lambda cs: guard_run.judge(self.root, guard_run.table(self.tmp, roles), [{"agent": "builder", "command": c} for c in cs])
+        for (call, told), got in zip(rows, judge([c for c, _ in rows]), strict=True):
+            with self.subTest(call=call):
+                self.assertTrue(got == "" if told is None else "is on `main`, where this role commits by hand only " in got, got)
+                self.assertEqual("goes in a call of its own, first" in got, bool(told), got)
+        self.git("switch", "-q", "-c", "y")
+        self.assertEqual(judge([rest]), [""])  # the way it is told
 
     def test_a_git_that_gives_no_answer_opens_no_way_to_main(self):
         self.git("switch", "-q", "-c", "work")
         lane, bare = self.tmp / "lane", self.tmp / "none"
         self.git("worktree", "add", "-q", str(lane), "main")
         bare.mkdir()
+        (lane / "src").mkdir()
+        link(self.tmp / "linked", lane / "src")
+        self.addCleanup(lambda at=self.tmp / "linked": os.unlink(at) if at.is_symlink() else os.rmdir(at))
+        (self.tmp / "stray" / ".git").mkdir(parents=True)  # git takes an empty `.git` for none
+        (self.tmp / "stray" / "new").mkdir()
+        (self.root / "nest" / ".git").mkdir(parents=True)  # one inside a repository: git goes on upward, to `main`
         (lane / "x.js").write_text("x\n", encoding="utf-8")
         subprocess.run(["git", "-C", str(lane), "add", "x.js"], check=True)
         went, on, again = "main-guard: this call goes to `main`", f"main-guard: `{lane}` is on `main`", "main-guard: git gave this check no answer"
@@ -263,6 +403,9 @@ class Guard(unittest.TestCase):
             *[(c, self.root, top, how, 99, again) for how in lost for c in ("git switch main; git commit -m x", "git switch main; git merge feat")],
             *[(f"git {c}; git commit -m x", self.root, before, how, 99, again) for how in ("ETIMEDOUT", "EAGAIN", 3221225794, "nothing") for c in ("switch -", "checkout '@{-1}'")],
             ("git switch -; git commit -m x", self.root, before, 128, 99, went),  # no branch before it, or no reflog: it counts as `main`
+            ("git commit -m x", self.tmp / "linked", head, 128, 99, again), ("git commit -m x", self.root / "nest", head, 128, 99, again),
+            ("git commit -m x", self.root, head, "hang", 99, again),
+            *[(c, self.tmp / "stray" / "new", "nosuch", 1, 0, PASS) for c in ("git init; git add .; git commit -m x", "git commit -m x")],
             # one failure is asked again, and the answer stands
             *[("git commit -m x", lane, head, how, 1, on) for how in lost], *[("git commit -m x", self.root, head, how, 1, PASS) for how in lost],
             *[("git switch -; git commit -m x", self.root, q, "ETIMEDOUT", 1, went) for q in (top, before)],
@@ -314,6 +457,11 @@ class Guard(unittest.TestCase):
                 with self.subTest(who=name, command=command):
                     self.assertTrue(got.startswith(want) if want else got == "", got)
                     self.assertTrue(not got or "fix: " in got or "owner" in got or "write" in got or "deletes in" in got, got)
+        unread = [call(c, fail={"on": "worktree list", "how": how}) for how in (1, "ETIMEDOUT")
+                  for c in ("rm nested/src/a.js", "rm src/a.js", "rm -rf {lane}", "rm {lane}/src/a.js")]  # which trees there are is not known then
+        for ask, got in zip(unread, guard_run.judge(self.root, guard_run.TABLE, unread), strict=True):
+            with self.subTest(ask):
+                self.assertTrue(got.startswith("delete-guard"), got)
 
     def test_a_session_counts_as_the_owners_chat_only_when_it_is_read_as_one(self):
         run = """const { plugin } = await import(process.argv[1]), [root, roles] = process.argv.slice(2), said = []
@@ -416,6 +564,11 @@ console.log(JSON.stringify(said))"""
             with self.subTest(text=text):
                 self.assertEqual([bool(s) for s in said], [closed, closed, True], said)
                 self.assertTrue(not closed or all("the owner puts .kit/kit.json right" in s for s in said), said)
+        for part, why in (({"constructor": {}}, "a name is small letters"), ({"toString": {}}, "a name is small letters"),
+                          *[({"builder": {"deny": d}}, "`deny` holds tools") for d in ("npm ci", {}, None)]):
+            kit.write_text(json.dumps({"roles": part}), encoding="utf-8")
+            with self.subTest(part=part):
+                self.assertIn(why, guard_run.judge(self.root, roles, [docs], kit)[0], "the refusal tells the owner what to put right")
 
     def test_the_hooks_keep_what_kit_deploy_remove_finds_them_by(self):
         """`kit deploy --remove` (`core/deploy/remove.py`) knows a hook of the kit by the path in its text, compares it with
@@ -428,8 +581,20 @@ console.log(JSON.stringify(said))"""
                                file.as_uri()], check=True, capture_output=True, text=True, encoding="utf-8", timeout=60)
         texts = json.loads(done.stdout)
         self.assertEqual({n: (hooks / n).read_bytes().decode("utf-8") for n in texts}, texts)
-        self.assertEqual(["tools/kit/guard/main_hook.mjs" in t for t in texts.values()], [True, True])
+        self.assertEqual(["tools/kit/guard/main_hook.mjs" in t for t in texts.values()], [True, True, True])
         self.assertEqual((hooks / "pre-push.main-chained").read_text(encoding="utf-8"), "#!/bin/sh\n# his\n")
+
+    def test_the_line_in_a_refusal_ends_the_merge_that_it_left_open(self):
+        """git keeps the merge of a refused `git pull` open, and `kit pull` waits for that."""
+        run = lambda *a: subprocess.run(a, cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.git("switch", "-q", "-c", "theirs"), (self.root / "their.js").write_text("x", "utf-8"), self.git("add", "their.js"), self.git("commit", "-q", "-m", "theirs")
+        self.git("switch", "-q", "main"), self.git("commit", "-q", "--allow-empty", "-m", "ours")
+        run(guard_run.NODE, str(guard_run.GUARD / "main_hook.mjs"), "install", str(self.root))
+        said, merging = run("git", "merge", "--no-edit", "theirs"), self.root / ".git/MERGE_HEAD"
+        self.assertEqual((said.returncode != 0, merging.exists()), (True, True), said.stderr)
+        line = re.search(r"`(git merge --abort); python3? -I -X utf8 tools/kit/kit\.py pull`", said.stderr)
+        self.assertTrue(line, said.stderr)
+        self.assertEqual((run(*line[1].split()).returncode, merging.exists(), (self.root / "their.js").exists()), (0, False, False))
 
     def test_a_checkout_that_calls_its_branch_Main_is_on_main(self):
         self.git("symbolic-ref", "HEAD", "refs/heads/Main")
@@ -447,6 +612,36 @@ console.log(JSON.stringify(said))"""
                             str(at)], check=True, capture_output=True, timeout=60)
             with self.subTest(at=at.name):
                 self.assertEqual([h.exists() for h in hooks], [there, there])
+
+    def test_a_start_that_git_does_not_answer_says_so_and_is_made_up_for(self):
+        run = """import cp from "node:child_process"
+import { existsSync } from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
+const [file, root, roles, how] = process.argv.slice(1), real = cp.execFileSync, log = [], out = []
+let bad = true, asked = 0
+cp.execFileSync = (...a) => { asked++; if (bad) throw Object.assign(new Error("planted"), how === "128" ? { status: 128 } : { status: null, code: how }); return real(...a) }
+syncBuiltinESMExports()
+console.error = (x) => log.push(x)
+let hook
+const { plugin } = await import(file), there = () => existsSync(root + "/.git/hooks/reference-transaction")
+const call = () => hook({ tool: "shell", agent: "coordinator", sessionID: "ses_a", input: { command: "git status" } })
+await plugin({ root, roles, kit: "" }).setup({ session: { get: async () => ({}) }, tool: { hook: async (_, f) => { hook = f } } })
+out.push(there(), log.join().includes("main hook not installed: " + (how === "128" ? "not a repository" : `git gave no answer (${how})`)))
+await call(); const once = asked
+await call(); out.push(there(), asked === once, log.length)  // it failed again: not asked at each call
+bad = false
+const now = Date.now; Date.now = () => now() + 61000
+await call(); out.push(there(), log.length); const done = asked
+Date.now = () => now() + 200000
+await call(); out.push(asked === done)
+console.log(JSON.stringify(out))"""
+        for how in ("ETIMEDOUT", "128"):
+            with self.subTest(how=how):
+                for h in ("reference-transaction", "pre-push"):
+                    (self.root / ".git" / "hooks" / h).unlink(missing_ok=True)
+                done = subprocess.run([guard_run.NODE, "--input-type=module", "-e", run, (guard_run.GUARD / "git-guard.js").as_uri(), str(self.root),
+                                       str(guard_run.TABLE), how], check=True, capture_output=True, text=True, encoding="utf-8", cwd=self.root, timeout=60)
+                self.assertEqual(json.loads(done.stdout.splitlines()[-1]), [False, True, False, True, 1, True, 2, True])
 
 
 if __name__ == "__main__":

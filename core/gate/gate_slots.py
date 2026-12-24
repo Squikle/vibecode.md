@@ -284,9 +284,10 @@ def remove(tree: Path) -> None:
     """The folder first, by `wipe`: git's own `worktree remove` empties the folder behind a junction on Windows. Then
     git's entry of this folder, by its name: `git worktree prune` takes the entry, and the staged work in it, of every
     worktree whose folder is away at that moment. A folder that could not go keeps its entry until its next `export`."""
+    own = core.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=str(tree)).stdout.strip() if (tree / ".git").is_file() else ""
     wipe(tree)
-    if not os.path.lexists(tree):
-        core.run(["git", "worktree", "remove", "--force", "--force", str(tree)], cwd=str(tree.parent))
+    if not os.path.lexists(tree):  # the folder around it may be another repository
+        core.run(["git", *["--git-dir", own] * bool(own), "worktree", "remove", "--force", "--force", str(tree)], cwd=str(tree.parent))
 
 
 def missing(tree: Path, sha: str) -> str:
@@ -294,7 +295,7 @@ def missing(tree: Path, sha: str) -> str:
     own list: git's index calls a file left out by a sparse checkout not deleted."""
     if not (tree / ".git").exists():
         return "all of it"
-    done = core.run(["git", "ls-tree", "-r", "-z", "--full-tree", sha], cwd=str(tree.parent), timeout=core.GIT_S)
+    done = core.run(["git", "ls-tree", "-r", "-z", "--full-tree", sha], cwd=str(tree), timeout=core.GIT_S)
     at = long_path(tree)
     lost = [path for meta, _, path in (line.partition("\t") for line in core.paths(done.stdout))
             if " commit " not in meta and not os.path.lexists(os.path.join(at, *path.split("/")))]

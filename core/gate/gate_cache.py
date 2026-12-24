@@ -73,6 +73,13 @@ def inputs_hash(files: dict[str, str], globs: list[str], also=frozenset()) -> st
     return h.hexdigest()[:24]
 
 
+def alike(one: str, two: str, config: dict) -> bool:
+    """Whether two commits hold the very same files. Asked for a part with an open red in a commit below: what made it red
+    may be none of its inputs, a document too, so their hash, or a diff of them, says nothing."""
+    trees = core.run(["git", "rev-parse", f"{one}^{{tree}}", f"{two}^{{tree}}"], cwd=config["main"])
+    return trees.returncode == 0 and len(set(trees.stdout.split())) == 1
+
+
 def key_of(ctx: dict, config: dict, plan: dict, part: dict, mode: str) -> str:
     """The context half of a part's key (its inputs' hash is the other half, in the file name)."""
     data = {"v": VERSION, "code": ctx["code"], "compose": ctx["compose"], "mode": mode,
@@ -154,9 +161,10 @@ class Cache:
                 self.drop(part["name"])  # now, not at its end: this run may be killed
                 continue
             of = [e for e in reds if e["part"] in (None, part["name"])]  # no split part here: its shares are remote
-            if part.get("open_red") or any(e["open"] for e in of):
+            if any(e["open"] for e in of):
                 continue
-            if not part.get("red_below") and (hit := self.find(looks, max([e["at"] for e in of], default=0))):
+            under = [e for e in plan.get("below") or [] if e["part"] in (None, part["name"])]
+            if hit := self.find(looks, max([e["at"] for e in [*of, *under]], default=0), bool(under)):
                 self.hits[part["name"]] = hit
             elif "carry_whole" in part:
                 c = part["carried"]
@@ -184,13 +192,15 @@ class Cache:
             except OSError:
                 pass
 
-    def find(self, looks: list[str], red: float) -> dict | None:
-        """The stored part under one of the keys `looks`, begun after the commit's last `red` of that part."""
+    def find(self, looks: list[str], red: float, exact: bool) -> dict | None:
+        """The stored part under one of the keys `looks`, begun after the last `red` of that part; `exact`: of a
+        commit `alike`."""
         for name in looks:
             entry = read(self.folder / f"{name}.json")
             if (isinstance(entry, dict) and entry.get("v") == VERSION and isinstance(entry.get("part"), dict)
                     and green(entry["part"]) and float(entry.get("at", 0)) > red
-                    and 0 <= self.ctx["now"] - float(entry.get("at", 0)) < MAX_AGE_S):
+                    and 0 <= self.ctx["now"] - float(entry.get("at", 0)) < MAX_AGE_S
+                    and (not exact or alike(entry["sha"], self.ctx["sha"], self.config))):
                 age = age_text(self.ctx["now"] - entry["at"])
                 return {**entry["part"], "reused": f"reused {entry['sha'][:8]} {age}"}
         return None
@@ -342,20 +352,23 @@ def split(part: dict, want: list[str], found: list[tuple[dict, dict]], config: d
           reds: list[dict]) -> tuple[list[str], dict]:
     """The files of `want` to run, and those carried with the sha8 they ran at (the newest source that ran each); one
     that was red after its source (`reds`), or at the source's commit and is open, runs. So does one with an open red in
-    the plan's `below`, unless the source is above that commit: a gate of an older one, run later, did not look at it."""
-    run, carried, seen, above, sha, cwd = [], {}, {}, {}, plan["sha"], config["main"]
-    below = [e for e in plan.get("below") or [] if e["part"] in (None, part["name"])]
+    the plan's `below`, and each test file that is not as it was at that red, as the test may be in it now, unless the
+    source is `alike`."""
+    run, carried, seen, same, sha, cwd = [], {}, {}, {}, plan["sha"], config["main"]
+    below = [{**e, "files": e["files"] and {*e["files"], *(f for f in core.paths(core.git(
+        "diff", "--name-only", "-z", "--no-renames", e["sha"], sha, cwd=cwd)) if core.matches(f, part["match"]))}}
+             for e in plan.get("below") or [] if e["part"] in (None, part["name"])]
 
-    def missed(e: dict, source: str) -> bool:
-        if source not in above:
-            above[source] = {s[:8] for s in core.git("rev-list", f"{plan['since']}..{source}", cwd=cwd).split()} - {source[:8]}
-        return e["sha"][:8] not in above[source]
+    def other(source: str) -> bool:
+        if source not in same:
+            same[source] = alike(source, sha, config)
+        return not same[source]
     for f in want:
         at = next(((r, p) for r, p in found if f not in (p.get("carried_files") or {})
                    and f in (p.get("picked") or [f])), None)  # the newest that ran it
         if at is None or any(f in (e["files"] or [f]) and (e["at"] > at[0]["at"] or e["open"] and
                                                            at[0]["sha"].startswith(e["sha"])) for e in reds) or any(
-                f in (e["files"] or [f]) and (e["at"] > at[0]["at"] or missed(e, at[0]["sha"])) for e in below):
+                f in (e["files"] or [f]) and (e["at"] > at[0]["at"] or other(at[0]["sha"])) for e in below):
             run.append(f)
             continue
         r, p = at

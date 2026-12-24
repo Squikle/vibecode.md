@@ -1,6 +1,6 @@
 // main-hook: the guard at the ref itself. Three review rounds closed routes into `main` one command spelling at a
 // time (a renamed git binary pushing, a remote retargeted at a lane's copy, `push origin lane:main` then a pull); each
-// next round found another. These two git hooks read the ref update, whatever command or script made it.
+// next round found another. The first two git hooks read the ref update, whatever command or script made it.
 //
 // node tools/kit/guard/main_hook.mjs install|remove|print [<repository top>]   (git-guard.js installs it at each start)
 //
@@ -15,11 +15,17 @@
 //   - a merge on its head that changes only `docs/` (a product or architect pass);
 //   - a fast-forward to its upstream (a configured remote's branch, never `.`) or `origin/main`, unless a local
 //     branch held that commit as its tip before the upstream did (a lane copied into a remote, then pulled).
+//   In the hidden folder of a project a job stands on no branch, so nothing tells its commit from one made on `main`: there a new
+//   commit passes only when it changes the docs alone, or takes the last landing back whole (its files are those of `main` one
+//   step back: the way out when a landed guard does not load). The kit's own commits there carry the permit.
 //   A deletion, a lane's commit, a code merge and a rewind are refused. Its first commit and a rename into it pass.
 //   `pack-refs` (and `gc`) takes away `main`'s own file once `packed-refs` holds the same commit, and git shows that as
 //   a deletion. It passes by two facts: `packed-refs` has `main` at its present commit, and nobody holds
 //   `packed-refs.lock`. A real deletion holds that lock itself while the hook runs, wherever `main` is stored.
 // - `pre-push`: a remote's `refs/heads/main` takes only the local `main` (a mirror's push of it passes).
+// - `pre-commit`: no commit on any branch takes the lines of an open conflict, in whatever file. A commit on `main` that
+//   changes docs runs `kit docs check --staged` where the kit has that part: red (exit 1) stops this one commit; a check
+//   that cannot run says so and stops nothing. `git merge`, `commit-tree` and `--no-verify` do not run this hook.
 // `main` in any letter case is `main`: on Windows and macOS `Main` is the same file. A read that fails is no answer
 // (another git replaces `packed-refs`): it is tried again for about 2 s, then the move is refused.
 // git runs no hook when `branch -m` or `-c` writes the new name: there git-guard (`git_argv.mjs`) is the only wall.
@@ -30,10 +36,10 @@
 // that sets the permit, moves git's config (`core.hooksPath`) or retargets a remote, a file tool writing `.git/config`
 // or this hook, lane work under a fresh commit (made outside `refs/` and set by `update-ref`, or one more commit on a
 // lane's copy that a retargeted remote serves: never a local tip, so the upstream rule passes it).
-import { execFileSync } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { runSync } from "./program.mjs"
 
 export const MARK = "vibecode-main-guard"
 export const PERMIT = "VIBECODE_MAIN"
@@ -44,11 +50,13 @@ const main = (before, after) => NAMES.map((n) => before + n + after).join("|")
 
 // No fork before the quick exits (each sh start and each `$(cat)` costs tens of ms where processes are slow to
 // start): git's input is read by the builtin `read`, and only after the hook knows it may act. A chained hook gets
-// it through one `cat`.
+// it through one `cat`. git hands its own `--literal-pathspecs` and the like on to its hooks: unset, else `:(exclude)docs/` leaves
+// out no folder, or `DOCS/` too.
 const head = (name, what) => `#!/bin/sh
 # ${MARK}: ${what} (tools/kit/guard/main_hook.mjs; \`node tools/kit/guard/main_hook.mjs remove\` takes it out)
 c="\${0%/*}/${name}${CHAIN}" in= got=
 if [ -x "$c" ]; then in=$(cat) || exit 1; got=1; printf '%s\\n' "$in" | "$c" "$@" || exit $?; fi
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 `
 const lines = `[ -n "$got" ] || while IFS= read -r l; do in="$in$l
 "; done
@@ -81,7 +89,8 @@ mains() {
   no "refs/heads/main"
 }
 `
-const BY_HAND = "the owner sets \\\`VIBECODE_MAIN=1\\\` for the call"
+const KIT = `${process.platform === "win32" ? "python" : "python3"} -I -X utf8 tools/kit/kit.py`, PULL = `${KIT} pull`
+const BY_HAND = `the owner sets \\\`VIBECODE_MAIN=1\\\` for the call; the server's own merges come in by \\\`git merge --abort; ${PULL}\\\` in the project's folder (\\\`ship\\\` is \\\`request\\\`; the abort ends the merge that a refused \\\`git pull\\\` leaves open)`
 
 export const TEXT = {
   "reference-transaction": head("reference-transaction", "`main` moves only by a new commit on it, a docs merge " +
@@ -106,7 +115,13 @@ ${reads}for l in $in; do
       grep -qxF "$cur refs/heads/main" "$d/packed-refs" 2>/dev/null && continue
   elif [ "$ps" = "$cur" ] && ask for-each-ref --contains "$new" --format=x refs/heads refs/remotes refs/tags &&
     [ -z "$out" ]
-  then continue
+  then
+    case "$(git rev-parse --path-format=absolute --git-common-dir)" in */.vibecode/.git) ;; *) continue ;; esac
+    docs=$(git show "$cur:.kit/kit.json" 2>/dev/null | sed -n 's/.*"docs_folder" *: *"\\([^"]*\\)".*/\\1/p')
+    ask diff --name-only --no-renames "$cur" "$new" -- . ":(exclude)\${docs:-docs/}"
+    [ -z "$out" ] && continue
+    [ "$(git rev-parse -q --verify "$new^{tree}")" = "$(git rev-parse -q --verify "$cur~1^{tree}")" ] && continue
+    why="a commit that changes more than the docs: that goes by a job, \\\`kit own <id>\\\`"
   elif [ "\${ps%%$nl*}" = "$cur" ] && [ "\${ps#*$nl}" != "$ps" ] && [ "\${ps#*$nl*$nl}" = "$ps" ]; then
     ask diff --name-only --no-renames "$cur" "$new" -- . ':(exclude)docs/'
     [ -z "$out" ] && continue
@@ -157,9 +172,34 @@ for l in $in; do
 done
 exit 0
 `,
+  "pre-commit": head("pre-commit", "no open conflict in a commit, and the docs check before a docs commit on `main`") +
+    `o=$(LC_ALL=C git diff --cached --check 2>/dev/null)
+case "$o" in *"leftover conflict marker"*)
+  # a line of seven "=" alone may be the underline of a heading
+  if git diff --cached -U0 --no-color --no-ext-diff --no-textconv | grep -aqE '^[+](<<<<<<<|>>>>>>>)( |$)'; then
+    echo "main-guard (git hook): no commit: lines of an open conflict are staged:" >&2
+    printf '%s\\n' "$o" | while IFS= read -r l; do case "$l" in *": leftover conflict marker") echo "  $l" >&2 ;; esac; done
+    echo "  Solve them, then git add the files again. A file that is to hold such lines: \\\`<file> conflict-marker-size=32\\\` in .gitattributes" >&2
+    exit 1
+  fi ;;
+esac
+[ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || exit 0
+t=$(git rev-parse --show-toplevel) && [ -f "$t/tools/kit/docs/cli.py" ] || exit 0
+git diff --cached --quiet -- docs '*.md' && exit 0
+cd "$t" || exit 0
+o=$(${KIT} docs check --staged </dev/null 2>&1); r=$?
+[ $r != 0 ] || exit 0
+printf '%s\\n' "$o" | tail -n 25 >&2
+if [ $r = 1 ]; then
+  echo "main-guard (git hook): no commit on \\\`main\\\`: \\\`kit docs check --staged\\\` is red. Mend what it names, git add it, commit again" >&2
+  exit 1
+fi
+echo "main-guard (git hook): the docs could not be checked (exit $r), so this commit goes on without it" >&2
+exit 0
+`,
 }
 
-const git = (dir, ...a) => execFileSync("git", ["-C", dir, ...a],
+const git = (dir, ...a) => runSync("git", ["-C", dir, ...a],
   { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 }).trim()
 const real = (p) => {  // symlinks resolved (macOS: /var is /private/var, as git prints it); a missing tail kept as is
   const a = resolve(p)
@@ -188,7 +228,8 @@ export function hooksOf(dir) {  // the hooks folder (`core.hooksPath` honoured) 
   try {
     if (git(dir, "rev-parse", "--show-cdup") !== "") return ""  // the kit's templates, a subfolder; git, not a path compare
     return real(git(dir, "rev-parse", "--path-format=absolute", "--git-path", "hooks"))
-  } catch {
+  } catch (x) {
+    if (x.status !== 1 && x.status !== 128) throw new Error(`git gave no answer (${x.code ?? x.signal ?? x.status ?? x.message})`)
     return ""
   }
 }

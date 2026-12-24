@@ -67,8 +67,8 @@ class Screen(unittest.TestCase):
 
     def test_what_the_screen_menu_lets_you_pick(self):
         row = lambda name, base=True, reachable=True: {
-            "name": name, "path": f"/dev/{name}", "branch": "main", "env": "pi", "used": None, "here": False,
-            "base": base, "reachable": reachable}
+            "name": name, "path": f"/dev/{name}", "kit": "old vibecode", "branch": "main", "env": "pi", "used": None,
+            "here": False, "base": base, "reachable": reachable}
         ok, slow, gone, new = row("app"), row("app2", None), row("nas", True, False), row("new", False)
         many = [row(f"p{n}") for n in range(12)]
         for rows, keys, picked in (
@@ -84,14 +84,21 @@ class Screen(unittest.TestCase):
                         mock.patch.object(art, "drop_typed"):
                     self.assertEqual(menus.project(rows), picked)
         long = dict(row("a-project-with-a-rather-long-name"), used=1e9)  # its last use stays in the box
-        box = art.Menus(Terminal(), {}, 120, 30, "a", "full", []).project_box([long, ok], 0)
-        self.assertIn("2001-09-", "".join(ch for ch, _, _ in box[1]))
+        light = dict(ok, kit="new vibecode")
+        for cols in (120, 80, 60):  # in the narrow one the branch goes first
+            with self.subTest(cols=cols):
+                box = art.Menus(Terminal(), {}, cols, 30, "a", "full", []).project_box([long, light, new], 0)
+                first, second, third = ("".join(ch for ch, _, _ in line) for line in box[1:4])
+                self.assertRegex(first, r" old vibecode +" + "main +" * (cols > 60) + r"pi +2001-09-\d\d")
+                self.assertRegex(second, r"app +◆ new vibecode  +")
+                self.assertIn("no vibecode yet: set it up here ", third)
+                self.assertLessEqual(max(map(len, box)), cols)
         with self.assertRaises(ValueError):  # a two-column character would break the redraw: the plain question
             art.Menus(Terminal(), {}, 120, 30, "a", "full", []).project([row("\u4e2d\u6587"), ok])
 
     def test_a_key_typed_before_a_menu_shows_never_answers_it(self):
-        row = {"name": "app", "path": "/dev/app", "branch": "main", "env": "pi", "used": None, "here": True,
-               "base": True, "reachable": True}
+        row = {"name": "app", "path": "/dev/app", "kit": "old vibecode", "branch": "main", "env": "pi", "used": None,
+               "here": True, "base": True, "reachable": True}
         asks = {"project": lambda menus: menus.project([row, dict(row, name="web")]),
                 "cli": lambda menus: menus.cli({"claude": "1", "pi": "1"}, {}, "pi", "app")}
         for which, ask in asks.items():
@@ -161,8 +168,8 @@ class Screen(unittest.TestCase):
     def test_no_control_character_reaches_the_menu(self):
         for key in ("name", "branch", "env"):
             with self.subTest(entered=key):
-                row = {"name": "n", "path": "/p/n", "branch": "b", "env": "pi", "used": None, "base": True,
-                       "reachable": True, key: DIRTY}
+                row = {"name": "n", "path": "/p/n", "kit": "old vibecode", "branch": "b", "env": "pi", "used": None,
+                       "base": True, "reachable": True, key: DIRTY}
                 drawn = art.project_menu([row], 0, 70, 1, 1)
                 self.assertTrue(all(ch.isprintable() for line in drawn for ch, _, _ in line))
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(art, "branch_of", return_value=DIRTY):

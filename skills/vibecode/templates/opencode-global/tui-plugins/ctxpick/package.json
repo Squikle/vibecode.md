@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Keep/drop picker for a compacted OpenCode session's context: summary sections, kept tail and big outputs, with token estimates.",
   "license": "MIT",
-  "author": "Michael Dovhalov",
+  "author": "Squik",
   "type": "module",
   "keywords": ["opencode", "opencode-plugin", "compaction", "context"],
   "exports": {

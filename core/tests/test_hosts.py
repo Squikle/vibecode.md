@@ -1,13 +1,46 @@
 """The kit is a project of its own: no file of it holds an address its code does not call or install from. A new one gets
-a line in KEPT, with the file that calls it. Not `gate/hosts.py`: that is about the machines a gate runs on."""
+a line in KEPT, with the file that calls it; so does a link that is only there to read. Not `gate/hosts.py`: that is about
+the machines a gate runs on."""
 import re
 import unittest
 
 import common
 
 KEPT = {  # {a host outside this machine: the files that may name it}
-    "a.com": ("guard/tests/test_outside.py",),  # made up: the guard is asked about it, nothing calls it
+    "a.com": ("guard/tests/test_outside.py", "guard/tests/test_ways.py"),  # made up: the guard is asked about it, nothing calls it
+    "key-abc.a.com": ("guard/tests/test_outside.py",),
     "localhost.a.com": ("guard/tests/test_outside.py",),
+    # in what providers answer when a limit is used up, word for word; nothing calls them
+    **dict.fromkeys(("ai.dev", "aistudio.google.com", "claude.ai", "console.groq.com", "docs.claude.com", "status.claude.com", "x.test"), ("guard/tests/test_waits.py",)),
+    "h.invalid": ("gate/tests/test_place.py",),  # made up: in an older settings file, whose password must not be shown
+    "shop.localhost": ("walk/tests/test_walk.py",),  # this machine: a walk asks a server of its own by this name
+    "github.com": ("README.md", "guide/older-kit.md", "guide/start-here.md",  # links to the kit's own repository, to read
+                   "guard/tests/test_outside.py",  # in a command the guard is asked about
+                   "design/rules/01-vercel-web-interface-guidelines.md",
+                   "design/rules/02-emil-review-animations.md",
+                   "design/rules/03-emil-remove-animations.md",
+                   "design/rules/04-jakub-better-accessibility.md",
+                   "design/rules/05-jakub-better-layout.md",
+                   "design/rules/06-jakub-better-ui-and-icons.md",
+                   "design/rules/07-jakub-better-writing.md",
+                   "design/rules/08-impeccable-product-restraint.md",
+                   "design/rules/09-digest-motion-numbers.md",
+                   "design/rules/11-digest-dense-pro-tool-ui.md"),  # the source of a rule set
+    # links in the copied rule sets: their sources and licences, to read; nothing calls them
+    "apcacontrast.com": ("design/rules/01-vercel-web-interface-guidelines.md",),
+    "code.visualstudio.com": ("design/rules/11-digest-dense-pro-tool-ui.md",),
+    "developer.apple.com": ("design/rules/09-digest-motion-numbers.md", "design/rules/11-digest-dense-pro-tool-ui.md"),
+    "easing.dev": ("design/rules/02-emil-review-animations.md",),
+    "easings.co": ("design/rules/02-emil-review-animations.md",),
+    "emilkowal.ski": ("design/rules/03-emil-remove-animations.md",),
+    "evilmartians.com": ("design/rules/README.md",),
+    "joshwcomeau.com": ("design/rules/README.md",),
+    "m3.material.io": ("design/rules/09-digest-motion-numbers.md",),
+    "radix-ui.com": ("design/rules/README.md",),
+    "vercel.com": ("design/rules/01-vercel-web-interface-guidelines.md",),
+    "www.apache.org": ("design/rules/LICENSE-APACHE-2.0.txt",),
+    "www.nngroup.com": ("design/rules/09-digest-motion-numbers.md", "design/rules/11-digest-dense-pro-tool-ui.md"),
+    "www.w3.org": ("design/rules/01-vercel-web-interface-guidelines.md", "design/rules/10-digest-wcag22-aa-interactive.md"),
 }
 MINE = re.compile(r"localhost|127\.0\.0\.1|\[::1\]|(.+\.)?example(\.\w+)?")  # this machine, and names nobody can own
 HOST = re.compile(r"://(?:[^\s/@\"'`<>]*@)?(\[[\da-f:]+\]|\w[\w-]*(?:\.[\w-]+)+|localhost\b)"

@@ -1,13 +1,13 @@
 """A part's test files cut among hosts (`REFERENCE.md`, "Split"): a part with `"split": ["box", "box2"]` becomes
 one part per host, `<part>-<host>`, each running its share through `files_cmd`. Each host's `tests_per_min` in
-`.work/ci/machine.json` `hosts` sets its share: a file weighs its size in bytes (the kit keeps no per-file test count),
+`.git/vibecode/machine.json` `hosts` sets its share: a file weighs its size in bytes (the kit keeps no per-file test count),
 heaviest first, each to the host that would end it soonest. A host with no rate counts as the mean of those given,
 else 1. `--no-remote` runs the part whole on this machine, said in its plan line. Why (the source project): two
 browser machines each ran the whole suite while the second could have halved it."""
 import gate_core as core
 import hosts
 
-FIX = "add it to `hosts` in .work/ci/machine.json with its `tests_per_min`"
+FIX = f"add it to `hosts` in {core.PLACE} with its `tests_per_min`"
 
 
 def rate(host: dict, among: list[dict]) -> float:
@@ -44,7 +44,7 @@ def targets(part: dict, config: dict) -> list[dict]:
         tpm = out[-1].get("tests_per_min")
         if tpm is not None and (isinstance(tpm, bool) or not isinstance(tpm, (int, float)) or tpm <= 0):
             raise SystemExit(f"{where}: host {name} has tests_per_min {tpm!r}: a number over 0 in its `hosts` entry "
-                             "of .work/ci/machine.json")
+                             f"of {core.PLACE}")
     return out
 
 

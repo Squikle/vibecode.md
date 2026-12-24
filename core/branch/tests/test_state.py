@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import common
-from branch import state
+from branch import state, steps
 from scratch import DAY, HERE, Project
 
 NOW = datetime.fromisoformat(f"{DAY}21:10:00").timestamp()
@@ -36,14 +36,21 @@ class Batch(Looked):
 
     def result(self, kind="green", clock="21:05:00", **more) -> dict:
         real = json.loads((HERE / f"gate-{kind}.json").read_text(encoding="utf-8"))
-        return {**real, "sha": self.head, "at": at(clock), **more}
+        return {**real, "sha": self.head, "since": common.git("merge-base", "main", self.head), "at": at(clock), **more}
 
     def gate(self, exit=None, clock="21:00:05", **more) -> dict:
         return {"id": "a", "head": self.head, "base": None, "pid": 1, "at": DAY + clock, "exit": exit, "line": "", **more}
 
     def ready(self, **more) -> dict:
-        return {"id": "a", "base": self.shas[4], "head": self.head, "round": 1, "needs_yes": [], "at": f"{DAY}21:00:00",
-                **more}
+        return {"id": "a", "base": self.shas[4], "head": self.head, "round": 1, "at": f"{DAY}21:00:00", **more}
+
+    def test_a_base_that_moved_loses_no_gate(self):
+        """What it was cut from is in `main` now: `kit merge` stops it, and no new gate would change that."""
+        base = common.git("merge-base", "main", self.head)
+        self.put(f"ci/{self.head[:8]}.json", self.result())
+        common.git("update-ref", "refs/heads/main", self.old)
+        self.assertTrue(state.counted(self.head, base=state.based(self.ready(base=base), self.head)))
+        self.assertIsNone(state.counted(self.head, base=state.based(self.ready(base=self.old), self.head)))
 
     def review(self, verdict="ready", n=1, **more) -> dict:
         return {"id": "a", "n": n, "head": self.head, "level": "full", "verdict": verdict, "file": f"review-{n}.md",
@@ -61,8 +68,7 @@ class Batch(Looked):
         self.batch("a", **records.pop("batch", {}))
         ci = records.pop("result", self.result())
         self.put(f"ci/{self.head[:8]}.json", ci)
-        for name, key in (("state", "stopped"), ("owner", "yes")):
-            self.put(f"kit/{name}.json", {key: records.pop(name, {})})
+        self.put("kit/state.json", {"stopped": records.pop("state", {})})
         for name, what in {"ready": self.ready(), "gate": self.gate(0), "level": self.level(), "review-1": self.review(),
                            **records}.items():
             self.put(f"a/{name}.json", what)
@@ -95,6 +101,10 @@ class Batch(Looked):
             ("killed", {"result": None, "gate": self.gate()}, "gate-lost"),
             ("an ERROR", {"result": self.result(verdict="ERROR"), "gate": self.gate(1)}, "gate-lost"),
             ("a hand-picked run", {"result": self.result(mode="parts")}, "gate-lost"),
+            ("a run over its last commit alone", {"result": self.result(since=self.old)}, "gate-lost"),
+            ("the same, and red", {"result": self.result("red", since=self.old)}, "red"),
+            ("a review from another base", {"review-1": self.review(base=self.old)}, "checking"),
+            ("a review from this one", {"review-1": self.review(base=self.shas[4])}, "mergeable"),
             ("a result of a sha that starts the same", {"result": self.result(sha=self.head[:8] + OTHER[8:])},
              "gate-lost"),
             ("a gate of another head", {"result": None, "gate": self.gate(0, head=OTHER)}, "gate-lost"),
@@ -108,11 +118,19 @@ class Batch(Looked):
             ("quick, with fixed files", {"level": {**self.level("quick"), "fixed": True}, "review-1": None}, "checking"),
             ("quick, but the reviewer spoke", {"level": self.level("quick"), "review-1": self.review("changes")},
              "changes"),
+            ("a review the builder answered", {"ready": self.ready(answers=1), "review-1": self.review("changes")}, "checking"),
+            ("answered at level quick", {"ready": self.ready(answers=1), "review-1": self.review("changes"),
+                                         "level": self.level("quick")}, "checking"),
+            ("the answer was not enough", {"ready": self.ready(answers=1), "review-1": self.review("changes"),
+                                           "review-2": self.review("changes", 2)}, "changes"),
+            ("the answer was enough", {"ready": self.ready(answers=1), "review-1": self.review("changes"),
+                                       "review-2": self.review(n=2)}, "mergeable"),
             ("no level is a review owed", {"level": None, "review-1": None}, "checking"),
-            ("his yes covers one of two", {"ready": self.ready(needs_yes=["t1", "t2"]),
-                                           "owner": {"tests-a": {"covers": ["t1"]}}}, "asking"),
-            ("his yes covers all", {"ready": self.ready(needs_yes=["t1"]),
-                                    "owner": {"tests-a": {"covers": ["t1", "t2"]}}}, "mergeable"),
+            ("an older kit waited for his yes", {"ready": self.ready(needs_yes=["t1"], asked_at=f"{DAY}21:00:00")}, "mergeable"),
+            ("and had stopped it there", {"ready": self.ready(needs_yes=["t1"]), "state": {"a": {**stop["a"], "state": "asking"}}},
+             "mergeable"),
+            ("the report was changed after the review", {"ready": self.ready(report="0")}, "building"),
+            ("the same with a red gate", {"ready": self.ready(report="0"), "result": red}, "red"),
             ("red by hand, no gate on record", {"result": red, "gate": None}, "red"),
             ("stopped here", {"result": red, "state": stop}, "stopped"),
             ("a stop of another commit", {"result": red, "state": {"a": {**stop["a"], "mark": OTHER}}}, "red"),
@@ -128,24 +146,42 @@ class Batch(Looked):
         return datetime.fromisoformat(iso).timestamp()
 
     def test_each_combination_takes_the_first_line(self):
-        order = ["conflict", "red", "changes", "gate-lost", "checking", "asking", "mergeable"]
+        order = ["conflict", "red", "changes", "gate-lost", "checking", "mergeable"]
         gates = {"mergeable": {}, "red": {"result": self.result("red"), "gate": self.gate(1)},
                  "gate-lost": {"result": None, "gate": self.gate(1)}, "checking": {"result": None, "gate": self.gate(),
                                                                                   "held": True}}
         reviews = {"mergeable": {}, "changes": {"review-1": self.review("changes")}, "checking": {"review-1": None}}
         conflicts = {"mergeable": {}, "conflict": {"conflict": self.conflict()}}
-        asks = {"mergeable": {}, "asking": {"ready": self.ready(needs_yes=["t"])}}
-        for names in itertools.product(gates, reviews, conflicts, asks):
+        for names in itertools.product(gates, reviews, conflicts):
             with self.subTest(names):
-                records = {k: v for part, n in zip((gates, reviews, conflicts, asks), names) for k, v in part[n].items()}
+                records = {k: v for part, n in zip((gates, reviews, conflicts), names) for k, v in part[n].items()}
                 self.assertEqual(self.look(**records)["state"], min(names, key=order.index))
+
+    def test_each_step_says_why_the_job_stands_there(self):
+        said = {"id": "a", "head": self.head, "merge": self.shas[4], "at": f"{DAY}21:08:00"}
+        for records, to, why in (({"gate": self.gate(1, line="2 of 40 failed"), "result": self.result("red")}, "red", "2 of 40 failed"),
+                                 ({"review-1": self.review(verdict="changes")}, "changes", "review-1.md"), ({"conflict": self.conflict()}, "conflict", "a/x"),
+                                 ({}, "mergeable", None), ({"merged": {**said, "unreviewed": "nobody came", "after_error": None}}, "merged", "nobody came")):
+            with self.subTest(to):
+                self.look(**records)
+                self.assertEqual(steps.note(), [])
+                one = json.loads((self.work / "kit/events.jsonl").read_text(encoding="utf-8"))
+                self.assertEqual((one["to"], one["why"], one["commit"]), (to, why, self.head))
+        self.look()
+        self.put("kit/asks.json", [{"n": 1, "batch": "a", "ask": "How far?", "answer": "10%", "unheard": True, "closed_at": f"{DAY}21:09:00"}])
+        self.assertEqual([x["why"] for x in steps._new(state.batches())], ['the owner answered "How far?" with "10%"'])
 
     def test_who_owes_what_and_the_mark(self):
         builder, ready = "builder", "kit ready a"
         review = f"kit review a --head {self.head} --verdict ready|changes --file <review.md>"
         stop = {"a": {"mark": "-", "state": "queued", "why": "x", "at": f"{DAY}21:09:00"}}
+        os.utime(self.wt / "a/.git", (at("20:30:00"),) * 2)  # its lane was made half an hour after it was asked for
         for name, records, owes, mark, since in [
-                ("building", {"ready": None}, (builder, ready), self.head, "20:00:00"),
+                ("building", {"ready": None}, (builder, ready), self.head, "20:30:00"),
+                ("its lane was there before", {"ready": None, "batch": {"at": f"{DAY}20:45:00"}}, (builder, ready), self.head, "20:45:00"),
+                ("no lane there", {"ready": None, "batch": {"tree": (self.wt / "none").as_posix()}}, (builder, ready), "-", "20:00:00"),
+                ("no worktree: each git command there moves the time of `.git`", {"ready": None, "batch": {"tree": self.tree.as_posix()}},
+                 (builder, ready), "-", "20:00:00"),
                 ("moved on", {"ready": self.ready(head=self.old)}, (builder, ready), self.head, None),
                 ("red", {"result": self.result("red")}, (builder, ready), self.head, "21:05:00"),
                 ("changes", {"review-1": self.review("changes")}, (builder, ready), self.head, "21:06:00"),
@@ -167,7 +203,7 @@ class Batch(Looked):
     def test_a_broken_record_stops_its_batch_alone(self):
         """Each row: the file, its text, what the batch reads as. The batch beside it reads as ever."""
         self.assertEqual((state.of("a"), state.batches()), (None, []))
-        ready = json.dumps({k: v for k, v in self.ready().items() if k != "needs_yes"})
+        ready = json.dumps({k: v for k, v in self.ready().items() if k != "round"})
         self.batch("a")
         whole = common.read(self.work / "a/batch.json")
         for name, path, text, want, why in [
@@ -176,14 +212,13 @@ class Batch(Looked):
                 ("no time to sort by", "a/batch.json", '{"id": "a"}', "stopped", "at"),
                 ("empty", "a/review-1.json", "", "stopped", "not valid JSON"),
                 ("a list", "a/review-2.json", "[]", "stopped", "no object"),
-                ("a key is missing", "a/ready.json", ready, "stopped", "needs_yes"),
-                ("a value of another kind", "a/ready.json", json.dumps(self.ready(needs_yes=5)), "stopped", "needs_yes"),
+                ("a key is missing", "a/ready.json", ready, "stopped", "round"),
+                ("a value of another kind", "a/ready.json", json.dumps(self.ready(round="5")), "stopped", "round"),
                 ("no branch's name", "a/batch.json", json.dumps({**whole, "branch": ["a"]}), "stopped", "branch"),
                 ("no list of paths", "a/batch.json", json.dumps({**whole, "touch": None}), "stopped", "touch"),
                 ("a path that is none", "a/batch.json", json.dumps({**whole, "touch": [1]}), "stopped", "touch"),
                 ("no time", "a/ready.json", json.dumps(self.ready(at="soon")), "stopped", "soon"),
-                ("asked at no time", "a/ready.json", json.dumps(self.ready(asked_at="then")), "stopped", "then"),
-                ("nothing asked", "a/ready.json", json.dumps(self.ready(asked_at=None)), "mergeable", None),
+                ("an answer to no review", "a/ready.json", json.dumps(self.ready(answers="x")), "stopped", "answers"),
                 ("a result cut off, its gate dead", f"ci/{self.head[:8]}.json", '{"sha": "', "stopped", "not valid JSON"),
                 ("a record nobody reads now", "a/review-1.md.json", "{", "mergeable", None)]:
             with self.subTest(name):
@@ -267,6 +302,8 @@ class Queue(Looked):
                  {"c": "slot", "d": "c"}),
                 ("a later one passes one that waits", 4, [("b", run, "src"), ("c", wait, "src"), ("d", wait, "docs")],
                  {"c": "b", "d": None}),
+                ("what waits behind a stopped one holds up nobody", 4, [
+                    ("b", run, "src", "stopped"), ("c", wait, "src", "docs"), ("d", wait, "docs/x")], {"c": "b", "d": None}),
                 ("whole names, any case, both slashes", 4, [("b", run, "Src/a"), ("c", wait, "src/ab"),
                                                             ("d", wait, ".\\src\\A\\")], {"c": None, "d": "b"}),
                 ("the whole project", 4, [("b", run, "."), ("c", wait, "src")], {"c": "b"})]:
@@ -274,11 +311,11 @@ class Queue(Looked):
                 shutil.rmtree(self.work, ignore_errors=True)
                 self.put("kit/owner.json", {"set": {"builders": {"value": slots}}})
                 for n, (batch, runs, touch, *more) in enumerate(rows):
-                    self.batch(batch, touch=[touch], at=f"{DAY}20:0{n}:00", **({} if runs else {"tree": None}),
+                    self.batch(batch, touch=[touch, *({"docs"} & {*more})], at=f"{DAY}20:0{n}:00", **({} if runs else {"tree": None}),
                                **({"spawn": False} if "no-spawn" in more else {}))
                     if "checking" in more:
                         self.put(f"{batch}/ready.json", {"base": self.old, "head": self.head, "round": 1,
-                                                         "needs_yes": [], "at": datetime.now().isoformat()})
+                                                         "at": datetime.now().isoformat()})
                     if "stopped" in more:
                         self.put("kit/state.json", {"stopped": {batch: {
                             "mark": "-", "state": "building", "why": "x", "at": "x"}}})

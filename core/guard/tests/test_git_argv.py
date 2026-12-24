@@ -45,7 +45,7 @@ CASES = [  # (command, coordinator, reviewer)
         "New-Alias -Name g -Value git.exe; g reset --hard", "alias g=git; g reset --hard", "alias g='git checkout'; g -- x",
         "cmd /c \"set g=git&& call %g% checkout -- x\"", "doskey g=git $*", "g=git; $g checkout -- x",
         "g=git; \"$g\" checkout -- x", "$g='C:/x/git.exe'; . $g reset --hard", "& (Get-Command git) reset --hard",
-        "$(which git) checkout -- x", "Set-Variable g git; & $g checkout -- x", "$h=git checkout -- x",
+        "$(which git) checkout -- x", "& $git -c core.x=y reset --hard", "Set-Variable g git; & $g checkout -- x", "$h=git checkout -- x",
     ]],
     # review #2: the reviewer's hook skips
     *[(c, P, R) for c in [
@@ -90,10 +90,20 @@ CASES = [  # (command, coordinator, reviewer)
     ]],
     # r6: a TAB or a backslash-newline hides a coordinator call from its space-split globs on its own policy's files
     *[(f"sed{sp}-i s/a/b/ tools/work/{f}", R, P) for sp in ("\t", "\\\n") for f in ("roles.json", "roles.py", "gate_coord.py")],
-    *[(c, P, P) for c in ("sed\t-n 1p docs/x.md", "cat <<'EOF' > .work/n.md\nroles.py\nEOF")],
+    *[(c, P, P) for c in ("sed\t-n 1p docs/x.md", "cat <<'EOF' > .work/n.md\nroles.py\nEOF", "cat <<'E' > .work/n.md; bash x.sh\ngit reset --hard\nE",
+        "git commit -m \"Say \\`git reset --hard\\` here\"")],
 ]
 
-HARNESS = """import { readFileSync } from "node:fs"
+HARNESS = """import cp from "node:child_process"
+import { readFileSync } from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
+const real = cp.execFileSync, seen = new Map()  // no call runs here, so git's answers stand: each question once, not 770 times
+cp.execFileSync = (f, a, o) => {
+  const key = JSON.stringify([f, a, o?.cwd])
+  if (!seen.has(key)) try { const v = real(f, a, o); seen.set(key, () => v) } catch (e) { seen.set(key, () => { throw e }) }
+  return seen.get(key)()
+}
+syncBuiltinESMExports()
 const m = await import(process.argv[2]); let hook
 await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[3]}})
 for (const [tool, agent, command] of JSON.parse(readFileSync(0, "utf8"))) {
@@ -147,6 +157,20 @@ class GitGuard(unittest.TestCase):
                  ('$env:S = ".work/p/s.json"; Remove-Item $env:S', ""),
                  ('$a = Join-Path (Get-Location).Path ".work/a"; Remove-Item -Recurse -Force $a', ""),
                  ("Remove-Item src/a.js -ErrorAction SilentlyContinue", "delete-guard"),
+                 # the temp folder by its longer name, a path set as bash does it, and files named by the call before the pipe
+                 ("Remove-Item -Recurse -Force $env:LOCALAPPDATA\\Temp\\x\\y", ""), ('$t = "$env:LOCALAPPDATA\\Temp\\x"; Remove-Item "$t\\a.tar", $t', ""),
+                 ("rm -r $env:LOCALAPPDATA\\x", "delete-guard"), ("rm -r $env:LOCALAPPDATA\\Temp\\x\\..\\..\\y", "delete-guard"),
+                 ("ssh box 'd=/tmp/a-1; mkdir $d; rm -rf \"$d\" $d.tar'", ""), ("d=src; rm -rf $d", "delete-guard"), ("d=/tmp/a; d=src; rm -rf $d", "delete-guard"),
+                 ("Get-ChildItem $env:TEMP\\x -Filter *.tar | Remove-Item", ""), ("gci .work/b1 | ? { $_.Name -match 'a' } | Remove-Item -Force", ""),
+                 ("$t = '/tmp/x'; ls $t | % { Remove-Item $_.FullName }", ""), ("gci src | ? { $_.Name } | ri", "delete-guard"), ("gci .work | ri", "delete-guard"),
+                 ('cd "$env:TEMP"; rm a.js; gci b, c | ri', ""), ('cd "$env:TEMP"; rm ../../src/a.js', "delete-guard"), ("cd /p; rm src/a.js", "delete-guard"), ('$d="$env:TEMP/a"; $w="$d/b"; ri $w/c.tar', ""), ('$d="C:/p"; $w="$d/b"; ri $w/c.tar', "delete-guard"), ('cd "$env:TEMP"; cd ../..; gci src | ri', "delete-guard"),
+                 ('cd "$env:TEMP"; ri a.js, b -Recurse', ""), ('cd "$env:TEMP/none-b1"; ri a.js', "delete-guard"), ("ssh box 'cd /tmp && rm -r a.b1 c'", ""), ("ssh box 'cd /tmp/none-b1 && rm a'", ""), ("ssh box 'cd /tmp/a && rm x && rm ../../src'", "delete-guard"),
+                 ("bash -c 'cd /tmp/a && rm x'; rm -rf src", "delete-guard"), ("iex 'cd /tmp/a'; iex 'cd /p'; rm -rf src", "delete-guard"), ("cd /tmp/a; iex 'cd /p'; rm -rf src", "delete-guard"), ('cd "$env:TEMP"; iex "cd /p"; rm -rf src', "delete-guard"),
+                 ("$d = '.work/a'; $d += '/../../src'; rm -rf $d", "delete-guard"),
+                 ("gci /tmp/x; gci src | ri", "delete-guard"), ("gci /tmp/x; $a | ri", "delete-guard"), ("gci /tmp/x | % { ri $a }", "delete-guard"),
+                 ("gci /tmp/x | ? { $_.Name -like 'a|b' } | select -First 3 | ri", ""), ("ls /tmp/x | xargs rm -rf", "delete-guard"), ("gci /tmp/x -Name | ri", "delete-guard"), ("gci /tmp/x | select -expand Target | ri", "delete-guard"),
+                 ("gci /tmp/x | gc | ri", "delete-guard"), ("gci /tmp/x | Split-Path | ri -Recurse", "delete-guard"),
+                 ("wsl rm -rf src", "delete-guard"), ("wsl -e rm -rf src", "delete-guard"), ("wsl -- rm -rf src", "delete-guard"), ("wsl /bin/rm -rf src", "delete-guard"), ("timeout 5 /usr/bin/rm -rf src", "delete-guard"), ("wsl rm -rf /tmp/x", ""), ("wsl ls src", ""),
                  ('$x = "src/a.js"; Remove-Item $x', "delete-guard"), ("Remove-Item $f", "delete-guard")]
         said = self.hook([("shell", agent, c) for c, _ in cases for agent in ("build", "builder")])
         for (command, agent), got in zip([(c, a) for c, _ in cases for a in ("build", "builder")], said):
@@ -265,6 +289,8 @@ class GitGuard(unittest.TestCase):
             ("python -c \"import os; os.environ['USERPROFILE'] = 'C:/h'\"", G, G, G),
             ("[Environment]::SetEnvironmentVariable(\"HOME\", \"C:/h\")", G, G, G),
             ("node tools/work/main_hook.mjs remove", G, G, G), ("git config --global core.hooksPath C:/x", G, G, G),
+            *[(c, P, P, P) for c in ("git -c gc.auto=0 -c rerere.enabled=false status", "git -c maintenance.auto=false commit -m x", "git branch --contains $h", "du -sh .git/hooks", "git grep -n -E 'git push|rm -rf x'", "git config --show-origin --get-regexp 'hookspath|templatedir'", "('USERPROFILE','TEMP') | % { $_ }", "git apply --check $x", "& $x -c \"import a; print(a)\"", "$exe --version", "node -e \"f({ k: 'home', w: 1 }, ['a/home', 2], home = 1)\"", "$n = 'now', 'home', 'x'", "node a.mjs --page=home, b", "if ($env:HOME -eq 'a') { b }")],
+            ("$env:home = 'C:/h'; python x.py", G, G, G), ("cmd /c \"set home=C:/h&& python x.py\"", G, G, G), ("setx HOME C:/h", G, G, G), ("$h = @{ HOME = 'C:/h' }; Start-Process git -Environment $h", G, G, G),
             ("Write-Output $env:HOME; python x.py", P, P, P), ("$env:OPENCODE = ''; python x.py", P, P, P),
             # m5: main's upstream retargeted by config: refused by the general config-write rule (git_argv.mjs)
             ("git config branch.main.remote .", G, G, G), ("git config branch.main.merge refs/heads/lane", G, G, G),

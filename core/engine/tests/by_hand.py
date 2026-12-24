@@ -1,13 +1,14 @@
-"""By hand, after each OpenCode update: `python -I -X utf8 core/engine/tests/by_hand.py`. About 3 minutes, no cost.
+"""`update_check.py` runs it on the next OpenCode; alone, on the installed one: `python -I -X utf8 <this file>`. 3 minutes, no cost.
 A second OpenCode with its own home, a model and an MCP server made here; the owner's OpenCode is not touched. Each line
-is one thing `opencode.py` stands on; a red one names what changed. Exit 1 when one is red."""
+is one thing `opencode.py` stands on; a red one names what changed. Exit 1 when one is red, 2 when it cannot be tried here."""
 import contextlib
 import http.server
 import json
 import os
+import shutil
+import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -16,27 +17,34 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[1]), str(HERE)]
 import common  # noqa: E402
 from engine import opencode as engine  # noqa: E402
-from scratch import git  # noqa: E402
+from scratch import bare, git, room  # noqa: E402
 
 LLM, SERVER = 4298, 4299
 MODEL = {"name": "a", "capabilities": {"tools": True, "input": ["text"], "output": ["text"]},
          "limit": {"context": 100000, "input": 90000, "output": 8000}, "variants": [{"id": "high"}]}
-CONFIG = {"model": "fake/a", "small_model": "fake/a", "providers": {"fake": {
-    "package": "@opencode/ai/providers/openai-compatible", "models": {"a": MODEL, "b": MODEL},
-    "settings": {"baseURL": f"http://127.0.0.1:{LLM}/v1", "apiKey": "x"}}},
+PROVIDER = {"package": "@opencode/ai/providers/openai-compatible", "settings": {"baseURL": f"http://127.0.0.1:{LLM}/v1", "apiKey": "x"}}
+# `free` is what OpenCode takes by itself; the project names only `fake`
+CONFIG = {"model": "free/c", "small_model": "fake/a", "providers": {
+    "fake": {**PROVIDER, "models": {"a": MODEL, "b": MODEL}}, "free": {**PROVIDER, "models": {"c": {**MODEL, "name": "c"}}}},
     "mcp": {"servers": {"probe": {"type": "local", "command": [sys.executable, "-I", __file__, "mcp"]}}},
     "permissions": [{"action": a, "resource": "*", "effect": "ask"} for a in ("shell", "edit", "read", "subagent")]}
+# `kit words --after <chat>`, which asks the server for its chats as the real one does: while a request of that chat waits for it
+WORDS = "import sys\nsys.path[:0] = [%r]\nfrom engine import opencode\nopencode._exe = lambda: %r\n" \
+        "print(*('Read it again.' for s in opencode.sessions() if s['id'] == sys.argv[3]))\n"
 GUARD = 'export default { id: "%s", setup() {} }\n'
 # What a builder is offered. The last one hangs on `edit`, so only the folders it may remove can be denied.
 WANT = {"read", "edit", "write", "shell", "glob", "grep", "subagent", "webfetch", "opencode_worktree_remove"}
-ROLES = {"builder": {"may_spawn": ["reader"], "deny": ["question", "websearch"], "text": "Build it."},
+ROLES = {"builder": {"may_spawn": ["reader", "expert"], "deny": ["question", "websearch"], "text": "Build it."},
          "reviewer": {"edit": [".work/**"], "text": "Review it."},
-         "reader": {"edit": [], "deny": ["question"], "text": "Read it."}}
+         "reader": {"edit": [], "deny": ["question"], "text": "Read it."},
+         "expert": {"edit": [".work/**"], "chat": True, "text": "Explain it."}}
 seen, red = [], []
 
 
 class Model(http.server.BaseHTTPRequestHandler):
-    """Does what the last message says: `CALL <tool> <json>` once, then `done`. `SLOW`: after 20 s."""
+    """Does what the last message says: `CALL <tool> <json>` once, then `done`. `SLOW`: after 20 s. `HALF`: hangs in the
+    middle of its answer. `BROKEN`: fails. A line that begins with `FULL`: its window is full after that step. Like Claude it refuses a request that ends
+    with its own answer."""
 
     def log_message(self, *_):
         pass
@@ -47,10 +55,14 @@ class Model(http.server.BaseHTTPRequestHandler):
         text = lambda m: m["content"] if isinstance(m["content"], str) else " ".join(p.get("text", "") for p in m["content"])
         last = ask["messages"][-1]
         said = "" if last["role"] == "tool" else text(last)
+        if "BROKEN" in said or last["role"] == "assistant":
+            return self.send_error(400)
         if "SLOW" in said:
             time.sleep(20)
         word, _, rest = said.partition("CALL ")[2].partition(" ")
-        delta = {"role": "assistant", "content": "done"} if not word else {"role": "assistant", "tool_calls": [
+        full = 95000 if "\nFULL " in said else 9
+        form = said.partition("<template>")[2].partition("</template>")[0]  # a shortening wants its own headings back
+        delta = {"role": "assistant", "content": form or "done"} if form or not word else {"role": "assistant", "tool_calls": [
             {"index": 0, "id": f"c{len(seen)}", "type": "function", "function": {"name": word, "arguments": rest}}]}
         with contextlib.suppress(OSError):
             self.send_response(200)
@@ -59,8 +71,9 @@ class Model(http.server.BaseHTTPRequestHandler):
             for choice in ({"delta": delta, "finish_reason": None},
                            {"delta": {}, "finish_reason": "tool_calls" if word else "stop"}):
                 self.wfile.write(b"data: " + json.dumps({"id": "x", "object": "chat.completion.chunk", "model": "a",
-                    "choices": [{"index": 0, **choice}], "usage": {"prompt_tokens": 9, "completion_tokens": 1,
-                                                                   "total_tokens": 10}}).encode() + b"\n\n")
+                    "choices": [{"index": 0, **choice}], "usage": {"prompt_tokens": full, "completion_tokens": 1,
+                                                                   "total_tokens": full + 1}}).encode() + b"\n\n")
+                time.sleep(20 if "HALF" in said else 0)
             self.wfile.write(b"data: [DONE]\n\n")
 
 
@@ -82,11 +95,18 @@ def check(what, got, want=True):
         red.append(what)
 
 
-def until(true, seconds=15):
+def until(true, seconds=30):
     end = time.monotonic() + seconds
     while not (got := true()) and time.monotonic() < end:
         time.sleep(0.3)
     return got
+
+
+def ended(sid):
+    """How the last turn of a chat ended, as OpenCode keeps it."""
+    with engine._db() as db:
+        rows = db.execute("select data from session_message where session_id = ? order by seq desc limit 1", (sid,)).fetchall()
+    return rows[0][0] if rows and "outcome" in json.loads(rows[0][0]) else ""
 
 
 def one(sid):
@@ -96,7 +116,7 @@ def one(sid):
 def call(role, tool, args, batch=[0]):
     """Lets the role call the tool: the state of the call, and OpenCode's words."""
     batch[0] += 1
-    sid = engine.start(role, f"call{batch[0]}", f"CALL {tool} {json.dumps(args)}", "k", "fake/a", "high")
+    call.sid = sid = engine.start(role, f"call{batch[0]}", f"CALL {tool} {json.dumps(args)}", "k", "fake/a", "high")
 
     def end():
         with engine._db() as db:
@@ -107,9 +127,42 @@ def call(role, tool, args, batch=[0]):
     return state["status"], (state.get("error") or {}).get("message", "")
 
 
-def server(home):
+def shortened():
+    """What a chat is told after it was shortened: `guard/after-cut.js`, on a real OpenCode."""
+    texts = lambda ask: [m["content"] if isinstance(m["content"], str) else " ".join(p.get("text", "") for p in m["content"] or []) for m in ask["messages"]]
+    told = lambda ask: sum("Read it again." in x for x in texts(ask))
+    here = "<conversation-checkpoint>"  # the summary quotes the request for it, `<template>` and all
+    cut = lambda ask: any(x.startswith(here) for x in texts(ask)) and (texts(ask)[-1].startswith(here) or "<template>" not in texts(ask)[-1])
+    kept = lambda sid: sum("Read it again." in m["text"] for m in engine.messages(sid))
+    outcome = lambda sid: json.loads(ended(sid) or "{}").get("outcome")
+
+    short = engine.start("builder", "short", "hello", "k", "fake/a", "high")
+    until(lambda: len(engine.messages(short)) == 2)
+    engine._api("POST", f"/api/session/{short}/compact", {})
+    time.sleep(5)
+    seen.clear()
+    engine.send(short, "Go on.", "k2")
+    until(lambda: any(cut(x) for x in seen) and ended(short))
+    time.sleep(2)  # one more step would come now
+    check("a shortened chat is told to read again with its next request; its answer ends the turn", ([told(x) for x in seen if cut(x)], kept(short), outcome(short)),
+          ([1], 0, "succeeded"))
+    seen.clear()
+    engine.send(short, 'CALL shell {"command": "echo hi"}', "k3")
+    until(lambda: len([x for x in seen if cut(x)]) == 2 and ended(short))
+    check("the first tool keeps it in the chat, once", ([told(x) for x in seen if cut(x)], kept(short), outcome(short)), ([1, 1], 1, "succeeded"))
+
+    seen.clear()
+    call("builder", "subagent", {"agent": "reader", "description": "d", "prompt": 'FULL CALL read {"path": "a.txt"}'})
+    kid = until(lambda: next((s["id"] for s in engine.sessions() if s["parent"] == call.sid), None))
+    until(lambda: kid and any(cut(x) for x in seen) and ended(kid))
+    time.sleep(2)
+    check("a child shortened by itself in the middle of its work: told in its very next request, and its answer ends the turn",
+          ([told(x) for x in seen if cut(x)], kid and kept(kid), kid and outcome(kid)), ([1], 0, "succeeded"))
+
+
+def server(home, *more):
     with open(home / "server.log", "ab") as log:
-        proc = subprocess.Popen([*exe, "serve", "--port", str(SERVER)], cwd=home / "project", stdout=log,
+        proc = subprocess.Popen([*exe, "serve", *more, "--port", str(SERVER)], cwd=home / "project", stdout=log,
                                 stderr=log, stdin=subprocess.DEVNULL)
 
     def up():
@@ -123,13 +176,20 @@ def server(home):
 
 def main(home):
     global exe
+    for port in (LLM, SERVER):  # another OpenCode there may have real providers
+        with socket.socket() as s:
+            if not s.connect_ex(("127.0.0.1", port)):
+                raise SystemExit(f"port {port} is taken: by another run of this file?")
     exe = engine._exe()
     engine._exe = lambda: [*exe, "--server", f"http://127.0.0.1:{SERVER}"]
-    for name in [k for k in os.environ if k.startswith("OPENCODE") or "TOKEN" in k or "KEY" in k]:
-        del os.environ[name]
+    bare()
     for name in ("DATA", "CONFIG", "STATE", "CACHE"):
         os.environ[f"XDG_{name}_HOME"] = str(home / name.lower())
+    # A chat without its model goes to any other one there is: here only the one made in this file, and nothing gets out.
+    os.environ.update(OPENCODE_DISABLE_FREE_MODELS="1", HTTPS_PROXY="http://127.0.0.1:9", HTTP_PROXY="http://127.0.0.1:9",
+                      NO_PROXY="127.0.0.1,localhost")
     os.environ["OPENCODE_SERVER_PASSWORD"] = os.environ["OPENCODE_PASSWORD"] = "probe"
+    os.environ["OPENCODE_DISABLE_AUTOUPDATE"] = "1"  # it would update the installed one
     project = home / "project"
     project.mkdir()
     git(project, "init", "-q", "-b", "main")
@@ -139,6 +199,16 @@ def main(home):
     for name in engine.GUARDS:
         common.write(project / f"tools/kit/guard/{name}.js", GUARD % name)
         common.write(project / f".opencode/plugins/{name}.js", common.read(common.HERE / "deploy/stub.js").replace("GUARD", name))
+    for path in ("guard/model-there.js", "guard/program.mjs", "guard/refused.mjs", "guard/root.mjs", "roles/models.json"):
+        common.write(project / "tools/kit" / path, common.read(common.HERE / path))
+    common.write(project / "tools/kit/roles/roles.json", {"roles": {"coordinator": {"model": "opus-5.6"}}})
+    common.write(project / ".kit/kit.json", {"models": {"fake": {"id": "fake/a"}}})
+    common.write(project / ".opencode/plugins/model-there.js", common.read(common.HERE / "deploy/stub.js").replace("GUARD", "model-there"))
+    common.write(project / "tools/kit/guard/after-cut.js", common.read(common.HERE / "guard/after-cut.js"))
+    common.write(project / "tools/kit/kit.py", WORDS % (str(HERE.parents[1]), [*exe, "--server", f"http://127.0.0.1:{SERVER}"]))
+    common.write(project / ".opencode/plugins/after-cut.js", common.read(common.HERE / "deploy/stub.js").replace("GUARD", "after-cut"))
+    common.write(project / ".opencode/agents/coordinator.md", "---\ndescription: x\nmode: primary\nmodel: gone/x\n---\nx\n")
+    common.write(project / ".opencode/agents/other.md", "---\ndescription: x\nmode: primary\nmodel: gone/x\n---\nx\n")
     for name in (".env", "a.txt", ".work/a.txt", "sub/auth.json"):
         common.write(project / name, "x\n")
     engine.write_agents(ROLES)
@@ -148,6 +218,12 @@ def main(home):
     proc = server(home)
     try:
         checks(project)
+        sid = engine.start("builder", "stop", "HALF", "k", "fake/a", "high")
+        until(lambda: any(m["who"] == "agent" for m in engine.messages(sid)))  # before an answer begins it is no stop to the kit
+        engine._api("POST", f"/api/session/{sid}/interrupt", {})
+        check("stop pressed is told from a turn that ended", bool(until(lambda: one(sid)["stopped"])))
+        sid = engine.start("builder", "fails", "BROKEN", "k", "fake/a", "high")
+        check("a turn that failed is told as failed", bool(until(lambda: one(sid)["failed"])))
         sid = engine.start("builder", "cut", "SLOW", "k", "fake/a", "high")
         check("a session at work is busy", until(lambda: (one(sid) or {}).get("busy")))
         common._kill_tree(proc)
@@ -156,8 +232,8 @@ def main(home):
         common.write(project / "tools/kit/guard/git-guard.js", "broken(")
         proc = server(home)
         s = one(sid)
-        check("cut off by a restart: not busy, idle since its last part", (s["busy"], bool(s["idle_since"])), (False, True))
-        check("a guard broken at a start is named", engine.guards(), ["git-guard"])
+        check("cut off by a restart: not busy, idle since its last part, not stopped", (s["busy"], bool(s["idle_since"]), s["stopped"]), (False, True, None))
+        check("a guard broken at a start is named", until(lambda: engine.guards() == ["git-guard"], 30))
         engine._awake, awake = lambda: None, engine._awake
         state, why = call("builder", "shell", {"command": "echo hi"})
         check(f"its stub refuses the shell: {why[:110]}", (state, "gate: git-guard did not load" in why), ("error", True))
@@ -187,13 +263,23 @@ def main(home):
         common.write(guard, GUARD % "git-guard")
         check("repaired again", until(lambda: engine.guards() == [], 30))
         check("and the shell runs again", call("builder", *edits[0])[0], "completed")
+        # The real guards: one that no longer finds the command or the path in a call would let everything through.
+        shutil.copytree(common.HERE / "guard", guard.parent, dirs_exist_ok=True, ignore=shutil.ignore_patterns("tests"))
+        common.write(project / "tools/kit/roles/roles.json", common.read(common.HERE / "roles/roles.json"))
+        common._kill_tree(proc)
+        proc = server(home)
+        check("the kit's own guards stand", until(lambda: engine.guards() == [], 30))
+        for tool, args, want in (("shell", {"command": "git push origin main"}, "error"), ("shell", {"command": "echo hi"}, "completed"),
+                                 ("write", {"path": "tools/kit/guard/outside.js", "content": "x"}, "error")):
+            state, why = call("builder", tool, args)
+            check(f"the kit's own guards, {tool} {json.dumps(args)[:60]}: {why[:90]}", (state, why.startswith(("main-guard: ", "gate: "))), (want, want == "error"))
         engine._awake = awake
     finally:
         common._kill_tree(proc)
 
 
 def checks(project):
-    check("the guards stand", engine.guards(), [])
+    check("the guards stand", until(lambda: engine.guards() == [], 60))  # 13 s on a loaded machine
     check("the models and their limits", {k: v for k, v in engine.models().items() if k.startswith("fake/")},
           dict.fromkeys(("fake/a", "fake/b"), {"input": 90000, "efforts": ["high", "default"]}))
     sid = engine.start("builder", "b1", "hello", "k1", "fake/a", "high")
@@ -222,14 +308,28 @@ def checks(project):
     check("another model holds from the next message on", until(lambda: seen[-1]["model"] == "b"))
     asked = lambda text: any(text in json.dumps(ask["messages"]) for ask in seen)
     engine.start("builder", "b2", "no effort at all", "k1", "fake/b", "default")
-    engine.start("builder", "b3", "an effort it has not", "k1", "fake/b", "hihg")
-    check("the effort `default` runs, an unknown one does not", [bool(until(lambda: asked("no effort at all"))),
-                                                                 asked("an effort it has not")], [True, False])
+    odd = engine.start("builder", "b3", "an effort it has not", "k1", "fake/b", "hihg")
+    check("the effort `default` runs", bool(until(lambda: asked("no effort at all"))))
+    check("an unknown effort fails, and no model is asked", ["hihg" in (until(lambda: one(odd)["failed"]) or ""), asked("an effort it has not")],
+          [True, False])
     check("an unknown session is gone", [engine.send("ses_kitnone", "x", "k"), engine.close("ses_kitnone")], [False, False])
+    check("no model but the ones made here", sorted(k for k in engine.models() if not k.startswith("fake/")), ["free/c"])
+    for name, sent in (("other", True), ("coordinator", False)):  # OpenCode itself takes another model; the guard stops it
+        for way in ("prompt", "synthetic"):
+            chat = engine._api("POST", "/api/session", {"agent": name, "location": {"directory": str(project)}})["id"]
+            engine._api("POST", f"/api/session/{chat}/{way}", {"text": f"no model for {name}, {way}"})
+            said = until(lambda: ended(chat), 20) or "nothing"
+            check(f"{name} without its model, {way}: {said[:80]}", ["Nothing was sent: " in said, asked(f"no model for {name}, {way}")],
+                  [not sent, sent])
     outside, lane = str(project.parent / "o.txt"), project.with_name("project-wt") / "b1"
     git(project, "worktree", "add", "-q", "-b", "b1", str(lane))
     cost = engine.spend(sid)
     check("what it cost", (cost["model"], cost["steps"], cost["in"] + cost["cached"], cost["out"]), ("fake/b", 3, 27, 3))
+    # By this name in its shell the kit tells an agent from the owner: without it an agent could say the owner's yes.
+    common.write(project / "sid.py", "import os\nopen('sid.txt', 'w').write(os.environ.get('OPENCODE_SESSION_ID', ''))\n")
+    for back in False, True:
+        call("builder", "shell", {"command": f"{Path(sys.executable).as_posix()} sid.py", "background": back})
+        check(f"an agent's shell names its session, background {back}", bool(until(lambda: common.read(project / "sid.txt") == call.sid)))
     for role, tool, args, want in (
             ("builder", "shell", {"command": "echo hi"}, "completed"), ("builder", "read", {"path": "a.txt"}, "completed"),
             ("builder", "read", {"path": ".env"}, "error"), ("builder", "read", {"path": "sub/auth.json"}, "error"),
@@ -239,6 +339,8 @@ def checks(project):
             ("builder", "opencode_worktree_remove", {"directory": str(lane), "force": True}, "error"),
             ("reviewer", "opencode_worktree_remove", {"directory": str(lane), "force": True}, "error"),
             ("builder", "subagent", {"agent": "reader", "description": "d", "prompt": "hi"}, "completed"),
+            ("builder", "subagent", {"agent": "expert", "description": "d", "prompt": "hi"}, "completed"),
+            ("expert", "write", {"path": ".work/e.txt", "content": "x"}, "completed"),  # the same role in a chat of its own
             ("builder", "subagent", {"agent": "general", "description": "d", "prompt": "hi"}, "error"),
             ("reviewer", "write", {"path": ".work/b.txt", "content": "x"}, "completed"),
             ("reviewer", "write", {"path": str(project / ".work" / "c.txt"), "content": "x"}, "completed"),
@@ -251,10 +353,16 @@ def checks(project):
     kid = [s for s in engine.sessions() if s["parent"]]
     check("a child's prompt is not the owner's", [m["who"] for m in engine.messages(kid[0]["id"])][:1], ["code"])
     chat = engine._api("POST", "/api/session", {"agent": "builder", "location": {"directory": str(project)}})["id"]
-    engine._api("POST", f"/api/session/{chat}/prompt", {"text": "Yes, delete all of them."})
+    engine._api("POST", f"/api/session/{chat}/prompt", {"text": "Yes, delete all of them.", "files": [], "agents": []})  # as the input box sends it
+    engine._api("POST", f"/api/session/{chat}/prompt", {"text": "A program posts this."})
+    common.run([*exe, "run", "--server", f"http://127.0.0.1:{SERVER}", "--agent", "plain", "--model", "fake/a", "A script runs this now."], 120, cwd=project)
     check("the owner's words are found", until(lambda: engine.owner_said("delete all of them")) and
           engine.owner_said("delete all of them")["sid"], chat)
     check("a message of code is not his", engine.owner_said("hello"), None)
+    until(lambda: any("A program" in m["text"] for m in engine.messages(chat)))
+    check("what a program posts is not his", [m["who"] for m in engine.messages(chat) if "A program" in m["text"]], ["code"])
+    check("nor what `opencode run` sends", (bool(until(lambda: asked("A script runs this now."))), engine.owner_said("A script runs this now.")), (True, None))
+    shortened()
     engine.send(sid, 'CALL shell {"command": "sleep 6", "background": true}', "k4")
     check("it waits on its own command", until(lambda: (s := one(sid))["waits"] and not s["busy"]))
     ran = project / "ran.txt"
@@ -267,10 +375,20 @@ def checks(project):
           [True, True, False])
 
 
+def free_ports():
+    for port in LLM, SERVER:
+        try:
+            socket.create_server(("127.0.0.1", port)).close()
+        except OSError as e:
+            print(f"port {port} is not free here, does another check run? {e}", file=sys.stderr)
+            sys.exit(2)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["mcp"]:
         mcp()
     else:
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-            main(Path(folder).resolve())
+        free_ports()
+        with room() as folder:
+            main(folder)
         sys.exit(1 if red else 0)

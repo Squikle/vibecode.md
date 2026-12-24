@@ -1,25 +1,29 @@
 """The files of `.work/<id>/`: which keys each needs, and how one is read. One that cannot be used is `Broken`, which
 names the file; no reader goes on with half a record."""
+import hashlib
+import re
 import time
 from datetime import datetime
 
 import common
 
 TIME, MAYBE = "a time", (str, type(None))
+WENT_ON = re.compile(r"(?mi)^[ \t]*[-*][ \t]+[*\d, \t]+[:.][* \t]*went on[^\w\n]*$\n?")
 NEEDS = {  # the keys a record cannot be used without, and what each holds
     "batch": {"id": str, "title": str, "branch": str, "base": MAYBE, "tree": MAYBE, "touch": [str], "at": TIME},
-    "ready": {"base": str, "head": str, "round": int, "needs_yes": [str], "at": TIME},
+    "ready": {"base": str, "head": str, "round": int, "at": TIME},
     "gate": {"head": str, "at": TIME, "exit": (int, type(None)), "line": str},
     "result": {"sha": str, "at": (int, float), "verdict": str, "mode": str},
     "review": {"n": int, "head": str, "verdict": str, "at": TIME},
     "level": {"head": str, "level": str},
     "conflict": {"head": str, "files": [str], "at": TIME},
+    "landing": {"id": str, "head": str, "merge": str, "unreviewed": MAYBE, "at": TIME},
     "merged": {"head": str, "merge": str, "at": TIME},
     "closed": {"as": str, "at": TIME},
     "main-gate": {"head": str, "at": TIME, "exit": (int, type(None)), "ship_error": MAYBE,
                   "done": [{"head": str, "base": MAYBE, "verdict": str}]},
 }
-MAY = {"ready": {"asked_at": TIME}}  # what a record may lack, or hold null for
+MAY = {"ready": {"answers": int}}  # what a record may lack, or hold null for
 
 
 class Broken(Exception):
@@ -80,6 +84,18 @@ def whole(path, kind: str) -> dict | None:
         return read(path, kind)
     except Broken:
         return None
+
+
+def report(folder) -> str | None:
+    """A mark of the words in `report.md`, which is in no commit; None: there is none, or it cannot be read. A line `went on` is no new
+    word: an owner's "go on" would cost a review."""
+    try:
+        text = common.read(folder / "report.md")
+    except UNREADABLE:
+        return None
+    if text and (bare := WENT_ON.sub("", text)) != text:
+        text = re.sub(r"(?mi)\n*^## asked\s*(?=^## |\Z)", lambda m: "\n\n" if m.end() < len(bare) else "\n", bare)
+    return None if text is None else hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def written(path) -> str:

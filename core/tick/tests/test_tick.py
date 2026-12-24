@@ -15,6 +15,7 @@ import common
 from engine import fake
 from tick import cli, facts, run
 from roles import roles
+from tick.rules import close
 from world import HERE, World, ago
 
 CASES = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
@@ -36,6 +37,9 @@ class Cases(World):
             self.batch(batch, **how)
         if "tip" in step:
             self.ref("heads/a", step["tip"])
+        if "mode" in step:
+            state = self.read("kit/state.json")
+            self.put("kit/state.json", {**state, "mode": {**state["mode"], **step["mode"]}})
         if "settings" in step:
             self.settings(step["settings"])
         if "origin" in step:
@@ -90,6 +94,74 @@ class Ticks(World):
     def state(self, **more):
         self.put("kit/state.json", {**self.read("kit/state.json"), **more})
 
+    def test_who_waits_for_the_owner_is_left_alone_until_its_time(self):
+        """Also for the longest wait, a day. Then it is reminded once more, whatever came before the question, and stopped only after that."""
+        def mark():
+            asks = self.read("kit/asks.json") if (self.work / "kit/asks.json").read_text(encoding="utf-8") != "{" else []
+            return "".join(c for c in asks[0]["until"] if c.isdigit()) if asks else "-"
+
+        def tick(idle=None, passed=0):
+            if passed:                                      # the keys of a reminder and of the pick name that time too, so they move along
+                old, state = mark(), self.work / "kit/state.json"
+                self.age(passed)
+                state.write_text(state.read_text(encoding="utf-8").replace(f"{old}\"", f"{mark()}\""), encoding="utf-8")
+            if idle is not None:                            # else a day later the engine lists neither of them
+                self.sessions({"coordinator": {}, "builder a": {"idle": idle}})
+            return [c.partition(" --note")[0].partition(" stands")[0] for c in self.tick()[0]]
+        reminded, stopped = ["kit spawn builder a"], ["to coordinator: Batch a stopped: still building, and its builder"]
+        for wait, before, ends in ((30, False, "alone"), (30, True, "alone"), (1440, False, "alone"), (1440, True, "alone"), (60, True, "answered"), (60, False, "damaged")):
+            with self.subTest(wait=wait, before=before, ends=ends):
+                self.batch("a", "building", since=60)
+                self.state(acts={}, stopped={})
+                self.put("kit/asks.json", None)
+                if before:
+                    self.assertEqual(tick(idle=2), reminded)
+                one = {"n": 1, "batch": "a", "by": fake.session_id("builder", "a"), "ask": "How far?", "pick": "x", "at": ago(3), "until": ago(-wait), "answer": None, "done": False}
+                self.put("kit/asks.json", [one])
+                self.assertEqual([tick(idle=2), tick(idle=22, passed=20)], [[], []])
+                if ends == "alone":
+                    self.assertEqual(tick(passed=wait - 25), [])            # five minutes before its time
+                    self.assertEqual([x[:39] for x in tick(idle=wait, passed=7)], ["to builder a: No answer to question 1 of"[:39]])  # rule `ask`
+                    self.assertEqual(tick(idle=3, passed=5), reminded)
+                elif ends == "answered":
+                    self.put("kit/asks.json", [{**self.read("kit/asks.json")[0], "done": True, "closed_at": ago(0)}])
+                    self.assertEqual(tick(), [])                            # the answer has only just gone to its chat
+                    self.assertEqual(tick(idle=3, passed=5), reminded)
+                else:
+                    (self.work / "kit/asks.json").write_text("{", encoding="utf-8")
+                    self.assertEqual((tick(), self.code), (reminded, 0))
+                self.assertEqual((tick(idle=0), self.read("kit/state.json")["stopped"]), ([], {}))
+                self.assertEqual(tick(idle=3, passed=5), stopped)
+
+    def test_an_open_question_hides_only_who_waits_for_it(self):
+        one = {"n": 1, "batch": "a", "by": fake.session_id("builder", "a"), "ask": "How far?", "pick": "x", "at": ago(50), "until": ago(-900), "answer": None, "done": False}
+        for name, more, builder, alone in (("it waits", {}, {"idle": 40}, True), ("its chat is closed", {}, {"idle": 40, "closed": True}, False), ("its chat is gone", {}, None, False),
+                                           ("about a job that is merged", {"batch": "m"}, {"idle": 40}, False),
+                                           ("a far year breaks no rule", {"until": "9999-12-31T23:59:59"}, {"idle": 40}, True)):
+            with self.subTest(name):
+                self.batch("m", "closed", since=45, head="<m2>")
+                self.batch("a", "building", since=60)
+                self.state(acts={}, stopped={})
+                self.put("kit/asks.json", [{**one, **more}])
+                self.sessions({"coordinator": {}, **({"builder a": builder} if builder else {})})
+                self.assertEqual([c.partition(" --note")[0] for c in self.tick()[0] if "builder a" in c], [] if alone else ["kit spawn builder a"])
+                self.assertIsNone(self.read("kit/state.json")["last_error"])
+        for state in ("red", "changes"):                    # it asked, handed in, and is told what to mend: that ends its wait
+            with self.subTest(state):
+                self.batch("a", state, since=60)
+                self.state(acts={}, stopped={})
+                self.put("kit/asks.json", [one])
+                for passed, does in ((0, "to builder a"), (40, "kit spawn builder a")):
+                    self.sessions({"coordinator": {}, "builder a": {"idle": 1}})
+                    self.age(passed) if passed else None
+                    self.assertEqual([c[:len(does)] for c in self.tick()[0] if "builder a" in c], [does])
+        self.batch("a", "building", since=60)
+        self.state(acts={}, stopped={"a": {"mark": self.sha["a2"], "state": "building", "why": "x", "at": ago(5)}})
+        self.put("kit/asks.json", [one])
+        with contextlib.redirect_stdout(io.StringIO()):
+            run.resume("a")
+        self.assertIn("taken_at", self.read("kit/asks.json")[0])
+
     def test_a_tick_killed_after_it_saved_the_key_acts_later(self):
         self.batch("a", "mergeable")
         with mock.patch.object(run.Tick, "do", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
@@ -130,6 +202,18 @@ class Ticks(World):
         with common.lock("tick"):
             calls, out = self.tick()
         self.assertEqual((calls, out.split()[1], self.code, note.exists()), ([], "busy:", 0, True))
+        for late, handed in ((run.ROUNDS - 1, 0), (run.ROUNDS, 1)):  # rounds at whose end another note comes
+            with self.subTest(late=late):
+                ends, tick = iter([True] * late), run._tick
+
+                def round_(again):
+                    code = tick(again)
+                    if next(ends, False):
+                        common.write(note, "")
+                    return code
+                with mock.patch.object(run, "_tick", round_), mock.patch.object(run, "_again") as fresh:
+                    self.tick()
+                self.assertEqual((fresh.call_count, note.exists()), (handed, bool(handed)))
 
     def test_a_broken_rule_stops_only_itself_and_is_told_once(self):
         self.batch("a", "mergeable")
@@ -144,7 +228,8 @@ class Ticks(World):
         self.assertGreaterEqual(state["last_ok"], ago(0.5))
 
     def test_a_message_that_never_arrives_is_tried_twice_and_then_stands_on_the_page(self):
-        self.batch("a", "asking")
+        self.batch("a", "mergeable")
+        (self.work / "a/ready.json").write_text("{", encoding="utf-8")
         self.sessions({"coordinator": {}})
         tries, errors = [], []
         with mock.patch.object(fake, "send", lambda sid, text, key: tries.append(text)):
@@ -152,7 +237,7 @@ class Ticks(World):
                 self.tick()
                 errors.append(self.read("kit/state.json")["last_error"])
         self.assertEqual(len(tries), 2, tries)
-        self.assertIn("test_old", errors[-1])
+        self.assertIn("ready.json", errors[-1])
         self.batch("a", "mergeable")
         self.tick()
         self.assertIsNone(self.read("kit/state.json")["last_error"])
@@ -201,6 +286,16 @@ class Ticks(World):
         self.assertEqual(list(self.read("kit/state.json")["acts"]), [f"close:-:a:{self.sha['a2']}"])
         self.age(3000)
         self.assertEqual([self.tick()[0], self.read("kit/state.json")["acts"]], [[], {}])
+
+    def test_a_message_of_merges_that_was_given_up(self):
+        """The others that stood in it are told by the next one, once."""
+        for name, head in (("x", "<a1>"), ("y", "<a0>")):
+            self.batch(name, "closed", 5, head=head)
+        with mock.patch.object(common.engine(), "send", lambda *_: False):
+            self.tick(), self.tick()
+        said = [self.tick()[0] for _ in range(3)]
+        self.assertEqual([len(x) for x in said], [1, 0, 0], said)
+        self.assertIn("Merged: y (y)", said[0][0])
 
     def test_a_table_of_roles_that_kit_spawn_refuses_is_told_once_and_stops_nothing(self):
         """Else each batch fails twice at its next session and stops. All goes on by itself once the file is right."""
@@ -273,14 +368,85 @@ class Days(unittest.TestCase):
         b.append({"id": "a", "mark": "x", "state": "merged"})
         self.assertIn("since 2026-12-21 23:10:", next(iter(facts.held(b).values()))[1])
 
+    def test_commit_it_is_said_only_where_there_is_something_to_commit(self):
+        for why, said in (("open edits in m: x", True), ("open edits in m: x. Only line ends differ in y", True),
+                          ("only line ends differ in y", False), ("git is at work in m", False)):
+            with self.subTest(why):
+                act = {"at": self.SENT, "done": False, "tries": 0, "not_now": self.SENT, "what": f"NOT NOW a: {why}", "state": "mergeable"}
+                b = facts.Batches({"acts": {"merge:a:x": act}, "stopped": {}}, facts.seconds("2026-12-22T00:05:00"))
+                b.append({"id": "a", "mark": "x", "state": "mergeable"})
+                with mock.patch.object(facts, "may_merge", lambda *_: True):
+                    self.assertEqual("commit it" in facts.held(b)["breaker:main:-:not-now"][1], said)
+
 
 class Reds(unittest.TestCase):
     def test_one_test_red_on_two_machines_is_named_once_with_both_logs(self):
         result = json.loads((HERE / "gate-red.json").read_text(encoding="utf-8"))
         result["parts"].append({**result["parts"][0], "log": ".work/ci/x/second.log"})
-        with mock.patch.object(common, "main_tree", lambda: HERE):
+        with mock.patch.object(common, "home", lambda: HERE):
             tests, logs = facts.reds(result)
         self.assertEqual((tests, len(logs)), (["unit"], 2))
+
+
+class Merged(World):
+    def test_a_long_list_of_removed_tests_fits_into_one_command(self):
+        """300 whys in each of 4 batches, and 100 wishes; none hides that another one lost tests too."""
+        now, long = time.time(), "\u0436" * 200
+        b = facts.Batches({"acts": {}, "stopped": {}}, now)
+        b += [{"id": x, "mark": "1", "title": f"Title {x}", "state": "closed", "since": facts.iso(now), "batch": None,
+               "closed": {"as": "merged"}, "merged": {"untested": [f"{n} {long}" for n in range(300)], "notes": [long * 2] * 5}} for x in "abcd"]
+        for x in "abcd":
+            common.write(self.work / x / "unread.json", {"head": "1", "error": long, "words": long})
+            common.write(self.work / x / "asks.md", "".join(f"## {n}. 2026-01-02 10:00\n\n> {long}\n\n" for n in range(1, 101)))
+            common.write(self.work / x / "report.md", "## Asked\n" + "".join(f"- {n}: {'went on' if n > 50 else f'not done because {long}'}\n" for n in range(1, 101)))
+        text = close.look(b, None, now)[0]["what"]
+        self.assertLess(len(json.dumps(text)), 24000)
+        self.assertIn("10 more under notes in the closed.json of each", text)
+        self.assertEqual([text.count(f"{more} more in .work/{x}/asks.md") for x, more in (("a", 45), ("b", 48), ("c", 50), ("d", 50))], [2] * 4)
+        for x, more in ("a", 295), ("b", 295), ("c", 300), ("d", 300):
+            self.assertRegex(text, f"Title {x}: .*{more} more in .work/{x}/closed.json")
+
+    def test_no_wish_that_was_not_done_goes_in_unsaid(self):
+        now = time.time()
+        b = facts.Batches({"acts": {}, "stopped": {}}, now)
+        b += [{"id": "a", "mark": "1", "title": "Title a", "state": "closed", "since": facts.iso(now), "batch": None, "closed": {"as": "merged"}, "merged": {}}]
+        common.write(self.work / "a/asks.md", "".join(f"## {n}. 2026-01-02 10:00{by}\n\n> {text}\n\n" for n, by, text in (
+            (1, "", "Paint it"), (2, "", "Shut it"), (3, ", replaced by 4", "In red"), (4, "", "In blue"), (5, "", "Good, go on"), (6, "", "Good, " * 30 + "and make it blue"))))
+        common.write(self.work / "a/unread.json", {"head": "1", "error": "the data moved", "words": "the owner: nothing more"})
+        common.write(self.work / "a/report.md", "## Asked\n- 1, 4: done, x\n- 2: not done because it rains\n- 5, 6: went on\n")
+        text = close.look(b, None, now)[0]["what"]
+        self.assertIn("not done, and why. Title a: Shut it: not done because it rains; In red: replaced by 4 The builder took", text)
+        self.assertRegex(text, r'it is not done\. Title a: "Good, go on"; "Good, [^"]*\.\.\." \(whole: number 6 in asks\.md\) Merged though')
+        self.assertTrue(text.endswith("instead was said: Title a: the owner: nothing more (the data moved)"), text)
+        self.assertNotIn("Paint it", text)
+        common.write(self.work / "a/batch.json", {"id": "a", "title": "Title a", "branch": "a", "base": None, "tree": None, "touch": [], "at": ago(9)})
+        chats = {role: fake.session_id(role, "a") for role in ("builder", "reviewer")}
+        common.write(self.work / "kit/fake.json", {"commands": {"kit": "Look around."}, "sessions": [
+            {"id": sid, "role": role, "batch": "a", "title": "t", "parent": None, "ours": True, "busy": False, "updated": ago(1)} for role, sid in chats.items()],
+            "messages": {sid: [{"id": f"{role}{i}", "at": ago(minutes), "who": "owner", "text": text, "tools": []} for i, (minutes, text) in enumerate(
+                ((20, "An older job"), (5, "Look around."), (4, f"Told to the {role}")))] for role, sid in chats.items()}})
+        text = close.look(b, None, now)[0]["what"]
+        self.assertIn('chat of the job; does one ask for something, it is not done. Title a: to its reviewer: "Told to the reviewer"; "Good, go on"', text)
+        for other in ("An older job", "Look around", "to its builder"):  # what the builder was told has a number
+            self.assertNotIn(other, text)
+        world = common.read(self.work / "kit/fake.json")
+        world["messages"][chats["reviewer"]][-1]["text"] = f"The key is sk-ant-{'api03-Zk3Qv9xT7bLm2Rw8Yp5Nc4Hd6Jf1Gs0'}. " + "Good, " * 20 + "and make it blue"
+        common.write(self.work / "kit/fake.json", world)
+        common.write(self.work / "a/unread.json", {"head": "2", "error": "x", "words": "of another commit"})
+        text = close.look(b, None, now)[0]["what"]
+        self.assertRegex(text, r'to its reviewer: "The key is <masked>[^"]*\.\.\." \(whole: `kit words a`\)')
+        self.assertNotIn("of another commit", text)
+        with mock.patch.object(fake, "owner_texts", side_effect=OSError("the data moved")):
+            self.assertIn("typed into its other chats cannot be read (the data moved)", close.look(b, None, now)[0]["what"])
+
+    def test_a_long_note_keeps_what_to_do(self):
+        now = time.time()
+        b = facts.Batches({"acts": {}, "stopped": {}}, now)
+        b.append({"id": "a", "mark": "1", "title": "A", "state": "closed", "since": facts.iso(now), "batch": None, "closed": {"as": "merged"},
+                  "merged": {"notes": ["its docs: Refused: " + "long " * 100 + "; once that is mended: kit merge a"]}})
+        text = close.look(b, None, now)[0]["what"].partition("left to you: ")[2]
+        self.assertRegex(text, r"^A: its docs: Refused: .*\.\.\..*; once that is mended: kit merge a$")
+        self.assertEqual(len(text), 2 * close.WIDTHS[0])
 
 
 class RealCommand(unittest.TestCase):

@@ -82,7 +82,7 @@ class Project(unittest.TestCase):
         return code, out.getvalue().strip(), err.getvalue().strip()
 
     def batch(self, name="b1", ready=None, **more):
-        """A batch in its lane; with `ready` also a finished commit, whose review is open."""
+        """A batch in its lane; with `ready`, the tests that are gone, also a finished commit, whose review is open."""
         base, tip = git(self.main, "rev-parse", "main"), self.commit(self.lane)
         at = {"at": "2026-01-10T10:00:00"}
         folder = f".work/{name}"
@@ -90,10 +90,9 @@ class Project(unittest.TestCase):
                                           "base": base, "tree": str(self.lane), "touch": ["a/"], **at, **more})
         self.put(f"{folder}/brief.md", "Do it.\n")
         if ready is not None:
-            self.put(f"{folder}/report.md", "## What changed\n")
-            self.put(f"{folder}/level.json", {"head": tip, "level": "full", "files": [], "tests_edited": [], "tests_gone": [], **at})
-            self.put(f"{folder}/ready.json", {"id": name, "base": base, "head": tip, "round": 1, "needs_yes": ready,
-                                              "asked_at": at["at"] if ready else None, **at})
+            self.put(f"{folder}/report.md", "## What changed\n## Removed tests\n" + "".join(f"- {x} -> none: {x} said nothing\n" for x in ready))
+            self.put(f"{folder}/level.json", {"head": tip, "level": "full", "files": [], "tests_edited": [], "tests_gone": ready, **at})
+            self.put(f"{folder}/ready.json", {"id": name, "base": base, "head": tip, "round": 1, **at})
         return base, tip
 
     def world(self, **more):

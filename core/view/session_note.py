@@ -5,11 +5,12 @@ note it is, a file without it is the owner's and stays as it is, and what the ow
 """
 import os
 import re
+import textwrap
 import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from view import files, now as page
+from view import facts, files, now as page
 from view.try_it import try_line
 
 KEPT = timedelta(hours=24)            # a closed batch's note stays this long, then it moves to `old/`
@@ -27,12 +28,14 @@ def batch_text(b, f, brief, report, records, asks, said, spent):
     if first := next((x for x in (brief or "").splitlines() if x.strip() and not x.startswith("#")), None):
         out += ["", f"**The job:** {short(first)}"]
     if done := _part(report, "What changed"):
-        out += ["", "## What was done", *(f"- {short(x, 200)}" for x in done[:LAST])]
+        out += ["", "## What was done", *(row for x in done[:LAST] for row in _drawing(x) or [f"- {short(x, 200)}"])]
         out += [f"- and {len(done) - LAST} more"] if len(done) > LAST else []
-        see = try_line(report, f".work/{b['id']}/report.md")
-        out += ["", f"**Try it:** {see or 'nothing to see'}"]
+        if b["merged"] or b["state"] != "closed":           # a dropped job is nowhere to be seen
+            over = f["over"].get(b["id"])
+            see = f"replaced by {page.clean(over)}" if over else try_line(report, f".work/{b['id']}/report.md", b["merged"] and b.get("tree"))
+            out += ["", f"**Try it{', once it is merged' if see and not b['merged'] else ''}:** {see or 'nothing to see'}"]
     if asks:
-        out += ["", "## Questions", *(f"- {_ask(a)}" for a in asks)]
+        out += ["", "## Questions", *(f"- {_ask(a, b, f['now'])}" for a in asks)]
     out += ["", "## What happened", *(f"- {day(at)}: {text}" for at, text in _story(b, records))]
     return "\n".join(out + _said(said) + _cost(spent)) + "\n"
 
@@ -81,26 +84,47 @@ def _status(b, f):
     if row is None:                                         # its records cost it the row on the page
         return "Where it stands cannot be read. The page names the file, under Stuck."
     if b["state"] == "stopped":
-        text = f"stuck: {page.stop_text(row, f['names'])}. The coordinator decides"
-    elif b["state"] == "asking":
-        text = f"waits for you: may it delete {page.some(len(b['asks']), 'old test', 'old tests')}"
+        text = f"stuck: {page.stop_text(row, f['names'])}" + ("" if _by_owner(b) else ". The coordinator decides")
+    elif page.to_send(row, f):
+        text = page.send_it(row)
     else:
         text = page.in_line(row, f) if b["state"] in ("queued", "mergeable") else page.work(row, f)[1]
     return text[0].upper() + text[1:] + "."
 
 
+def _by_owner(b):
+    return b["stop"]["why"].startswith(page.OWNERS)
+
+
 def _part(report, heading):
     """The points of one part of a report, each with the lines that belong to it."""
     found = re.search(rf"^## {heading}\b[^\n]*\n(.*?)(?=^## |\Z)", report or "", re.M | re.S)
-    points = re.split(r"\n(?=[-*] |\d+[.)] )|\n\s*\n", found[1]) if found else []
+    points = [""]
+    for i, piece in enumerate(re.split(r"^( *(?:(?:[-*]|\d+[.)]) +)?```.*\n(?:.*\n)*? *```[ \t]*)$", found[1], flags=re.M) if found else []):
+        points[-1:] = [points[-1], piece, ""] if _drawing(piece) else [points[-1] + (" (code)" if i % 2 else piece)]
+    points = [p for x in points for p in ([x] if _drawing(x) else re.split(r"\n(?=[-*] |\d+[.)] )|\n\s*\n", x))]
     return [p for p in points if p.strip()]
 
 
-def _ask(a):
-    if not a["done"]:
-        return f"**Question {a['n']}, open:** {page.clean(a['ask'], 160)} Went with {page.clean(a['pick'], 60)}"
-    said = f"You said: {page.clean(a['answer'], 200)}" if a["answer"] else f"{page.clean(a['pick'], 60)} stands"
-    return f"{page.clean(a['ask'], 160)} {said}"
+def _drawing(point):
+    """The lines of a short code block that names no language, for the note to show as they are; [] for all else."""
+    found = re.fullmatch(r" *```(?:te?xt)?[ \t]*\n(.*)\n *```[ \t]*", point, re.S)
+    rows = textwrap.dedent(found[1]).split("\n") if found else []
+    fits = rows and len(rows) <= 15 and max(map(len, rows)) <= 100
+    return ["```", *rows, "```"] if fits and not re.search("<!--|```", found[1]) else []        # no mark of the kit's, no fence
+
+
+def _ask(a, b, now):
+    ask, pick, one = page.clean(a["ask"], 160), page.clean(a["pick"], 60), facts.question(a, b, now)
+    if a["done"] or one and one["stands"] == "lost":
+        at = page.stamp(a.get("closed_at"))
+        nobody = f". It reached nobody: {page.clean(a['why'], 160)}" + ((f". Now in job {page.clean(a['job'])}" if a.get("job") else ". Closed, no job has it") if a["done"] else ". Not delivered yet") if a.get("reached") is False else ""
+        return f"{ask} " + (f"You said{f', {day(at)}' if at else ''}: {page.clean(a['answer'], 200)}" if a["answer"] else f"{pick} stands{f', closed {day(at)}' if at else ''}") + nobody
+    if not one:
+        return f"{ask} Never answered; it ended with the job"
+    if one["stands"] != "open":
+        return f"**Question {a['n']}:** {ask} Went on without your answer: {pick}"
+    return f"**Question {a['n']}, open:** {ask} " + page.standing(one, {"now": None})
 
 
 def _story(b, records):
@@ -117,7 +141,8 @@ def _story(b, records):
     if records["conflict"]:
         out.append((records["conflict"]["at"], "clashed with a job that merged first"))
     if b["stop"]:
-        out.append((b["stop"]["at"], ("the clean-up stands still" if b["merged"] else "stopped") + ", the coordinator decides"))
+        out.append((b["stop"]["at"], "you stopped it" if _by_owner(b) else
+                    ("the clean-up stands still" if b["merged"] else "stopped") + ", the coordinator decides"))
     if b["merged"]:
         out.append((b["merged"]["at"], "merged" + (" without a review" if b["merged"]["unreviewed"] else "")))
     if b["closed"] and b["closed"]["as"] != "merged":
@@ -127,8 +152,8 @@ def _story(b, records):
 
 def _said(said):
     """`said`: [(role, message)]. What code sent is left out."""
-    told = [(page.stamp(m["at"]) or datetime.min, WHO[m["who"]] or role.capitalize(), short(m["text"])) for role, m in said if m["who"] in WHO and m["text"].strip()]
-    rows = [f"- **{who}, {day(at)}:** {text}" for at, who, text in sorted(told, key=lambda x: x[0])[-LAST:]]
+    told = [(page.stamp(m["at"]) or datetime.min, WHO[m["who"]] or role.capitalize(), m["text"]) for role, m in said if m["who"] in WHO and m["text"].strip()]
+    rows = [f"- **{who}, {day(at)}:** {short(text)}" for at, who, text in sorted(told, key=lambda x: x[0])[-LAST:]]
     return ["", "## Last words", *rows] if rows else []
 
 

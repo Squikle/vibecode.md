@@ -17,11 +17,13 @@ HERE = pathlib.Path(__file__).resolve().parent
 CYAN, MAGENTA, PINK, PURPLE = (24, 240, 255), (255, 34, 188), (255, 112, 214), (150, 72, 204)
 VIOLET, GREY, WHITE, DARK = (176, 120, 255), (138, 132, 166), (236, 240, 255), (13, 10, 20)
 ORANGE = (255, 150, 72)
+LOGO_BLUE = (126, 162, 255)  # the letters of the small logo
 COLOUR = {"opencode": CYAN, "claude": ORANGE, "pi": VIOLET}
 BLANK = (" ", None, None)
 NAMES = {"opencode": "OpenCode", "claude": "Claude", "pi": "pi"}
 STYLE = "a"
 BLOCK = 28  # columns of the text beside the picture in style b
+KIT = 16  # columns of `◆ new vibecode`: the sign a chat in OpenCode has there (core/view/mark/sign.tsx), then the word
 SHOWN = 6  # the most project rows on screen; the list scrolls
 MENU_COLS, MENU_LINES = 60, 11  # a smaller window gets the plain questions
 
@@ -82,7 +84,7 @@ def labelled(info: list, width: int) -> list:
 
 def header(info: list, cols: int) -> list:
     """Six rows: the small logo at the left, the facts beside it. Under 52 columns plain rows cut to the window."""
-    title = text("Vibecode", CYAN) + text(".md", MAGENTA)
+    title = text("Vibecode", LOGO_BLUE) + text(".md", MAGENTA)
     if cols < 52:
         return [row[:cols] for row in [title] + (labelled(info, cols) if cols >= 20 else [])]
     lines = [title] + labelled(info, cols - 32)
@@ -144,7 +146,9 @@ def project_menu(projects: list, chosen: int, inner: int, shown: int, height: in
     """Step 1. `projects`: projects.py's rows; `chosen` -1: none is."""
     known = load("projects")
     first = max(0, min(chosen - shown + 1, len(projects) - shown))
-    names, wide = names_of(projects), name_width(projects)
+    room = inner - 6 - KIT - 10 - 10  # for name and branch: the number, the CLI and the last use have theirs
+    names, wide = names_of(projects), min(name_width(projects), max(14, room))
+    room -= wide
     lines = []
     for index in range(first, min(first + shown, len(projects))):
         row = projects[index]
@@ -154,7 +158,9 @@ def project_menu(projects: list, chosen: int, inner: int, shown: int, height: in
         elif note:
             parts = [name, (note, MAGENTA)]
         else:
-            parts = [name, (column(clean(row["branch"] or "-"), 16), GREY),
+            new = row["kit"] == known.NEW
+            parts = [name, ("◆ " if new else "  ", MAGENTA), (column(row["kit"], KIT - 2), GREY),
+                     (column(clean(row["branch"] or "-"), min(16, room)) if room > 5 else "", GREY),
                      (column(clean(row["env"] or "-"), 10), COLOUR.get(row["env"], GREY)), (known.ago(row["used"]), GREY)]
         bar = MAGENTA if note else COLOUR.get(row["env"], CYAN)
         lines.append(entry(index == chosen, index + 1, parts, bar, inner))
@@ -181,10 +187,12 @@ def sample_rows(folder: pathlib.Path, has_base: bool) -> list:
     except (OSError, ValueError, KeyError, TypeError):
         env, used = "", None
     here = {"name": clean(folder.name) or "/", "path": str(folder), "branch": clean(branch_of(folder)), "env": env,
+            "kit": known.NEW if known.core_root(folder) else known.OLD,
             "used": used, "here": True, "base": has_base, "reachable": True}
     made = [{"name": name, "path": f"/projects/{name}", "branch": branch, "env": env, "used": now - age, "here": False,
-             "base": True, "reachable": True}
-            for name, branch, env, age in (("my-app", "main", "claude", 7200), ("web-shop", "feat/cart", "pi", 3 * 86400))]
+             "kit": kit, "base": True, "reachable": True}
+            for name, kit, branch, env, age in (("my-app", known.NEW, "main", "opencode", 7200),
+                                                ("web-shop", known.OLD, "feat/cart", "pi", 3 * 86400))]
     return [here] + made if has_base else made + [here]
 
 
@@ -379,7 +387,7 @@ class Menus:
 
     def project_box(self, rows: list, at: int, keys: str = "") -> list:
         shown = max(1, min(SHOWN, len(rows), self.lines - len(self.top) - 2))
-        inner = min(self.cols - 2, max(58, name_width(rows) + 44))
+        inner = min(self.cols - 2, max(58, name_width(rows) + 58))
         return self.indented(project_menu(rows, at, inner, shown, max(shown, 3), keys))
 
     def cli_box(self, have: dict, install: dict, at: int, name: str, keys: str = "") -> list:

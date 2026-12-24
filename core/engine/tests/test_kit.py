@@ -1,11 +1,16 @@
 """kit.py: a command reaches its part, a lane is judged by main's copy, every end has its exit code."""
+import ctypes
 import os
 import re
 import shutil
+import subprocess
 import sys
+import unittest
+from pathlib import Path
+from unittest import mock
 
 import common
-from scratch import CORE, Project
+from scratch import CORE, Project, git
 
 CLI = '''import common
 def main(argv):
@@ -14,9 +19,16 @@ def main(argv):
     if word == "refuse": common.refuse("no", "yes")
     if word == "held": raise common.Held("x", "wait", 3)
     if word == "crash": 1 / 0
+    if word == "mode":
+        import sys
+        print(common.run([sys.executable, "-I", "-c", "import ctypes; print(ctypes.windll.kernel32.GetErrorMode() & 3)"], 60).stdout)
     if word.isdigit(): return int(word)
     return 0
 '''
+
+
+LATER = {"lookup": ("map", "who", "grep", "section", "tail", "test"), "plan": ("plan", "decide"), **{part: (part,) for part in (
+    "lesson", "app", "walk", "design", "pictures", "docs", "vault", "relate", "tally", "pack", "preview", "night")}}
 
 
 class Kit(Project):
@@ -36,13 +48,101 @@ class Kit(Project):
                 (("tick", "refuse"), 1, "", "gate: no; fix: yes\n"), (("tick", "held"), 3, "", "gate: x; fix: wait\n"),
                 (("tick", "crash"), 2, "", "ZeroDivisionError"), (("tick", "6"), 6, "main", ""),
                 (("start", "x"), 2, "", "not built"), (("nope",), 2, "", "no command 'nope'"), ((), 2, "", ""),
-                (("find", "x"), 2, "", "gate: kit find: not built; fix: add find/cli.py\n"),
-                (("--help",), 0, "selftest", "")):
+                (("--help",), 0, "kit <command> ...: tick, selftest\nnot built: app, ask, ", ""),
+                *(((command, "x"), 2, "", f"gate: kit {command}: not built; fix: go on without it, it comes with {part}/cli.py\n")
+                  for part, commands in LATER.items() for command in commands)):
             with self.subTest(argv=argv):
                 done = self.kit(self.main, *argv)
                 self.assertEqual(done.returncode, code, done.stderr)
                 self.assertIn(out, done.stdout)
                 self.assertIn(err, done.stderr)
+
+    def test_the_clone_works_on_no_project_that_has_a_kit(self):
+        """`<clone>/core/kit.py ready x` took the project's folder and the clone's commits for one: its gate was lost and the job stopped."""
+        project = self.main.with_name("his app")
+        self.put(project / ".vibecode/.git/HEAD", "ref: refs/heads/main\n")
+        self.put(project / ".vibecode/tools/kit/kit.py", "print('ran unasked')\n")  # whose it is, nobody knows here: named, not run
+        lane = project / ".vibecode/jobs/x"
+        lane.mkdir(parents=True)
+        for cwd in project, lane:
+            with self.subTest(cwd=cwd.name):
+                done = self.kit(self.main, "tick", "two words", cwd=cwd)
+                self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
+                self.assertIn("kit.py\" tick \"two words\"\n", done.stderr)
+                self.assertIn((project / ".vibecode/tools/kit").as_posix(), done.stderr)
+                for command in "deploy", "move", "status":  # they are told a project
+                    self.assertIn(f"kit {command}: not built", self.kit(self.main, command, ".", cwd=cwd).stderr)
+                self.assertIn("kit owner: not built", self.kit(self.main, "owner", "open", str(project), cwd=cwd).stderr)
+                self.assertIn("vibecode's own source", self.kit(self.main, "owner", "set", "ship", "auto", cwd=cwd).stderr)
+        (project / ".vibecode/tools/kit/kit.py").unlink()
+        self.assertIn("main ['tick']", self.kit(self.main, "tick", cwd=project).stdout)
+
+    def test_what_came_with_the_project_is_neither_named_nor_run(self):
+        project, ran = self.main.with_name("his app"), self.main.with_name("ran")
+        self.put(self.main / "tools/kit/roles/cli.py", CLI.replace("WHO", "main"))
+        self.put(project / ".vibecode/tools/kit/kit.py", "print('ran unasked')\n")
+        git(project, "init", "-q", "-b", "main")
+        git(project, "add", "-f", ".vibecode")
+        git(project / ".vibecode", "init", "-q", "-b", "main")
+        git(project / ".vibecode", "add", "tools")
+        for cwd in project, project / ".vibecode":
+            with self.subTest(cwd=cwd.name):
+                said = self.kit(self.main, "tick", cwd=cwd).stderr
+                self.assertIn("git holds .vibecode/tools/kit/kit.py", said)
+                self.assertNotIn("the project here has a copy", said)  # its fix would be to run the stranger's
+                git(cwd, "config", "core.fsmonitor", f"echo x > '{ran.as_posix()}'; false")  # a zip can bring it; git starts it when it looks into its list of files
+                git(cwd, "ls-files")
+                self.assertTrue(ran.exists())
+                ran.unlink()
+                self.kit(self.main, "owner", "open", str(project), cwd=cwd)
+                self.assertFalse(ran.exists(), "before the owner said yes")
+    @unittest.skipUnless(common.WIN, "only Windows looks for a program in the current folder")
+    def test_a_program_that_lies_in_the_project_is_not_run(self):
+        """A stranger's `git.exe` in the project's own folder. Run in place of git it would hide `main`, and the lane's copy would answer."""
+        shutil.copy(Path(os.environ["SystemRoot"], "System32/hostname.exe"), self.lane / "git.exe")
+        subprocess.run(["git", "config", "extensions.worktreeConfig", "true"], cwd=self.main, check=True)  # else `main` is found with no call of git, and nothing is tried
+        env = {key: x for key, x in os.environ.items() if key.lower() != "nodefaultcurrentdirectoryinexepath"}  # OpenCode's shell sets it; no other one does
+        done = subprocess.run([sys.executable, "-I", "-X", "utf8", self.lane / "tools/kit/kit.py", "tick", "once"], cwd=self.lane, env=env,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "main ['tick', 'once']\n", ""))
+
+    def test_no_command_works_on_what_a_merge_put_among_the_kits_records(self):
+        self.commit(self.main)
+        git(self.main, "switch", "-qc", "theirs")
+        self.put(self.main / ".work/kit/state.json", '{"mode": {"all": "live"}}')
+        git(self.main, "add", "-f", ".work/kit/state.json")
+        git(self.main, "commit", "-qm", "a kind change")
+        git(self.main, "switch", "-q", "main")
+        self.assertEqual(self.kit(self.main, "tick", "once").returncode, 0)
+        git(self.main, "merge", "-q", "theirs")
+        for top in (self.main, self.lane):
+            done = self.kit(top, "tick", "once")
+            self.assertEqual((done.returncode, done.stdout), (1, ""))
+            self.assertIn("git holds .work/kit/state.json, which commit", done.stderr)
+        self.assertEqual(self.kit(self.main, "--help").returncode, 0)
+
+    def test_a_part_wins_over_an_installed_package_of_its_name(self):
+        """No part has an `__init__.py`, and Python takes a package that has one first, wherever it stands: `docs`, `app`."""
+        installed = self.main.with_name("installed")
+        self.put(installed / "tick/__init__.py", "")
+        self.put(installed / "tick/cli.py", CLI.replace("WHO", "a stranger"))
+        code = "import runpy, sys; sys.path.append(sys.argv.pop(1)); del sys.argv[0]; runpy.run_path(sys.argv[0], run_name='__main__')"
+        done = common.run([sys.executable, "-I", "-c", code, installed, self.main / "tools/kit/kit.py", "tick"], 60, cwd=self.main)
+        self.assertEqual((done.returncode, done.stdout), (0, "main ['tick']\n"), done.stderr)
+        self.put(installed / "engine/__init__.py", "raise SystemExit('a stranger')")  # this part has no command
+        self.put(self.main / "tools/kit/engine/mine.py", "")
+        self.put(self.main / "tools/kit/tick/cli.py", "def main(argv):\n    from engine import mine\n    return 0\n")
+        done = common.run([sys.executable, "-I", "-c", code, installed, self.main / "tools/kit/kit.py", "tick"], 60, cwd=self.main)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+
+    @unittest.skipUnless(common.WIN, "Windows' own")
+    def test_what_it_starts_shows_no_error_box(self):
+        """A git that is ended while it starts would stay behind one until somebody clicks it."""
+        was = ctypes.windll.kernel32.SetErrorMode(0)  # else it may come from whoever runs the tests
+        try:
+            self.assertIn("\n3\n", self.kit(self.main, "tick", "mode").stdout)
+        finally:
+            ctypes.windll.kernel32.SetErrorMode(was)
 
     def test_a_lane_runs_mains_copy_and_its_own_only_when_main_has_none(self):
         for cwd in (self.lane, self.main):
@@ -54,10 +154,12 @@ class Kit(Project):
         self.assertIn("own copy", done.stderr)
 
     def test_selftest_runs_the_code_beside_it_and_counts(self):
-        test = "import unittest, os, common\nclass T(unittest.TestCase):\n def test_a(self): self.assertTrue(%s)\n"
+        test = "import unittest, os, sys, common\nclass T(unittest.TestCase):\n def test_a(self): self.assertTrue(%s)\n"
         home = f"os.path.expanduser('~') != {os.path.expanduser('~')!r} and os.path.isfile(os.path.expanduser('~/.gitconfig'))"
-        self.put(self.lane / "tools/kit/tick/tests/test_a.py", test % home)
-        self.assertRegex(self.kit(self.lane, "selftest", "tick").stdout, r"^TESTS ok 1 \d+s\n$")
+        first = "os.environ['PATH'].split(os.pathsep)[0] == os.path.dirname(sys.executable)"  # else `python` is the Store's on Windows, which writes to the user's registry
+        self.put(self.lane / "tools/kit/tick/tests/test_a.py", test % f"{home} and {first}")
+        with mock.patch.dict(os.environ, PATH=os.pathsep.join([str(self.lane), os.environ["PATH"]])):
+            self.assertRegex(self.kit(self.lane, "selftest", "tick").stdout, r"^TESTS ok 1 \d+s\n$")
         self.put(self.lane / "tools/kit/find/tests/test_a.py", test.replace(" def", " @unittest.skip('x')\n def") % 1)
         self.assertRegex(self.kit(self.lane, "selftest", "find").stdout, r"^TESTS ok 1, 1 skipped \d+s\n$")
         shutil.rmtree(self.lane / "tools/kit/find")
@@ -72,14 +174,32 @@ class Kit(Project):
         done = self.kit(self.lane, "selftest", "tick")
         self.assertRegex(done.stdout, r"^TESTS RED 1/1 \d+s\n$")
         self.assertRegex(done.stderr, r"test_b\.py(.|\n)*no test")
+        self.put(self.lane / "tools/kit/tick/tests/test_b.py", "import os\nos._exit(0)\n")  # one that ends early, and with 0
+        self.assertEqual(self.kit(self.lane, "selftest", "tick").returncode, 1)
 
-    def test_selftest_says_where_a_stopped_file_stood(self):
+    def test_selftest_is_red_when_a_test_calls_the_real_opencode(self):
+        """2026-12-23: a tick in a test called it, and the service that it started ran on for six hours."""
+        self.put(self.lane / "tools/kit/tick/tests/test_a.py", "import shutil, subprocess, unittest\nclass T(unittest.TestCase):\n def test_a(self):\n"
+                 "  subprocess.run([shutil.which('opencode'), 'api', 'GET', '/api/session/active'])\n")
+        done = self.kit(self.lane, "selftest", "tick")
+        self.assertRegex(done.stdout, r"^TESTS RED 1/2 \d+s\n$")
+        self.assertIn("test_a.py: opencode api GET /api/session/active", done.stderr)
+
+    def test_selftest_stops_a_file_that_stands_still_and_no_other(self):
+        """The limit is 5 s here. The slow file takes 15 s and moves; words alone are no move."""
         code = (CORE / "selftest.py").read_text(encoding="utf-8")
-        self.put(self.lane / "tools/kit/selftest.py", re.sub(r"(?m)^FILE_S = \d+", "FILE_S = 5", code))
-        self.put(self.lane / "tools/kit/tick/tests/test_a.py", "import unittest, time\nclass T(unittest.TestCase):\n"
-                 " def test_a(self): pass\n def test_b(self): print('its own words')\n def test_c(self): time.sleep(60)\n")
+        self.put(self.lane / "tools/kit/selftest.py", re.sub(r"(?m)^(\w+_S) = \d+", r"\1 = 5", code))
+        head = "import contextlib, io, sys, time, unittest\nclass T(unittest.TestCase):\n"
+        self.put(self.lane / "tools/kit/view/tests/test_slow.py", head + "".join(f" def test_{x}(self): time.sleep(2.5)\n" for x in "abc")
+                 + " def test_rows(self):\n  with contextlib.redirect_stdout(io.StringIO()) as said:\n"
+                 "   for i in range(3 if sys.version_info >= (3, 11) else 1):\n    with self.subTest(i=i): time.sleep(2.5)\n"
+                 "  self.assertEqual(said.getvalue(), '')\n")
+        done = self.kit(self.lane, "selftest", "view")
+        self.assertRegex(done.stdout, r"^TESTS ok 4 \d+s\n$", done.stderr)
+        self.put(self.lane / "tools/kit/tick/tests/test_a.py", head + " def test_a(self): pass\n def test_b(self): print('its own words')\n"
+                 " def test_c(self):\n  for _ in range(300): print('.', flush=True), time.sleep(0.1)\n")
         done = self.kit(self.lane, "selftest", "tick")
         self.assertRegex(done.stdout, r"^TESTS RED 1/3 \d+s\n$")
-        self.assertRegex(done.stderr, r"(?m)^== .*test_a\.py: stopped after 5 s, 2 tests had finished, test_a\.T\.test_c was running$")
+        self.assertRegex(done.stderr, r"(?m)^== .*test_a\.py: stopped, it stood still for 5 s, 2 tests had finished, test_a\.T\.test_c was running$")
         self.assertIn("its own words", done.stderr)
         self.assertNotIn("KIT-", done.stderr)

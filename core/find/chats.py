@@ -11,11 +11,6 @@ from find.mask import ASKS, GONE, mask
 PIECE = 1200  # characters; a hit is one piece of a message
 BESIDE = 120  # characters of a question beside its answer, and of the answer beside the question
 LATE = 30000  # rows: so many of the newest are looked through for a change in an older message; here about 3 days
-# The harness wrote these into a message that the engine takes for typed. One that never closes counts only at the
-# start: the owner may just speak of it.
-_TAG = r"<(system-reminder|background-result|task-notification)\b"
-WRAPPED = re.compile(rf"{_TAG}(?:(?!<\1\b).)*?</\1>|\A\s*{_TAG}(?!.*</\2>).*", re.S)
-POSTED = re.compile(r"\s*(?:\[watch\]|WATCH\[)")
 
 
 class Unread(Exception):
@@ -45,11 +40,11 @@ def _place(folder, main):
     What stands under `<repository>-wt/` is a worktree, also when it was removed, unless another repository has it."""
     if not folder or not isinstance(folder, str):
         return "broken"
-    lanes, lane = Path(f"{main}-wt"), False
+    lanes, lane = main / "jobs" if main.name == common.HIDDEN else Path(f"{main}-wt"), False
     try:
         at = Path(folder).resolve()
         lane = lanes in at.parents
-        if common.main_tree(at) == main:
+        if common.main_tree(at) in (main, common.main_tree(common.place())):
             return "own"
         top = common.root(at)
         return "own" if lane and not (lanes in top.parents and _alive(top)) else "other"
@@ -104,7 +99,7 @@ def listing():
     try:
         with engine.database() as db:
             rows = db.execute("select id, parent_id, directory, title, agent, metadata from session_v2").fetchall()
-            own, lost, broken = _own(rows, common.main_tree())
+            own, lost, broken = _own(rows, common.home())
             marks = {r["id"]: r["mark"] for r in db.execute(MARK, (json.dumps([r["id"] for r in own]),))}
             newest = {}
             for table in ("session_message", "session_part"):
@@ -130,14 +125,6 @@ def listing():
         notes.append(f"NOT READ {len(broken)} of the chats: a broken record, or a folder with a broken `.git`: "
                      f"{', '.join(map(str, sorted(broken)[:3]))}{', ...' * (len(broken) > 3)}")
     return out, notes
-
-
-def _who(m):
-    """(who, text): the engine tells who said it; the harness's own lines in a typed message are not the owner's."""
-    if m["who"] != "owner":
-        return m["who"], m["text"]
-    own = WRAPPED.sub("", m["text"])
-    return ("code", m["text"]) if POSTED.match(own) or not own.strip() else ("owner", own)
 
 
 def _answers(engine, sid, since):
@@ -210,8 +197,7 @@ def read(sid, item, last):
         raise Unread(f"{type(e).__name__}: {e}")
     out = []
     for m in said:
-        who, text = _who(m)
-        texts = [(who, mask(text), ""), *(half for pair in answers.get(m["id"], []) for half in _asked(*pair))]
+        texts = [(m["who"], mask(m["text"]), ""), *(half for pair in answers.get(m["id"], []) for half in _asked(*pair))]
         parts = [(who, piece, beside) for who, text, beside in texts for piece in pieces(text)]
         out += [(m["id"], n, who, m["at"], "", piece, beside) for n, (who, piece, beside) in enumerate(parts)]
     return since, out, last

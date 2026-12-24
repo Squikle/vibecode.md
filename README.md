@@ -1,6 +1,6 @@
 # vibecode
 
-**v3.0.0-beta.38**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md).
+**v3.0.0**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md). **An agent asked to update a project ("update from the github repo")? Read [UPDATE.md](UPDATE.md) first and follow it.** It moves a project of the older kit (`tools/work/kit.json`) to the new one. **Open only projects you trust:** [why](#before-you-open-a-project).
 
 ## Start here
 
@@ -19,32 +19,49 @@ Install the vibecode kit for me. Do exactly this and nothing else:
 6. Tell me: "Open a new session in <project folder> and type /vibecode": it asks about the project, then sets it up.
 ```
 
+### Before you open a project
+
+**Open only projects you trust.** A project's `opencode.json` can run programs on your computer and send your provider key elsewhere. vibecode does not stop all of that yet: it opens a project in OpenCode, and OpenCode runs the programs that the project's `opencode.json` and `.opencode` name, as soon as you say yes to `Set it up?`, or type `vibecode` in a project that has it. Some can run again every 5 minutes, also when you are not there. In a project from somebody else, look at these two first. Did it come as a zip with a `.git` folder in it? Delete that folder, or clone the project instead: git itself runs programs that such a folder names.
+
+**Do others push to this project? Wait for the first update after 3.0.0:** a pull of their work could change or delete `.vibecode`, with your plans ([Known faults](core/guide/known-faults.md), number 1).
+
+**Give a project away without its `.vibecode`.** If a whole folder comes back from somebody, move its `.vibecode` out of the project and do not open it, then run `vibecode` there: it sets up a fresh one. Your own plans are in the `.vibecode` you kept; if you kept none, they are in the one you moved.
+
+### Your project has the older kit?
+
+**Say to its coordinator: `upgrade vibecode`.** It looks, asks you one question and does the move; at the end it tells you how to open the new chat. What is different then: [What changed](core/guide/what-changed.md).
+
 ### Or: the `vibecode` command: open a folder, type `vibecode`
 
-It asks which env runs the chat (OpenCode, Claude Code or pi), deploys or upgrades the kit for it, then opens that env's chat idle: it sends nothing, so you pick the model first, then type the line it prints.
+It asks which project, deploys or upgrades the kit there, then opens its chat in OpenCode, idle: it sends nothing, so you pick the model first, then type the line it prints.
 Once: one line clones the kit and puts `vibecode` on PATH (a shim in `~/.local/bin`, else the first writable PATH folder in your home); then open a new terminal. It needs git and Python 3.10 or later; `git pull` in the clone upgrades it.
+**A new project:** say in your first message which command runs your tests, or that there are none yet; until the coordinator knows that, no job lands. More: [Start here](core/guide/start-here.md).
 
 | OS | The install line |
 |---|---|
-| Windows (PowerShell) | `git clone https://github.com/Squikle/vibecode.md $HOME\vibecode.md; python $HOME\vibecode.md\skills\vibecode\scripts\vibecode_cli.py install` |
-| macOS, Linux | `git clone https://github.com/Squikle/vibecode.md ~/vibecode.md && python3 ~/vibecode.md/skills/vibecode/scripts/vibecode_cli.py install` |
+| Windows (PowerShell) | `git clone https://github.com/Squikle/vibecode.md $HOME\vibecode.md; & $HOME\vibecode.md\bin\vibecode.cmd install` |
+| macOS, Linux | `git clone https://github.com/Squikle/vibecode.md ~/vibecode.md && ~/vibecode.md/bin/vibecode install` |
 
 When it says the folder is not on PATH, add `~/.local/bin` once: Windows `[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$HOME\.local\bin", "User")`; zsh `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc`; bash the same into `~/.bashrc`.
 
-**Updates:** `vibecode update` fetches the kit from GitHub into this clone (fast-forward only; a clone with edits or commits of its own is refused, untouched) and brings the copies outside your projects up: the skill, its command and each `--global` item installed in OpenCode's config folder. A file you edited there is kept and named. Your projects' files are never touched: `vibecode` in a project upgrades its kit files. `vibecode` checks once a day and says when the kit is behind; `vibecode update --auto on` updates by itself instead, `vibecode update --check` only says. Offline: one line, and everything runs on the kit you have.
+**Updates:** `vibecode update` fetches the kit from GitHub into this clone (fast-forward only; a clone with edits or commits of its own is refused, untouched) and brings the copies outside your projects up: the skill, its command and each extra (`vibecode addons`) installed in OpenCode's config folder. A file you edited there is kept and named; an extra with such a file stays as it is, all of it. Your projects' files are never touched: `vibecode` in a project upgrades its kit files. `vibecode` checks once a day and says when the kit is behind; `vibecode update --auto on` updates by itself instead, `vibecode update --check` only says. Offline: one line, and everything runs on the kit you have.
+
+**An update was cut off** (the computer went out in the middle of it): `vibecode` goes on working, and the next `vibecode update` finishes it. Only when it says `index.lock` instead, or `vibecode` prints nothing at all (Windows: `vibecode.cmd` was left empty): `git -C <clone> show FETCH_HEAD:bin/start.py > <clone>/bin/start.py` (Windows: in `cmd`, not in PowerShell), then `python3 -I -X utf8 <clone>/bin/start.py update`. Files you changed are named, never overwritten.
 
 | Command | What it does |
 |---|---|
-| `vibecode` | Asks the env: the default is the seat's (`.work/seat.json`), else the first that runs; one whose `--version` does not run is shown with its install line. A folder with no kit: `deploy.py --install`, then the setup chat (`/vibecode`); when you quit it with the kit deployed, the coordinator's chat opens. A deployed folder: `deploy.py upgrade --apply` (your edited files are kept) when `tools/work/kit.json` records a version of the kit's major; another major, or no version in it: the plan only, nothing written, and the `deploy.py upgrade <folder> --apply` line to run after reading it; no readable record: nothing run, that line with `<answers.json>` (the answers file the deploy took). `vibecode switch` does the same. Then the coordinator's chat: the seat's last one resumes (`claude --resume <session>`, `opencode --continue`, `pi -c`), else a new one. |
+| `vibecode` | Opens OpenCode; when `opencode --version` does not run, it prints where to get it. A folder with no kit: the new core goes in ([`core/`](core/README.md), its newest released version) and OpenCode opens; it asks once when the folder has files, and refuses files without a commit. With `--env` this kit: `deploy.py --install`, then the setup chat (`/vibecode`); when you quit it with the kit deployed, the coordinator's chat opens. A deployed folder: `deploy.py upgrade --apply` (your edited files are kept) when `tools/work/kit.json` records a version of the kit's major; another major, or no version in it: the plan only, nothing written, and the `deploy.py upgrade <folder> --apply` line to run after reading it; no readable record: nothing run, that line with `<answers.json>` (the answers file the deploy took). `vibecode switch` does the same. Then the coordinator's chat: the seat's last one resumes (`opencode --continue`), else a new one. |
 | `vibecode --new` | The same, with a new coordinator chat instead of the last one. |
-| `vibecode --env claude` | The same, without the questions: this folder, that env. |
-| `vibecode switch <env>` | Moves the coordinator to another env. It refuses while this project's work runs: a lane's process, or a gate or suites run whose command line, or a parent's, names the project's folder or one of its worktrees (another project's runs never count); it lists each by pid, and `--wait` waits until none runs. Then it deploys that env's agents and commands, writes `.work/seat-handover.md` (the lanes with their env and session, the checkpoint's state, open pins, the ledger's last 20 lines), points `.work/seat.json` at it (the old env stays `lane_host` of the worktrees started in it), opens the new chat idle and prints the line that reads the handover. |
+| `vibecode --env opencode` | The same, without the questions: this folder. In a folder with no kit it sets up this kit, not the new core. |
+| `vibecode switch opencode` | Moves a coordinator that worked in another coding tool to OpenCode. It refuses while this project's work runs: a lane's process, or a gate or suites run whose command line, or a parent's, names the project's folder or one of its worktrees (another project's runs never count); it lists each by pid, and `--wait` waits until none runs. Then it deploys that env's agents and commands, writes `.work/seat-handover.md` (the lanes with their env and session, the checkpoint's state, open pins, the ledger's last 20 lines), points `.work/seat.json` at it (the old env stays `lane_host` of the worktrees started in it), opens the new chat idle and prints the line that reads the handover. |
 | `vibecode status` | The seat, the lanes each env hosts, and each env's missing agents, commands or context file. |
+| `vibecode addons` | The extras for this whole computer ([`machine/`](machine/README.md)): installed or not, which version, what each does; `install <name>`, `remove <name>` (moved aside, never deleted). |
+| `vibecode light` | Try it in a small project, with one hidden file: a card that tells each new OpenCode chat what the project is, how to run and test it, where things are and what was decided. Say to an agent in that folder: "Run `vibecode light --help` and make the card of this project." It looks and writes, you see the card before it is saved, on this computer only or in git. `--check`, `--off` (gone without a trace; one you committed stays in git's history), `--grow` (the full kit; its coordinator is told of the card). |
 | `vibecode update` | The kit from GitHub and its copies outside projects (Updates, above); exit 0 done, 1 behind (`--check`), 2 refused, 3 offline. |
 
-**Which project:** `vibecode` first lists the folders that have the kit, with branch, last CLI and last use; then it asks the env and runs in the one you picked, as if you had typed it there. Enter takes this folder. A folder with no kit is the last row, `set up vibecode here (installs the kit)`, and Enter takes the project it lies in, else the last used one, never that row. A number is always a row's. A project on a drive or host that gives no answer within a second is shown as `not reachable`. When this folder itself is that slow, it stays the first row and Enter picks nothing: type a number. It looks beside this folder and beside each project started before (`~/.vibecode-projects.json`, yours to delete, with its `.lock`), one level deep; git worktrees are left out, but the one you are in. It does not ask with `--env`, without a terminal, or when there is only this folder; when that has no kit, the env question says that a pick installs it.
+**Which project:** `vibecode` first lists the folders that have the kit, with the kit each runs on (`new vibecode`: the new core; `old vibecode`: this one), branch, last CLI and last use; then it runs in the one you picked, as if you had typed it there. Enter takes this folder. A folder with no kit is the last row, `no vibecode yet: set it up here`, and Enter takes the project it lies in, else the last used one, never that row. A number is always a row's. A project on a drive or host that gives no answer within a second is shown as `not reachable`. When this folder itself is that slow, it stays the first row and Enter picks nothing: type a number. It looks beside this folder and beside each project started before (`~/.vibecode-projects.json`, yours to delete, with its `.lock`; `~/.vibecode-yes` beside it lists the hidden folders made on this computer: without it `vibecode` asks once more before it opens one), one level deep; git worktrees are left out, but the one you are in. It does not ask with `--env`, without a terminal, or when there is only this folder; when that has no kit, the new core is offered there at once.
 
-How each env's chat opens: idle, with no prompt in its command line, so nothing is spent before you pick the model (`/model`; OpenCode `/models`). Claude Code opens as the `coordinator` agent; OpenCode (2.4.1 has no agent start flag) prints "press Tab to the `coordinator` agent"; pi opens plain. Each prints the line to type (`/coordinator`, or `/vibecode` in a new folder).
+How the chat opens: idle, with no prompt in its command line, so nothing is spent before you pick the model (`/models`). OpenCode (2.4.1 has no agent start flag) prints "press Tab to the `coordinator` agent", and the line to type (`/coordinator`, or `/vibecode` in a new folder).
 
 An opencode skill and command that set up a fresh project folder for a **multi-agent build**: you talk to one coordinator, which owns the build order; a product lead decides what to build, an architect decides how, a fresh plan reviewer checks the plan against your words, executors build it in worktrees, reviewers judge it before the slow tests, the coordinator merges it (an integrator steps in on a conflict or a red), and a librarian keeps the docs short. Each runs in its own session, on the model that fits its job; a no-model knowledge map tells each of them what relates to what.
 
@@ -188,7 +205,7 @@ flowchart TB
 
 | Piece | Where it lives | Row |
 |---|---|---|
-| prompt-polish, pacer, ctxpick, todo (news) | `templates/opencode-global/` (your OpenCode config, not the project) | 34, 33, 35, 47 |
+| prompt-polish, pacer, ctxpick, todo (news) | `machine/` (your OpenCode config, not the project) | 34, 33, 35, 47 |
 | coord-beat, review-pack | `tools/work/` | 32, 26 |
 | flow (spawn prompts filled from git and `.work`, clock-stamped log lines, in-flight status), coord-watch (zero-LLM `WATCH[key]` lines, `ack`), core-keep (the coordinator's core through compaction), relpath-guard (refuses a lane's `[IO.File]` call on a relative path, which .NET reads against the main tree) | `tools/work/flow.py`, `coord-watch.py`, `core_state.py`, `relpath.mjs`; `.opencode/plugins/core-keep.js`, `relpath-guard.js` | - |
 | merge cause (`cause.py`, `merge-log.py --from`), cache-ttl, tokens-since, union, cost (per role, in 15 lines) | `tools/work/` | 46, 51 |
@@ -350,14 +367,12 @@ changes nothing; **to upgrade**, run the same lines with `--install --upgrade` (
 set up before keep their files). `--install <project folder>` also makes that folder, empty until `/vibecode`.
 [Start here](#paste-this-into-any-agent-session-that-has-a-shell) has an agent do all of this for you.
 
-Claude Code users may put the skill in `~/.claude/skills/` instead.
-
-**Optional, for your own OpenCode** (not per project): `python3 -I -X utf8 skills/vibecode/scripts/deploy.py --global --real-home` (`--real-home`: yes, your account's own config; without it, `--global` refuses there, so a test that forgot to isolate writes nothing)
+**Optional, for your own OpenCode** (not per project): `vibecode addons` lists each extra and installs it by its name. All at once: `python3 -I -X utf8 skills/vibecode/scripts/deploy.py --global --real-home` (`--real-home`: yes, your account's own config; without it, `--global` refuses there, so a test that forgot to isolate writes nothing)
 installs the prompt-polish plugin, the ctxpick TUI plugin, the pacer and the todo list (`/todo`, the coordinator's
 📌 lines) into your OpenCode config folder where missing,
 then prints the `cli.json` line and a compaction config snippet to merge by hand. It never edits your configs. Details:
-`skills/vibecode/templates/opencode-global/README.md`; how the pacer batches and paces:
-`skills/vibecode/templates/opencode-global/pacer.md`.
+`machine/README.md`; how the pacer batches and paces:
+`machine/pacer.md`.
 
 ## Usage
 
@@ -426,22 +441,21 @@ The picked setup (`setups.json`) decides which template sets are deployed, and i
 | **Remote** | on · off (default) | a second machine over SSH for test runs and builder lanes; picked among the optional features of the set-up's pick, the only way it is asked; off: no `templates/remote/` file and no doc line of it |
 | **Card** | a lite card in the target, or none | set by `deploy.py` itself: the product lead's prompt names the card's path, the mark takes the scale, the project and idea come from it |
 | **Vault** | on (default) · off | on: `tools/vault/` and its git hook ([section 7](#7-the-vault-what-happened-as-a-database-for-no-model-tokens)); off: `deploy.py ... --no-vault` or `"VAULT": false` in the answers |
-| **Env** | `opencode` (default), `claude` or `pi` | the work tool: `deploy.py ... --env claude` (or `"ENV"` in the answers) adds Claude Code's twins beside the OpenCode files: `CLAUDE.md` importing `AGENTS.md` in the root and each rules folder, `.claude/agents/` and `.claude/commands/` (`roles.py gen`, from `roles.json`), `.claude/settings.json`'s hooks (the coordinator's core after a compaction, the spawn gate); start with `claude --agent coordinator`. `pi` lands in a later release and writes nothing yet |
 
 ## Layout
 
 ```
 skills/vibecode/SKILL.md          the skill
 skills/vibecode/scripts/deploy.py copies and fills the templates
-skills/vibecode/scripts/vibecode_cli.py  the `vibecode` command (bin/vibecode, bin/vibecode.cmd run it): project, env, deploy, chat, switch
+machine/command/vibecode_cli.py  the `vibecode` command (bin/vibecode, bin/vibecode.cmd run it by bin/start.py): project, env, deploy, chat, switch
 skills/vibecode/scripts/projects.py      the projects `vibecode` lists at its start, as plain data, and the list file it keeps
-skills/vibecode/scripts/kit_update.py    `vibecode update`: the clone from GitHub, the installed copies by git history
+machine/command/kit_update.py    `vibecode update`: the clone from GitHub, the installed copies by git history
 skills/vibecode/vault.md          the vault: append-only logs as a zero-LLM database
 skills/vibecode/knowledge-and-roles.md  the planning roles, the build order, the knowledge map, role telemetry, the role registry, background jobs
 skills/vibecode/templates/        always/ team/ solo/ reviewers/ e2e/ remote/ (opencode-global/: opt-in, deploy.py --global;
                                   lite/card.md: the lite card, deploy.py --lite)
 commands/vibecode.md              the /vibecode command
-core/                             a new, smaller kit for OpenCode only, early (0.1.0), beside this one: core/README.md
+core/                             the new kit, for OpenCode, in the place of this one: core/README.md
 ```
 
 License: MIT ([LICENSE](LICENSE)).

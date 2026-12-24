@@ -278,6 +278,8 @@ def status_line(r: dict) -> str:
     if r.get("blind"):
         import skips  # noqa: PLC0415 - read by the gate's line only
         bits.append(skips.text(r["blind"]))
+    if r.get("untested"):
+        bits.append(r["untested"])
     if r.get("stopped"):
         bits.append(f"stopped: {r['stopped']}")
     bits.append("shipped: " + ((r.get("shipped") or {}).get("summary") or "no"))

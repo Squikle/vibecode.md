@@ -1,0 +1,62 @@
+# Real `pytest -q` output (pytest 9.2.0, Python 3.14, COLUMNS=400) of a test file with unittest `subTest`s,
+# a `subtests` fixture and plain tests; only the `=`/`_` bars are cut to 20 a side. `#### <case> exit <n>` opens a run.
+#### passed exit 0
+.. [100%]
+2 passed, 3 deselected, 3 subtests passed in 0.01s
+#### failed exit 1
+. [100%]
+==================== FAILURES ====================
+____________________ Failed.test_one_subtest_fails (i=1) ____________________
+
+self = <test_sub.Failed testMethod=test_one_subtest_fails>
+
+    def test_one_subtest_fails(self):
+        for i in range(2):
+            with self.subTest(i=i):
+>               self.assertEqual(i, 0)
+E               AssertionError: 1 != 0
+
+test_sub.py:15: AssertionError
+==================== short test summary info ====================
+SUBFAILED(i=1) test_sub.py::Failed::test_one_subtest_fails - AssertionError: 1 != 0
+1 failed, 1 passed, 4 deselected, 1 subtests passed in 0.09s
+#### mixed exit 1
+..F.uuF [100%]
+==================== FAILURES ====================
+____________________ Failed.test_one_subtest_fails (i=1) ____________________
+
+self = <test_sub.Failed testMethod=test_one_subtest_fails>
+
+    def test_one_subtest_fails(self):
+        for i in range(2):
+            with self.subTest(i=i):
+>               self.assertEqual(i, 0)
+E               AssertionError: 1 != 0
+
+test_sub.py:15: AssertionError
+____________________ test_plain_red ____________________
+
+    def test_plain_red():
+>       assert 1 == 2
+E       assert 1 == 2
+
+test_sub.py:19: AssertionError
+____________________ test_fixture_subtests [half] (i=1) ____________________
+
+subtests = <_pytest.subtests.Subtests object at 0x0000025FEA0B7CB0>
+
+    def test_fixture_subtests(subtests):
+        for i in range(2):
+            with subtests.test(msg="half", i=i):
+>               assert i == 0
+E               assert 1 == 0
+
+test_sub.py:29: AssertionError
+____________________ test_fixture_subtests ____________________
+contains 1 failed subtest
+==================== short test summary info ====================
+SUBFAILED(i=1) test_sub.py::Failed::test_one_subtest_fails - AssertionError: 1 != 0
+FAILED test_sub.py::test_plain_red - assert 1 == 2
+SUBFAILED[half] (i=1) test_sub.py::test_fixture_subtests - assert 1 == 0
+FAILED test_sub.py::test_fixture_subtests - contains 1 failed subtest
+4 failed, 3 passed, 5 subtests passed in 0.08s

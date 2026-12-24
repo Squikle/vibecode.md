@@ -280,7 +280,7 @@ def safe(msg):
 def send(c, msg):
     kw = dict(cwd=c["dir"], stdin=subprocess.DEVNULL, stdout=(DATA / "send.log").open("ab"), stderr=subprocess.STDOUT)
     if os.name == "nt":
-        kw["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        kw["creationflags"] = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
     else:
         kw["start_new_session"] = True
     p = subprocess.Popen([opencode(), "run", "-s", c["sid"], safe(msg)], **kw)  # returns now; the turn runs on

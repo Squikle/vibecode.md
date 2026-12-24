@@ -11,14 +11,17 @@ MODES = ("auto", "all")  # the plan picked from the diff, or `--all`; never a ha
 CHAIN = 30  # first-parent commits looked back from the head for the branch's newest gate
 
 
-def counts(result: dict) -> str:
-    """"" when `result` counts as a gate of the head; else why not, after "its gate <sha8> "."""
+def counts(result: dict, base: str) -> str:
+    """"" when `result` counts as a gate of the head, whose merge base with `main` is `base`; else why not, after "its gate <sha8> ".
+    One with a base of its own (`--base <head>~1`) says nothing of the commits before it."""
     verdict, mode = result.get("verdict"), result.get("mode")
     if verdict not in PASS:
         return f"is {verdict}"
-    if mode in MODES:
-        return ""
-    return f"is an --{mode} run, which never counts (auto or all)" if mode else "has no mode, which never counts"
+    if mode not in MODES:
+        return f"is an --{mode} run, which never counts (auto or all)" if mode else "has no mode, which never counts"
+    if not (since := result.get("since")):
+        return "does not say since where it looked"
+    return "" if since == base else f"looked at what changed since {since[:8]}, and the branch left main at {base[:8]}"
 
 
 def refusal(head: str, chain: list, base: str) -> str | None:
@@ -28,7 +31,7 @@ def refusal(head: str, chain: list, base: str) -> str | None:
     if found == "running":
         return f"GATE NOT DONE: the gate of {h8} is running: wait for it; nothing merged"
     if isinstance(found, dict):
-        why = counts(found) if found.get("sha") == head else f"names {str(found.get('sha'))[:8]}, not the head"
+        why = counts(found, base) if found.get("sha") == head else f"names {str(found.get('sha'))[:8]}, not the head"
         if not why:
             return None
         says = f"its gate {why}"

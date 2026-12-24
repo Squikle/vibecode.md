@@ -22,7 +22,7 @@ Usage: python3 -I -X utf8 deploy.py <target> <answers.json> [--no-vault] [--env 
 - Runs tools/work/owner_profile.py sync (the owner's reply rules where this machine's global lacks them), then
   tools/work/machine_check.py check: what on this machine steers the project's role sessions.
 - Prints what it created and skipped, then docs/PROMPTS.md's "Start here" part.
-- templates/opencode-global is never copied into a project.
+- machine/ (the kit's own folder) is never copied into a project.
 
 Usage: python3 -I -X utf8 deploy.py upgrade <folder> [<answers.json>] [--take-kit] [--keep-mine] [--apply]
        python3 -I -X utf8 deploy.py status <folder>
@@ -35,7 +35,7 @@ Usage: python3 -I -X utf8 deploy.py --install [--upgrade] [<project folder>]
 
 Usage: python3 -I -X utf8 deploy.py --global [--force] [--real-home]
 - Refuses the account's own config folder (under its profile's .config, read from the OS) without --real-home.
-- Copies templates/opencode-global's plugins/*, tui-plugins/* and scripts/* into your OpenCode config folder
+- Copies machine/'s plugins/*, tui-plugins/* and scripts/* into your OpenCode config folder
   ($XDG_CONFIG_HOME/opencode, else ~/.config/opencode) only where missing (--force: overwrite the kit's own files).
 - Never edits opencode.jsonc or cli.json: prints the cli.json lines and the config snippet instead.
 

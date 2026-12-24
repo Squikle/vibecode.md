@@ -1,11 +1,13 @@
 # Changelog
 
+**Asked to update a project? [UPDATE.md](UPDATE.md) is the way:** from the older kit to the new one, `core/`. What follows renews the older kit only.
+
 Versions are git tags on this repository. To upgrade a project: `deploy.py upgrade` and `status` ([README, Upgrade](README.md#upgrade)).
 The per-version sections below say what changed, and for a project deployed before the record, what to merge by hand.
 
-## Unreleased
+## Everything new since v2.3.0
 
-Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
+Entry by entry; all of it is in v3.0.0, whose short form stands below.
 
 ### New
 
@@ -1406,6 +1408,24 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## v3.0.0
+
+**The new kit, `core/`, is the one to take.** For the owner in plain words: [What changed](core/guide/what-changed.md).
+
+- **A project of the older kit moves by one sentence to its coordinator, "upgrade vibecode"** ([UPDATE.md](UPDATE.md),
+  [move.md](core/guide/move.md)): it looks, asks one question, puts the new kit in and cleans up in one commit.
+- **The kit lies in one hidden folder, `.vibecode`,** with a git of its own; the project's git passes over it. Plans and
+  lessons lie there too, on this one disk: a copy of them on a server comes with the first update.
+- **Plain code starts, tests, reviews and lands the jobs,** reminds an agent that stopped too early, and ends a job that
+  stands still. `Now.md` shows how things stand.
+- **A key that a command prints is hidden** (`core/guard/key-wall.js`), when the kit knows it or it looks like one. One
+  typed in by hand or a renewed login can still show; that comes with the first update. The read tool and a search open
+  no known login file; a script still can.
+- **A hidden folder that came with somebody else's project** opens only after the owner's yes at the keyboard.
+- **The kit's git hooks read paths their own way:** each commit of docs that the kit made itself in the hidden folder was
+  refused, and with `GIT_ICASE_PATHSPECS` set code in `DOCS/` passed as docs.
+- **Missing for now:** `/ask`, `/digest`, `/catchup`, tests at night, a brake on macOS when memory runs out.
+
 ## v3.0.0-beta.38
 
 - **One sentence updates a project** (`UPDATE.md`): the project's coordinator reads that page and does all of it, on a
@@ -1418,7 +1438,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 
 ## v3.0.0-beta.37
 
-The first three entries under Unreleased. Its version file still said `3.0.0-beta.36`.
+The first three entries under "Everything new since v2.3.0". Its version file still said `3.0.0-beta.36`.
 
 ## v3.0.0-beta.36
 
@@ -1433,16 +1453,16 @@ What changed in `core/`:
 
 ## v3.0.0-beta.35
 
-The new core, `core/`, comes with the kit; what changed stands under Unreleased until `v3.0.0`.
+The new core, `core/`, comes with the kit; what changed stands under "Everything new since v2.3.0".
 
 ## v3.0.0-beta.34
 
-The kit's version (`skills/vibecode/VERSION`) from this beta on; what changed stands under Unreleased until `v3.0.0`.
+The kit's version (`skills/vibecode/VERSION`) from this beta on; what changed stands under "Everything new since v2.3.0".
 
 ## v3.0.0-beta.32
 
-The kit's version (`skills/vibecode/VERSION`) since this beta: the v3 betas' entries stand under Unreleased until
-`v3.0.0`. Only the major decides `vibecode`'s stop, so the number need not follow each beta.
+The kit's version (`skills/vibecode/VERSION`) since this beta: the v3 betas' entries stand under "Everything new
+since v2.3.0". Only the major decides `vibecode`'s stop, so the number need not follow each beta.
 
 ## v2.3.0
 

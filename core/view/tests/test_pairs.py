@@ -16,9 +16,9 @@ class Pairs(Shop):
         """All that `branch.state` can lay over each other, in one project: a state with a stop, an end, a bad record."""
         old, stops, want = ago(hours=2), {}, {}
         whole = {"queued": {"tree": None}, "building": {}, "red": {"gate": 6}, "changes": {"review": "changes"}, "conflict": {"conflict": 1},
-                 "checking": {"ready": ago(seconds=5)}, "gate-lost": {"ready": old}, "asking": {"review": "ready", "asks": ["test_a"]},
+                 "checking": {"ready": ago(seconds=5)}, "gate-lost": {"ready": old},
                  "mergeable": {"review": "ready"}, "merged": {"merged": 1}}
-        rows = {"queued": {"In line"}, "mergeable": {"In line"}, "asking": {"Waits"}, "gate-lost": {"Stuck"}, "merged": {"Merged"}}
+        rows = {"queued": {"In line"}, "mergeable": {"In line"}, "gate-lost": {"Stuck"}, "merged": {"Merged"}}
         cases = [(state, end) for state in whole for end in ("", "stopped", "dropped", "bad record")]
         cases += [("merged", end) for end in ("merged", "merged, its record bad", "ended, nobody knows how")]
         for n, (state, end) in enumerate(cases):
@@ -28,7 +28,7 @@ class Pairs(Shop):
             def put(name, **what):
                 self.put(f".work/{bid}/{name}.json", {"id": bid, "head": head, "at": old, **what})
             if state not in ("queued", "building", "merged"):
-                put("ready", base=head, round=1, needs_yes=has.get("asks", []), at=has.get("ready", old))
+                put("ready", base=head, round=1, at=has.get("ready", old))
             if "review" in has:
                 self.put(f".work/ci/{head[:8]}.json", {"sha": head, "at": datetime.now().timestamp() - 3600, "verdict": "GREEN", "mode": "auto"})
                 put("review-1", n=1, verdict=has["review"])
@@ -42,7 +42,7 @@ class Pairs(Shop):
             want[title] = rows.get(state, {"Moving"})
             if end == "stopped":
                 stops[bid] = {"mark": "-" if state in ("queued", "building") else head, "state": state, "why": "close failed twice: a folder is in use", "at": old}
-                want[title] = {"Stuck"} | (rows[state] & {"Waits", "Merged"} if state in rows else set())
+                want[title] = {"Stuck"} | (rows[state] & {"Merged"} if state in rows else set())
             elif end == "bad record":
                 self.put(f".work/{bid}/{'merged' if state in ('queued', 'building', 'merged') else 'ready'}.json", "{")
                 want[title] = {"Stuck"}

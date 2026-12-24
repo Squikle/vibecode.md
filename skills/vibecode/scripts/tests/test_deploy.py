@@ -892,7 +892,7 @@ class Install(unittest.TestCase):
     def test_global_puts_the_coordinator_agent_in_every_folder_and_keeps_an_edited_one(self):
         """`--global`: the coordinator is a global agent (not a command), primary, coloured, with no model line; a
         rerun keeps the owner's edit, `--force` restores the kit's."""
-        agent, kit = self.tmp / "config/opencode/agents/coordinator.md", KIT / "skills/vibecode/templates/opencode-global/agents/coordinator.md"
+        agent, kit = self.tmp / "config/opencode/agents/coordinator.md", KIT / "machine/agents/coordinator.md"
         rc, out = run(DEPLOY, "--global", env=self.env)
         self.assertEqual(rc, 0, out)
         self.assertEqual(agent.read_bytes(), kit.read_bytes())

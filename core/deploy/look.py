@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import sys
 import tarfile
@@ -18,10 +19,18 @@ MANIFEST = KIT + "manifest.json"
 TEMP = r"\.(.+)\.[0-9a-f]{8}\.tmp"  # what `common.write` leaves when it is killed
 CALL = f"{'python' if common.WIN else 'python3'} -I -X utf8 "
 MARK = b"// Written by `kit deploy`"  # how each stub begins
+SIGN = MARK.decode() + """: loads the sign of `view/mark/`. It is an extra, so without it nothing is said.
+let sign = { id: "vibecode.mark", setup() {} }
+try {
+  sign = (await import("../../../tools/kit/view/mark/sign.tsx")).default
+} catch {}
+export default sign
+"""
 
 
 def status(project=None):
-    top = enter(project or common.main_checkout())
+    top = enter(project or common.project())
+    top = hidden(top) or top
     head = in_head(top)
     if man := on_disk(top) or committed(top):
         odd, paths = compare(top, man)
@@ -36,7 +45,7 @@ def status(project=None):
         common.refuse(f"no kit in {top}", f"kit deploy {top}")
     late = [] if odd else unsaved(top, head, paths) + (extras(top, head) if man else [])
     print(f"KIT edited: {names(odd)}" if odd else f"KIT not committed: {names(late)}" if late else line)
-    dead = top == common.main_checkout() and unguarded()  # a lane's sessions are guarded by main's copy
+    dead = top == common.home() and unguarded()
     return 1 if odd or late or dead else 0
 
 
@@ -44,10 +53,13 @@ def unguarded():
     """The guards the running coding tool does not have, said aloud. The trial before a deploy cannot see them all: a
     guard may call what this version of the tool does not know."""
     try:
-        gone = common.engine().guards()
+        gone = common.engine().guards(["home-out"])
     except common.Refused as e:
         print(f"kit: the guards were not looked at: {e}", file=sys.stderr)
         return []
+    if "home-out" in gone:  # no guard: the chats go on without it
+        gone.remove("home-out")
+        print("KIT home-out not loaded: your own rule files and skills reach this project's chats; restart the coding tool, then kit status", flush=True)
     if gone:
         print(f"KIT guard not loaded: {', '.join(gone)}", flush=True)
         print("kit: restart the coding tool, then kit status. Named again: the guard does not fit this version of the tool; repair "
@@ -59,23 +71,31 @@ def _against(kit, man):
     """How a copy that equals its manifest stands to the kit. Only `in sync` and `behind` prove it to be a commit of the
     kit's branch: whoever edits a file can write a manifest that fits."""
     version = man["version"]
-    if not kit:
-        return f"KIT {version} not proven: the kit's folder is not known here, `kit deploy` notes it"
-    branch, sha = _branch(kit), man["from"]
-    if ask(kit, "merge-base", "--is-ancestor", sha, branch) is None:
-        return f"KIT {version} not proven: {sha[:7]} is not on the kit's {branch}"
-    if {path: hashed(text) for path, text in texts(kit, sha).items()} != man["files"]:
-        return f"KIT {version} not proven: its files are not those of {sha[:7]}"
-    tip = texts(kit, last := _last(kit, branch))
+    if why := _doubt(kit, man):
+        return f"KIT {version} not proven: {why}"
+    tip = texts(kit, last := _last(kit, _branch(kit)))
     if {path: hashed(text) for path, text in tip.items()} == man["files"]:
         return f"KIT {version} in sync"
     newest = tip["VERSION"].strip()
     return f"KIT {version} behind {newest}{f'-{last[:7]}' if newest == version else ''}"
 
 
+def _doubt(kit, man):
+    """Why this manifest is not proven to be the list of a commit on the kit's branch; "" when it is."""
+    if not kit:
+        return "the kit's folder is not known here, `kit deploy` notes it"
+    branch, sha = _branch(kit), man["from"]
+    if ask(kit, "merge-base", "--is-ancestor", sha, branch) is None:
+        return f"{sha[:7]} is not on the kit's {branch}"
+    if {path: hashed(text) for path, text in texts(kit, sha).items()} != man["files"]:
+        return f"its files are not those of {sha[:7]}"
+    return ""
+
+
 def enter(project):
     """The top of the project, and the current folder from here on: `common` and the engine look at that one."""
     at = Path(project).resolve()
+    at = at.parent if at.name == common.HIDDEN else at
     if not at.is_dir():
         common.refuse(f"no folder {at}", "name the project's folder", 2)
     top = common.root(at)
@@ -83,6 +103,29 @@ def enter(project):
         common.refuse(f"{at} is not the top of its repository", f"name {top}", 2)
     os.chdir(top)
     return top
+
+
+def hidden(top):
+    """The folder of ours in this project, and from here on the current one, for `common` too. None: there is none yet."""
+    at = top / common.HIDDEN
+    if os.path.lexists(at) and (at.is_symlink() or not at.is_dir() or at.resolve() != at or any(at.iterdir()) and not (at / ".git").is_dir()):
+        common.refuse(f"{at} is there and is not the kit's", "move or rename it, then run this again")
+    if held := ask(top, "ls-files", "--", f":(icase){common.HIDDEN}"):
+        common.refuse(f"git holds {names(held.splitlines())} of this project, where the kit's own folder belongs", "take that out of the project's git, then run this again")
+    if not common.has_git(at):
+        return None
+    common.HOME = at
+    os.chdir(at)
+    return at
+
+
+def mine(at, now=False):
+    """Was the hidden folder `at` made on this computer? A word in its git folder says so, which one that came with a project cannot know."""
+    here = at / ".git" / "vibecode-mine"
+    if now:
+        common.write(here, word := secrets.token_hex(32))
+        common.yes("made", word, now)
+    return here.is_file() and here.resolve() == here and common.yes("made", common.read(here))  # no link to another one's
 
 
 def is_kit(top):
@@ -93,6 +136,17 @@ def ask(cwd, *args):
     """What git prints, or None when it says no."""
     done = common.run(["git", *args], 60, cwd=cwd)
     return None if done.returncode else done.stdout.strip()
+
+
+def born(top):
+    """Is there a commit at all?"""
+    return ask(top, "rev-list", "-n", "1", "--all") != ""
+
+
+def has(top, tree, path):
+    """Is this file in that commit? Asked before something is written or removed: a killed git may end with 1, as a "no" of
+    `cat-file -e` does, and here it is a refusal."""
+    return bool(common.git("ls-tree", "--name-only", tree, "--", path, cwd=top))
 
 
 def hashed(text):
@@ -107,17 +161,21 @@ def names(paths):
 
 # What stands there
 
-def in_head(top):
-    """{path: blob} of what is committed where the kit writes."""
+def _written():
+    """Where the kit writes."""
     own = common.engine().OWN
-    rows = ask(top, "ls-tree", "-r", "-z", "HEAD", "--", "tools", own["guarded"][0], own["generated"][0], ".gitignore", ".kit")
+    return "tools", own["guarded"][0], *own["generated"], ".gitignore", ".kit", *ALONG
+
+
+def in_head(top, commit="HEAD"):
+    """{path: blob} of what is committed where the kit writes."""
+    rows = ask(top, "ls-tree", "-r", "-z", commit, "--", *_written())
     return {row.split("\t", 1)[1]: row.split()[2] for row in (rows or "").split("\0") if row}
 
 
 def staged(top):
     """The same of the index: what his next commit would hold."""
-    own = common.engine().OWN
-    rows = ask(top, "ls-files", "-s", "-z", "--", "tools", own["guarded"][0], own["generated"][0], ".gitignore", ".kit")
+    rows = ask(top, "ls-files", "-s", "-z", "--", *_written())
     return {row.split("\t", 1)[1]: row.split()[1] for row in (rows or "").split("\0") if row}
 
 
@@ -153,19 +211,21 @@ def guards(paths):
 
 
 def stubs(paths, text):
-    """{path: text} of the stub of each guard in `paths`."""
-    return {stub_path(name): (text or "").replace("GUARD", name) for name in guards(paths)}
+    """{path: text} of the stub of each guard in `paths`, and of the sign."""
+    sign = {common.engine().OWN["guarded"][0] + "vibecode-mark/tui.tsx": SIGN} if "view/mark/sign.tsx" in paths else {}
+    return {**{stub_path(name): (text or "").replace("GUARD", name) for name in guards(paths)}, **sign}
 
 
 def marked(top):
     """The stubs in this checkout, whichever version wrote them."""
-    return {at.relative_to(top).as_posix() for at in (top / common.engine().OWN["guarded"][0]).glob("*.js")
+    folder = top / common.engine().OWN["guarded"][0]
+    return {at.relative_to(top).as_posix() for at in (*folder.glob("*.js"), *folder.glob("vibecode-mark/*"))
             if at.is_file() and at.read_bytes().startswith(MARK)}
 
 
 def listed(top, folder):
     """What lies in a folder of this checkout, less what git ignores and Python's own."""
-    rows = (ask(top, "ls-files", "-co", "--exclude-standard", "-z", "--", folder) or "").split("\0")
+    rows = common.git("ls-files", "-co", "--exclude-standard", "-z", "--", folder, cwd=top).split("\0")  # no answer is not "nothing"
     return {path for path in rows if path and "__pycache__" not in path.split("/")}
 
 
@@ -184,23 +244,31 @@ def agents(tree):
     said = inside(tree, "import json\nout = {}\ncommon.write = lambda path, what: out.update({str(path): what})\n"
                   "common.engine().foreign_agents = lambda names: []\ncode = kit.main(['roles', 'gen'])\n"
                   "print(json.dumps(out))\nsys.exit(code)", "kit roles gen")
-    folder = tree.resolve() / common.engine().OWN["generated"][0]
-    return {Path(path).resolve().relative_to(tree.resolve()).as_posix(): text
-            for path, text in json.loads(said.splitlines()[-1]).items() if folder in Path(path).resolve().parents}
+    made = tuple(common.engine().OWN["generated"])
+    return {name: text for path, text in json.loads(said.splitlines()[-1]).items()
+            if (name := Path(path).resolve().relative_to(tree.resolve()).as_posix()).startswith(made)}
+
+
+def hooks(top):
+    """The files of the git hooks that work in this project, also where git was told of another folder."""
+    folder = Path(common.git("rev-parse", "--path-format=absolute", "--git-path", "hooks", cwd=top))
+    return [at for at in sorted(folder.glob("*")) if at.is_file() and at.suffix != ".sample"] if folder.is_dir() else []
 
 
 @contextlib.contextmanager
 def trial(top, files):
     """A scratch repository with this copy and the settings of `top`: what runs there is what would run in `top`."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        tree = Path(folder).resolve() / top.name  # a brief may name the project
+        tree = Path(folder).resolve() / (Path(top.parent.name) / top.name if top.name == common.HIDDEN else top.name)  # a brief may name the project
         for path, text in files.items():
-            common.write(tree / KIT / path, text)
+            if "tests" not in path.split("/"):
+                common.write(tree / KIT / path, text)
         if (top / ".kit").is_dir():
             shutil.copytree(top / ".kit", tree / ".kit")
-        if said := common.read(common.work() / "kit/owner.json"):
+        if (said := common.read(common.work() / "kit/owner.json")) and not common.planted():
             common.write(tree / ".work/kit/owner.json", said)
-        common.git("init", "-q", "-b", "main", cwd=tree)
+        for at in {tree, tree.parent} if top.name == common.HIDDEN else {tree}:
+            common.git("init", "-q", "-b", "main", at, cwd=tree)
         yield tree
 
 
@@ -226,6 +294,13 @@ def _differ(top, want):
     return [path for path, hash_ in want.items() if not (top / path).is_file() or hashed((top / path).read_bytes()) != hash_]
 
 
+def _moved(text, was, now):
+    """A text that names the folder `was`, for `now`: as a brief writes it, and as JSON does, with two `\\` for each on Windows."""
+    for form in Path.as_posix, lambda path: json.dumps(str(path), ensure_ascii=False)[1:-1]:
+        text = text.replace(form(was), form(now))
+    return text
+
+
 def compare(top, man):
     """(what is not as the manifest says: changed, gone or added; every path of the kit) in this checkout."""
     copy = {KIT + path: hash_ for path, hash_ in man["files"].items()}
@@ -239,7 +314,7 @@ def compare(top, man):
         made = agents(top)
     elif committed(top) == man:  # this copy may not even run: the committed one says what the agent files are
         with contextlib.suppress(common.Refused), trial(top, texts(top, common.git("rev-parse", "HEAD", cwd=top), KIT)) as tree:
-            made = agents(tree)
+            made = {path: _moved(text, tree.parent, top.parent) for path, text in agents(tree).items()}
     paths = [MANIFEST, *want, *made]
     odd += _differ(top, {path: hashed(text) for path, text in made.items()})
     head, index = in_head(top), staged(top)  # an edit that is staged only goes into his next commit
@@ -255,9 +330,21 @@ def unsaved(top, head, paths):
         path not in index or head.get(path) not in blobs((top / path).read_bytes()))]
 
 
+IGNORED = ((".work/", ".work/x"), ("__pycache__/", KIT + "__pycache__/x.pyc"), ("*.pyc", "x.pyc"),  # (a line, a file that it hides)
+           (".opencode/owner-profile.md", ".opencode/owner-profile.md"), (".pi/APPEND_SYSTEM.md", ".pi/APPEND_SYSTEM.md"),  # private: the older kit's
+           (".serena/", ".serena/x"), (".bt/", ".bt/x"), (".playwright-mcp/", ".playwright-mcp/x"), ("node_modules/", "node_modules/x"),
+           ("test-results/", "test-results/x"), ("/jobs/", "jobs/x"))
+ALONG = {  # what else a first deploy writes; an update leaves it as it is
+    ".gitattributes": "* text=auto eol=lf\n*.cmd text eol=crlf\n*.bat text eol=crlf\n",  # else one line changed by an editor with CRLF is the whole file
+    "eslint.config.mjs": 'export default [{ ignores: ["**"] }]\n',  # the project's own `eslint .` and `npm pack` pass over the folder
+    ".npmignore": "*\n",
+}
+
+
 def extras(top, head):
     """The same for what only a first deploy writes, beside the copy."""
-    return [path for path in (".kit/kit.json", ".kit/ci.json") if path not in head and common.read(top / path) == {}] + (
+    return [path for path in (".kit/kit.json", ".kit/ci.json") if path not in head and common.read(top / path) == {}] + [
+        path for path, text in ALONG.items() if path not in head and common.read(top / path) == text] + (
         [".gitignore"] if _our_lines(top, head.get(".gitignore")) else [])
 
 
@@ -265,11 +352,10 @@ def _our_lines(top, blob):
     """Do the lines of a deploy stand in `.gitignore`, uncommitted, and is nothing else new in it?"""
     path = top / ".gitignore"
     data = path.read_bytes().replace(b"\r\n", b"\n") if path.is_file() else b""
-    for tail in (b".work/\n__pycache__/\n", b".work/\n", b"__pycache__/\n"):
-        if data.endswith(tail):
-            rest = data[:-len(tail)]
-            if blob in (blobs(rest) + blobs(rest[:-1]) if blob else [None] if not rest else []):
-                return True
+    while (last := data[data[:-1].rfind(b"\n") + 1:]) in {line.encode() + b"\n" for line, _ in IGNORED}:
+        data = data[:-len(last)]
+        if blob in (blobs(data) + blobs(data[:-1]) if blob else [None] if not data else []):
+            return True
     return False
 
 
@@ -299,13 +385,13 @@ def _last(kit, ref):
 
 @functools.lru_cache(maxsize=None)
 def texts(kit, sha, base=CORE):
-    """{path: text} of the kit's folder at that commit, without its tests."""
+    """{path: text} of the kit's folder at that commit, its tests too: the gate of a job on vibecode runs them."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "core.tar"
         common.git("-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "-o", path, sha, base, cwd=kit)
         with tarfile.open(path) as tar:
             return {m.name[len(base):]: tar.extractfile(m).read().decode("utf-8") for m in tar
-                    if m.isfile() and "tests" not in m.name.split("/")}
+                    if m.isfile()}
 
 
 def source(where):

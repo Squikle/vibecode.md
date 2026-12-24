@@ -5,14 +5,13 @@ or where git would store the page, ends the command.
 """
 import contextlib
 import functools
-import re
 import shutil
 from datetime import datetime
 from pathlib import Path
 
 import common
-from branch import state
-from view import facts, files, now as page, session_note
+from branch import missing, send, state, steps
+from view import data, facts, files, notice, now as page, others, pins, session_note
 
 DAY_H, LONGEST_H = 24, 14 * 24        # how far back sessions are read: to the oldest open batch, at most two weeks
 KINDS = {"ready": ("at", "round"), "conflict": ("at",), "result": ("at", "verdict", "sha"), "review": ("at", "verdict", "n")}
@@ -36,20 +35,23 @@ def write(shelf, now):
     live = shelf.live
     batches, tick, asks = _got(state.batches), _got(_record, "state.json"), _got(_record, "asks.json")
     known = [] if isinstance(batches, Exception) else batches
-    for b in known:
-        b["since"] = _since(b)
     engine = _got(common.engine)
-    sessions = engine if isinstance(engine, Exception) else _got(engine.sessions, _hours(known, now))
+    sessions = engine if isinstance(engine, Exception) else _got(engine.sessions, _hours(known, asks, live, now))
     f = facts.collect(
         batches, _got(state.queue, known), _got(state.main), tick, asks, sessions, _commits,
-        lambda bid: _report(next(b for b in known if b["id"] == bid)), lambda sid, since=None: common.engine().messages(sid, since),
-        _got(lambda: {key: common.owner(key) for key in ("builders", "ship")}), _got(_free_gb, instead=None), now)
+        lambda bid: common.read(common.work() / bid / "report.md"), lambda sid, since=None: common.engine().messages(sid, since),
+        _got(lambda: {"unfit": {key: x for key, x in common.settings()["unfit"].items() if not common.word(key)}, **{key: common.owner(key) for key in ("builders", "ship", "night")}, "send": send.on()}), _got(_free_gb, instead=None), now,
+        _others(known, sessions, now))
     f.update(_got(_place, instead={}))
+    left = _got(lambda: missing.waiting(None))
+    f["left_out"] = [] if isinstance(left, Exception) else left
+    f["trouble"] += [f"what was left out cannot be read: {facts.reason(left)}"] if isinstance(left, Exception) else []
+    f["trouble"] += steps.note(known)                       # what changed by itself, and what a command could not write
     changed = 0
     f["trouble"] += [f'git stores the note "{Path(x).stem}", which holds your words: git rm --cached "{x}", in the folder of this page' for x in shelf.check()]
     try:
         if isinstance(sessions, Exception):                 # else each note would lose its last words until the engine is back
-            notes = [*_unread(known, f, live, now)]
+            notes = [*_unread(known, f, asks, live, now)]
         else:
             notes = [*_batches(known, f, asks if isinstance(asks, list) else [], sessions, engine, now), *_chats(sessions, engine, live, now)]
         changed, trouble = session_note.update(live / "sessions", notes, shelf)
@@ -59,8 +61,38 @@ def write(shelf, now):
     shelf.rescue(live / "Now.md")                           # before the page is made, as it says where the text went
     kept = sorted(shelf.away.glob("*.md"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
     f["kept"] = [p.as_posix() for p in kept], bool(kept) and _seen(shelf.away)
+    _tell(f, known, sessions)
+    try:
+        data.write(f)
+    except Exception as e:
+        f["trouble"].append(f"now.json cannot be written: {facts.reason(e)}")
     page.save(live / "Now.md", page.page(f), shelf, now)
     return changed
+
+
+def _others(known, sessions, now):
+    """What the other parts tell, with the estimate each job began with, which is kept here."""
+    out = others.gather(known, sessions, now)
+    if not any(isinstance(out[key], Exception) for key in ("eta", "estimates")):
+        before = out["estimates"] or {}
+        out["estimates"] = _got(others.estimates, before, known, out["eta"], now)
+        if isinstance(out["estimates"], dict) and out["estimates"] != before and known:
+            common.write(common.work() / "kit" / "estimates.json", out["estimates"])
+    return out
+
+
+def _tell(f, known, sessions):
+    """Pins and a notice for the owner. Before the page is written, as it names what failed here. With the engine of the tests nobody is there."""
+    if common.settings()["engine"] == "fake":
+        return
+    lanes = [b["batch"]["tree"] for b in known if b["batch"]]
+    name, chat = common.settings()["name"], _talk(sessions) if isinstance(sessions, list) else None
+    for what, act in (("the pins cannot be written", lambda: pins.update(f, name, common.main_tree(), pins.program(), chat and chat["id"], lanes) if pins.program() else []),
+                      ("no notice can be shown", lambda: notice.update(f, name))):
+        try:
+            f["old_pins"] = act() or f.get("old_pins") or []
+        except Exception as e:
+            f["trouble"].append(f"{what}: {facts.reason(e)}")
 
 
 def _got(make, *args, **otherwise):
@@ -83,18 +115,14 @@ def _free_gb():
     return shutil.disk_usage(common.main_tree()).free / 1e9
 
 
-def _since(b):
-    """Since when a job is in its step. A job from the line has only the time it was asked for: its lane, made as it began, has the other."""
-    if b["state"] == "building" and not b["ready"] and b["tree"]:
-        with contextlib.suppress(OSError):                  # no lane there
-            lane = datetime.fromtimestamp((Path(b["tree"]) / ".git").stat().st_mtime)
-            if (asked := page.stamp(b["since"])) and lane > asked:
-                return lane.isoformat(timespec="seconds")
-    return b["since"]
+def _old(b, asks, now):
+    """Does its note go to `old/`? Not while a question about it is unsettled: the answer is written nowhere else."""
+    return session_note.moved_out(b, now) and not facts.unsettled(b, asks, now)
 
 
-def _hours(batches, now):
-    begun = [page.stamp(b["batch"]["at"]) for b in batches if b["batch"] and not session_note.moved_out(b, now)]
+def _hours(batches, asks, live, now):
+    there = session_note.ours(live / "sessions")            # one that goes to `old/` now is written once more
+    begun = [page.stamp(b["batch"]["at"]) for b in batches if b["batch"] and (b["id"] in there or not _old(b, asks, now))]
     oldest = min((at for at in begun if at), default=now)
     return min(max(DAY_H, (now - oldest).total_seconds() / 3600 + 1), LONGEST_H)
 
@@ -103,7 +131,7 @@ def _hours(batches, now):
 
 def _live():
     """The vault's `live/`, made when it is missing."""
-    vault = common.main_tree() / Path(str(common.owner("vault"))).expanduser()
+    vault = common.home() / Path(str(common.owner("vault"))).expanduser()
     live, fix = vault / "live", 'give another folder: kit owner set vault "<folder>"'
     try:
         live.mkdir(parents=True, exist_ok=True)
@@ -114,15 +142,15 @@ def _live():
 
 def _seen(folder):
     """Would git store what is in this folder of the project's? `kit deploy` ignores `.work/`; somebody may have undone it."""
-    return common.run(["git", "check-ignore", "-q", "--", folder / "Now.md"], 60, cwd=common.main_tree()).returncode == 1
+    return common.run(["git", "check-ignore", "-q", "--", folder / "Now.md"], 60, cwd=common.home()).returncode == 1
 
 
 def _place():
     """How this project is reached, for a page that is read outside of any chat."""
-    main, kit = common.main_checkout(), Path(common.kit_cmd()[-1])
+    main, kit = common.home(), Path(common.kit_cmd()[-1])
     kit = (kit.relative_to(main) if kit.is_relative_to(main) else kit).as_posix()
     names = _got(lambda: [name for name in _talks() for folder in common.engine().OWN["generated"] if (main / folder / f"{name}.md").is_file()], instead=[])
-    return {"kit": f"{'python' if common.WIN else 'python3'} -I -X utf8 " + (f'"{kit}"' if " " in kit else kit),
+    return {"kit": common.by_hand(kit),
             "folder": main.as_posix(), "agent": names[0] if names else None}
 
 
@@ -137,15 +165,15 @@ def _talks():
 
 def _batches(batches, f, asks, sessions, engine, now):
     for b in batches:
-        yield b["id"], b["title"], session_note.moved_out(b, now), functools.partial(_batch, b, f, asks, sessions, engine)
+        yield b["id"], b["title"], _old(b, asks, now), functools.partial(_batch, b, f, asks, sessions, engine)
 
 
-def _unread(batches, f, live, now):
+def _unread(batches, f, asks, live, now):
     """With no sessions to read, the notes that are there still say where their job stands."""
     there = session_note.ours(live / "sessions")
     for b in batches:
         if b["id"] in there:
-            yield b["id"], b["title"], session_note.moved_out(b, now), lambda b=b: session_note.status_only(b, f, _as_it_is(there[b["id"]]))
+            yield b["id"], b["title"], _old(b, asks, now), lambda b=b: session_note.status_only(b, f, _as_it_is(there[b["id"]]))
 
 
 def _batch(b, f, asks, sessions, engine):
@@ -156,22 +184,8 @@ def _batch(b, f, asks, sessions, engine):
                "conflict": _whole(folder / "conflict.json", "conflict"),
                "reviews": [r for r in (_whole(p, "review") for p in sorted(folder.glob("review-*.json"))) if r]}
     return session_note.batch_text(
-        b, f, common.read(folder / "brief.md"), _report(b), records, [a for a in asks if a.get("batch") == b["id"]],
+        b, f, common.read(folder / "brief.md"), common.read(folder / "report.md"), records, [a for a in asks if isinstance(a, dict) and a.get("batch") == b["id"]],
         [(s["role"], m) for s in mine for m in engine.messages(s["id"])], _spent(engine, mine))
-
-
-def _report(b):
-    """The report. The lane is gone after the merge, so then its folder is written as the main checkout."""
-    text, lane = common.read(common.work() / b["id"] / "report.md"), (b.get("batch") or {}).get("tree")
-    if not text or not b["merged"] or not lane:
-        return text
-    names = [re.escape(x).replace("\\ ", "(?: |%20)") for x in Path(lane).as_posix().split("/")]
-    slash, top = r"[\\/]+", common.main_checkout().as_posix()
-
-    def home(found):
-        here = top.replace(" ", "%20") if "%20" in found[0] else top
-        return here.replace("/", "\\") if "\\" in found[0] else here
-    return re.sub(rf"(?:{slash.join(names)}|(?:\.\.{slash})+{slash.join(names[-2:])})(?![\w-]|\.\w)", home, text, flags=re.I)
 
 
 def _whole(path, kind):
@@ -189,10 +203,15 @@ def _spent(engine, sessions):
     return out
 
 
+def _talk(sessions):
+    """The chat where the owner talks now, or None."""
+    talks = _talks()
+    return max((s for s in sessions if s["role"] in talks and not (s["ours"] or s["parent"] or s["closed"])), key=lambda s: s["updated"], default=None)
+
+
 def _chats(sessions, engine, live, now):
     """The chat where the owner talks now. The one before it keeps its last text and goes a day after its last message."""
-    talks, by_id = _talks(), {s["id"]: s for s in sessions}
-    chat = max((s for s in sessions if s["role"] in talks and not (s["ours"] or s["parent"] or s["closed"])), key=lambda s: s["updated"], default=None)
+    chat, by_id = _talk(sessions), {s["id"]: s for s in sessions}
     if not chat:
         return
     yield chat["id"], chat["title"], False, lambda: session_note.chat_text([(chat["role"], m) for m in engine.messages(chat["id"])], _spent(engine, [chat]))

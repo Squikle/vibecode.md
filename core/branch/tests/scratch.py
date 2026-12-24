@@ -1,5 +1,5 @@
-"""A scratch project for the tests of `branch/`. Its main tree and its main checkout are two folders. `core/kit.py` of its
-main is a stub in place of the other parts: it notes each call in `.work/calls/`, answers by `.work/stub.json` and
+"""A scratch project for the tests of `branch/`, with its hidden folder. Its main tree and its main checkout are two folders. `core/kit.py`
+of the hidden folder is a stub in place of the other parts: it notes each call in `.work/calls/`, answers by `.work/stub.json` and
 runs the real `kit check`. gate-green.json and gate-red.json are real files of the gate."""
 import atexit
 import contextlib
@@ -14,23 +14,24 @@ import unittest
 from pathlib import Path
 
 import common
-from branch import cli, state
+from branch import cli, shared, state
 
 HERE = Path(__file__).resolve().parent
 DAY = "2026-12-21T"
 STUB = '''import json, os, sys, time
 sys.path.insert(0, {core!r})
 import common
-argv, work = sys.argv[1:], common.work()
+common.HOME = common.Path(__file__).resolve().parents[1]  # as the kit's own `common.py` there would say
+argv, work, tree = sys.argv[1:], common.work(), common.place()
 stub = common.read(work / "stub.json") or {{}}
 common.write(work / "calls" / f"{{time.time_ns()}}-{{os.getpid()}}", " ".join(argv))  # one file: two may call at once
 if argv[0] == "check":
     from branch import cli
     sys.exit(cli.main(argv))
 if argv[0] == "level":
-    head = common.git("rev-parse", "refs/heads/" + argv[1])
+    head = common.git("rev-parse", "HEAD", cwd=work.parent / "jobs" / argv[1])
     common.write(work / argv[1] / "level.json", {{"head": stub.get("head", head), "level": stub.get("level", "full"), "fixed": False,
-        "why": [], "tests_edited": [], "tests_gone": stub.get("gone", []), "raised": None, "lowered": None}})
+        "why": [], "tests_edited": [], "tests_gone": stub.get("gone", []), "no_test": stub.get("no_test", []), "raised": None, "lowered": None}})
 if argv[:2] in (["gate", "run"], ["gate", "wait"]):
     answers = stub.get("gate") or [{{"kind": "green"}}]
     calls = sum(common.read(x).startswith("gate run") for x in (work / "calls").glob("[0-9]*")) + (argv[1] == "wait")
@@ -38,7 +39,8 @@ if argv[:2] in (["gate", "run"], ["gate", "wait"]):
     time.sleep(now.get("sleep", 0))
     if now.get("kind"):
         rec = json.loads(open({here!r} + "/gate-" + now["kind"] + ".json", encoding="utf-8").read())
-        common.write(work / "ci" / (argv[2][:8] + ".json"), {{**rec, "sha": argv[2], "at": time.time()}})
+        common.write(work / "ci" / (argv[2][:8] + ".json"), {{**rec, "sha": argv[2], "at": time.time(),
+            "since": now.get("since") or common.git("merge-base", "refs/heads/main", argv[2], cwd=tree)}})
     print("GATE " + argv[2][:8] + " " + str(now))
     sys.exit(now.get("exit", {{"green": 0, "red": 1}}.get(now.get("kind"), 1)))
 if argv[:2] == ["gate", "ship"] and stub.get("ship"):
@@ -48,10 +50,17 @@ if argv[0] == "spawn" and stub.get("spawn"):
     print("gate: " + stub["spawn"], file=sys.stderr)
     sys.exit(1)
 '''
-REPORT = "# x\n\n## What changed\nit\n\n## Try\nit\n\n## Removed tests\n"
+REPORT = "# x\n\n## What changed\nit\n\n## Try\nit\n\n## Left out\nnothing\n\n## Removed tests\n"
 
 
 def commit(text: str, files: dict | None = None, cwd=None) -> str:
+    """In the folder it stands in. The kit's settings go to the hidden one, unless it stands in a job's."""
+    top = common._hidden()
+    if top and not Path(cwd or os.getcwd()).is_relative_to(top) and (ours := {x: y for x, y in (files or {}).items() if x.startswith(".kit/")}):
+        commit(text, ours, top)
+        files = {x: y for x, y in files.items() if x not in ours}
+        if not files:
+            return common.git("rev-parse", "HEAD", cwd=cwd)
     for name, what in (files or {}).items():
         path = Path(cwd or os.getcwd()) / name
         if what is None:
@@ -71,11 +80,14 @@ def template(with_files: bool) -> tuple[Path, list[str]]:
     atexit.register(shutil.rmtree, tree.parent, True)
     common.run(["git", "init", "-q", "-b", "main", tree], 60)
     shas = [commit(f"main {n}", cwd=tree) for n in range(5)]
+    top = tree / common.HIDDEN
+    common.run(["git", "init", "-q", "-b", "main", top], 60)
+    commit("the kit", {".gitignore": "/.work/\n/jobs/\n"}, cwd=top)
+    (tree / ".git/info/exclude").write_text(f"/{common.HIDDEN}/\n", encoding="utf-8")
     if with_files:
         kit = common.HERE.relative_to(common.root(common.HERE)).as_posix() + "/kit.py"
-        commit("the project", {
-            kit: STUB.format(core=str(common.HERE), here=str(HERE)), ".gitignore": ".work/\nmodules/\ncache/\n",
-            ".kit/kit.json": '{"engine": "fake", "links": ["web/modules"]}', "web/page.txt": "page\n",
+        commit("its settings", {kit: STUB.format(core=str(common.HERE), here=str(HERE)), ".kit/kit.json": '{"engine": "fake", "links": ["web/modules"]}'}, cwd=top)
+        commit("the project", {".gitignore": "modules/\ncache/\n", "web/page.txt": "page\n",
             "tests/old.txt": "old\n"}, cwd=tree)
     common.git("switch", "-q", "-c", "trunk", cwd=tree)
     return tree, shas
@@ -90,8 +102,9 @@ class Project(unittest.TestCase):
         temp = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, temp, True)
         self.addCleanup(os.chdir, here)
-        self.tree, self.wt = temp / "an example", temp / "an example-wt"
-        self.main, self.work = self.wt / "main", self.tree / ".work"
+        self.tree, self.main = temp / "an example", temp / "beside" / "main"
+        self.top = self.tree / common.HIDDEN
+        self.wt, self.work = self.top / "jobs", self.top / ".work"
         made, self.shas = template(self.files)
         shutil.copytree(made, self.tree)
         os.chdir(self.tree)
@@ -102,6 +115,15 @@ class Project(unittest.TestCase):
             (self.work / path).unlink(missing_ok=True)
         else:
             common.write(self.work / path, what)
+
+    def at(self, name="a") -> str:
+        """The commit a job stands at: it is on no branch."""
+        return common.git("rev-parse", "HEAD", cwd=self.wt / name)
+
+    def kept(self, name="a") -> list[str]:
+        """The commits that `kit drop` kept of a job, in its record."""
+        path = self.work / name / shared.BUNDLE
+        return common.git("bundle", "list-heads", path).split()[::2] if path.is_file() else []
 
     def batch(self, name: str, **more) -> None:
         self.put(f"{name}/batch.json", {
@@ -119,7 +141,7 @@ class Working(Project):
         self.shared = self.tree / "web" / "modules"
         self.shared.mkdir(parents=True)
         (self.shared / "pkg.txt").write_text("shared", encoding="utf-8")
-        self.put("brief.md", "Do it.")
+        self.put("brief.md", "Do it.\n\nFrom: `a wish`\n")
 
     def kit(self, *argv) -> tuple[int, str]:
         """(exit code, what it said) of one command."""
@@ -147,12 +169,15 @@ class Working(Project):
         return self.commit(name, files or {f"{name}/x.txt": "x\n"}, cwd=self.wt / name)
 
     def merge(self, name: str) -> None:
-        """As `kit merge` leaves it."""
-        head = common.git("rev-parse", name)
-        common.git("merge", "-q", "--no-ff", "-m", f"Merge {name}", name, cwd=self.main)
+        """As `kit merge` leaves it: one commit, the job's own ones in no history. It was handed in before."""
+        head = self.at(name)
+        if not (self.work / name / "ready.json").exists():
+            self.put(f"{name}/ready.json", {"id": name, "base": self.shas[4], "head": head, "round": 1, "at": f"{DAY}20:30:00"})
+        common.git("merge", "-q", "--squash", head, cwd=self.main)
+        common.git("commit", "-q", "--allow-empty", "-m", name, cwd=self.main)
         self.put(f"{name}/merged.json", {
             "id": name, "head": head, "merge": common.git("rev-parse", "main"), "by": "kit", "gate": "GREEN", "review": 1,
-            "unreviewed": None, "tests_edited": [], "after_error": None, "at": f"{DAY}21:00:00"})
+            "unreviewed": None, "tests_edited": [], "untested": [], "gate_lists": None, "left_out": [], "after_error": None, "notes": [], "at": f"{DAY}21:00:00"})
 
     def calls(self, word: str) -> list[str]:
         every = [common.read(x) for x in sorted((self.work / "calls").glob("[0-9]*"))]

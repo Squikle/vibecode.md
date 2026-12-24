@@ -1,10 +1,11 @@
-"""A scratch project with a copy of the kit in `tools/kit`, as `kit deploy` leaves it: every command is a process of its
+"""A scratch project with its hidden folder, and the kit in that, as `kit deploy` leaves it: every command is a process of its
 own, on a real repository with a blank and other letters in its path, no remote, and `engine/fake.py`. Stand-ins answer
 for the parts in STAND_INS alone; `.work/stub.json` says how."""
 import atexit
 import functools
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -13,6 +14,7 @@ import unittest
 from pathlib import Path
 
 import common
+from branch import ready
 from engine import fake
 from world import ago, age
 
@@ -39,7 +41,7 @@ def rest(role):
 '''
 STAND_INS = {
     "guard": '''def main(argv):
-    head = common.git("rev-parse", f"refs/heads/{argv[1]}")
+    head = common.git("rev-parse", "HEAD", cwd=common.home() / "jobs" / argv[1])
     common.write(common.work() / argv[1] / "level.json", {"head": head, "level": "full", "fixed": False, "why": [],
                  "tests_edited": [], "tests_gone": [], "raised": None, "lowered": None})
 ''',
@@ -48,7 +50,8 @@ STAND_INS = {
     stand_in.answer("gate", argv[1])
     said = (common.read(common.work() / "stub.json") or {}).get("gate") or "green"
     rec = common.read(common.HERE / f"{said}.json")
-    common.write(common.work() / "ci" / f"{argv[2][:8]}.json", {**rec, "sha": argv[2], "at": time.time()})
+    common.write(common.work() / "ci" / f"{argv[2][:8]}.json", {**rec, "sha": argv[2], "at": time.time(),
+                 "since": argv[argv.index("--base") + 1] if "--base" in argv else None})
     print(f"GATE {argv[2][:8]} {rec['verdict']}")
     return int(said != "green")
 ''',
@@ -82,7 +85,7 @@ def send(sid, text, key):
     return ok
 '''  # a sender that can be told to linger, before or after its message is there
 REAL = {"guard": "level.py", "view": "show.py"}  # this file is there: so is the command
-REPORT = "# x\n\n## What changed\nit\n\n## Try\nit\n\n## Removed tests\nnone\n"
+REPORT = "# x\n\n## What changed\nit\n\n## Try\nit\n\n## Left out\nnothing\n\n## Removed tests\nnone\n"
 MERGES = (common.HERE / "branch" / "merge.py").is_file()
 GATES = (common.HERE / "gate" / "gate.py").is_file()
 TESTS = f'''"{sys.executable}" check.py'''  # a gate of one test, red while a file `red.txt` is there
@@ -97,10 +100,13 @@ raise SystemExit(int(red))
 @functools.cache
 def template(gate):
     """`gate`: the real one, not its stand-in."""
-    top = Path(tempfile.mkdtemp()).resolve() / "template"
-    atexit.register(shutil.rmtree, top.parent, True)
+    tree = Path(tempfile.mkdtemp()).resolve() / "template"
+    atexit.register(shutil.rmtree, tree.parent, True)
+    top = tree / common.HIDDEN
     kit = top / KIT
-    shutil.copytree(common.HERE, kit, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    # Without the parts that `kit ready` runs beside the gate: they end at a time of their own, with a tick in the middle of a test. Nor
+    # `habits`: it reads the chats of the real coding tool, and the made-up one keeps none (`test_due.py` asks when it is due).
+    shutil.copytree(common.HERE, kit, ignore=shutil.ignore_patterns("tests", "__pycache__", "habits", *ready.BESIDE))
     for part, body in STAND_INS.items():
         if gate and part == "gate":
             continue
@@ -115,14 +121,19 @@ def template(gate):
         shutil.copy(HERE / f"gate-{name}.json", kit / f"{name}.json")
     with open(kit / "engine" / "fake.py", "a", encoding="utf-8", newline="\n") as out:
         out.write(SENT)
-    common.write(top / ".gitignore", ".work/\n__pycache__/\n")
+    common.write(tree / ".gitignore", "__pycache__/\n")
+    common.write(top / ".gitignore", ".work/\njobs/\n__pycache__/\n")
     common.write(top / ".kit" / "kit.json", {"engine": "fake"})
     common.write(top / ".kit" / "ci.json", {"cpu_slots": 0, "cache": False, "parts": [
         {"name": "unit", "cmd": TESTS, "paths": ["*"], "junit": "out.xml"}]})
-    common.write(top / "check.py", CHECK)
-    common.run(["git", "init", "-q", "-b", "main", top], 60)
-    commit(top, "the project")
-    return top
+    common.write(tree / "check.py", CHECK)
+    for at in tree, top:
+        common.run(["git", "init", "-q", "-b", "main", at], 60)
+    common.write(tree / ".git/info/exclude", f"/{common.HIDDEN}/\n")
+    made = common.run([sys.executable, "-I", "-X", "utf8", kit / "kit.py", "roles", "gen"], 60, cwd=top)  # no start without its agent file
+    assert not made.returncode, made.stderr
+    commit(tree, "the project"), commit(top, "the kit")
+    return tree
 
 
 def commit(tree, text, files=None):
@@ -140,17 +151,19 @@ class Project(unittest.TestCase):
         here, temp = os.getcwd(), Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, temp, True)
         self.addCleanup(os.chdir, here)
-        self.top, self.wt = temp / "Мой проект", temp / "Мой проект-wt"
-        self.work = self.top / ".work"
-        shutil.copytree(template(self.gate), self.top)
-        os.chdir(self.top)
+        self.tree, self.top = temp / "Мой проект", temp / "Мой проект" / common.HIDDEN
+        self.wt, self.work = self.top / "jobs", self.top / ".work"
+        shutil.copytree(template(self.gate), self.tree)
+        os.chdir(self.tree)
+        self.kit("roles", "gen")  # each role is told where the project lies: here, and not at the template
+        common.git("commit", "-q", "--allow-empty", "-a", "-m", "the roles", cwd=self.top)
         at = ago(0)
         self.put("kit/fake.json", {"sessions": [{
             "id": "ses_his", "role": "coordinator", "batch": None, "title": "coordinator", "parent": None, "ours": False,
             "busy": False, "waits": False, "idle_since": at, "last": at, "failed": None, "updated": at, "closed": False}],
             "messages": {}})
         self.mode(ship="off")  # else each merge starts a gate of `main`, whose end starts a tick
-        self.put("brief.md", "Do it.")
+        self.put("brief.md", "Do it.\n\nFrom: `a wish`\n")
 
     def mode(self, **more):
         """Every rule is live but those of `more`."""
@@ -194,13 +207,13 @@ class Project(unittest.TestCase):
     def review(self, name, head, **how):
         """The builder's turn has ended, and the reviewer says ready."""
         self.session("builder", name, busy=False)
-        self.put(f"{name}/found.md", "good")
+        self.put(f"{name}/found.md", "good\nLooked at: all\nNot looked at: nothing")
         self.kit("review", name, "--head", head, "--verdict", "ready", "--file", self.work / name / "found.md", **how)
 
     def merged(self, name):
-        """As `kit merge` leaves it."""
-        head = common.git("rev-parse", name)
-        common.git("merge", "-q", "--no-ff", "-m", f"Merge {name}", name)
+        """As `kit merge` leaves it: one commit, the job's own ones in no history."""
+        head = common.git("rev-parse", "HEAD", cwd=self.wt / name)
+        common.git("merge", "-q", "--squash", head), common.git("commit", "-q", "--allow-empty", "-m", name)
         self.put(f"{name}/merged.json", {"id": name, "head": head, "merge": common.git("rev-parse", "main"), "by": "kit",
                                          "gate": None, "review": None, "unreviewed": None, "tests_edited": [],
                                          "after_error": None, "at": ago(0)})
@@ -262,5 +275,7 @@ class Project(unittest.TestCase):
         """All that a command may change, but for the tick's own notes and what only says that a command ran."""
         out = {p.relative_to(self.work).as_posix(): p.read_bytes() for p in self.work.rglob("*") if p.is_file()
                and not {"locks", "calls", "vault"} & set(p.parts) and p.name not in ("state.json", "tick.log", "again", "slow")}
+        if page := out.get("kit/now.json"):                 # when the kit looked last: new at every look, and nothing else in it may be
+            out["kit/now.json"] = re.sub(rb'^ "at": .*$', b"", page, count=1, flags=re.M)
         return {**out, "refs": common.git("for-each-ref"), "lanes": common.git("worktree", "list", "--porcelain"),
                 "main": common.git("status", "--porcelain")}

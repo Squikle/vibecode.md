@@ -63,6 +63,7 @@ class Cancel(Base):
         self.assertEqual((code, self.killed), (0, [OURS]))
         self.assertTrue(text.startswith(f"GATE {sha8} CANCELLED: by ses_x (someone) at "), text)
         self.assertIn(f"pid {OURS} killed, 7 holds freed (the ship gate)", text)
+        self.assertIn("The tick runs the gate of a job once more by itself; kit drop <job> stops the job", text)
         self.assertEqual([p for p in ours if p.exists()], [])
         self.assertEqual([p for p in theirs if p.exists()], theirs)
         self.assertFalse((self.out / f"{sha8}.json").exists())

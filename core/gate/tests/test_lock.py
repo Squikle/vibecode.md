@@ -45,7 +45,10 @@ class Hold(Base):
         path.write_text("new 2", encoding="utf-8")
         self.assertFalse(lock.drop_if(path, "old 1"))
         self.assertEqual(lock.hold_text(path), "new 2")
-        self.assertTrue(lock.drop_if(path, "new 2"))
+        with mock.patch.object(lock, "hold_text", lambda at: path.write_text("newer 3", encoding="utf-8") and "new 2"):  # taken while it was away
+            self.assertFalse(lock.drop_if(path, "old 1"))
+        self.assertEqual(lock.hold_text(path), "newer 3")
+        self.assertTrue(lock.drop_if(path, "newer 3"))
         self.assertFalse(path.exists())
         self.assertEqual([p.name for p in self.main.iterdir()], [])
 

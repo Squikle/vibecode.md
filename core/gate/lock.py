@@ -212,7 +212,7 @@ class Lock:
     its own (a timeout too). The wait has its own limit, `wait_minutes` (the gate's WAITED past it)."""
 
     def __init__(self, config: dict, names: list[str], who: str, tag: str = ""):
-        work = Path(config["main"]) / ".work"
+        work = Path(config.get("home") or config["main"]) / ".work"
         work.mkdir(parents=True, exist_ok=True)
         self.names = list(names)
         self.paths = [work / f"{n}.lock" for n in self.names]

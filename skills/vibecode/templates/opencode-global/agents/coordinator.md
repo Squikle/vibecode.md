@@ -4,6 +4,7 @@ mode: primary
 color: "#d7a657"
 permissions:  # the project coordinator's (tools/work/roles.json `coordinator`), and the setup's skill and answers file
   - {action: "skill", resource: "*", effect: deny}  # nothing here needs a skill (the list is ~4.9k tokens a request, measured)
+  - {action: "skill", resource: "this-project", effect: allow}  # the card of `vibecode light`
   - {action: "skill", resource: "vibecode", effect: allow}  # it sets the kit up (SKILL.md); no other skill
   - {action: "execute", resource: "*", effect: deny}  # Code Mode; with it off its tools turn direct, so those go too
   - {action: "browser", resource: "*", effect: deny}
@@ -429,7 +430,12 @@ The owner's first message may be `/coordinator`, a question or a real task. Step
 step 4. The project's own rules win over this file.
 
 1. **Where you are:** list the session's folder (top level) and its git top.
-   - A set-up project: `tools/work/roles.json` or an `AGENTS.md` that names a coordinator brief. Step 3.
+   - New vibecode: `tools/kit/manifest.json`, in this folder or above it up to the git top. That project has a
+     coordinator of its own, the agent `coordinator` from its `.opencode/agents/`, and this session does not have it
+     (else you would not be read here). Hand over: say so first, with the line that opens it, `cd <the project's top>`,
+     then `vibecode`, and what the owner asked as the first message to type there. Skip steps 2 and 3; step 4 only for a
+     question you can answer by reading: no spawn, no merge, no write there.
+   - Older vibecode, set up: `tools/work/roles.json` or an `AGENTS.md` that names a coordinator brief. Step 3.
    - Parts: `.vibecode/<part>/` folders holding `tools/work/roles.json`, this session started above them. OpenCode
      loads a part's agents, commands, plugins (core-keep among them) and `AGENTS.md` only in a session started in
      that part's folder, so this one has none of them. Say so first, with the restart line: `cd .vibecode/<part>`,

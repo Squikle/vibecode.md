@@ -10,7 +10,9 @@ import sys
 
 import common
 
-SHIP = {"hand": "ships when I say so", "auto": "ships by itself once tested"}
+SHIP = {"hand": "ships when I say so", "auto": "ships by itself once tested",
+        "request": "goes out by my merge requests"}
+SWITCH = {True: "on", False: "off"}
 ARROWS = {"A": "up", "B": "down", "C": "right", "D": "left"}                # the last letter of what a terminal sends
 WIN_ARROWS = {0x26: "up", 0x28: "down", 0x27: "right", 0x25: "left"}        # the code of the key
 NAMED = {"\r": "enter", "\n": "enter", "\x1b": "esc", "\x08": "back", "\x7f": "back", "\x03": "quit", "\x04": "quit"}
@@ -46,12 +48,20 @@ def models():
 
 def rows(owner, names):
     """`choices`: the values left and right walk through; None: it is typed."""
-    def row(key, label, tells, choices=None, words=None):
-        return {"key": key, "label": label, "tells": tells, "choices": choices, "words": words or {}, "value": owner(key), "draft": None}
+    def row(key, label, tells, choices=None, words=None, holds=None):
+        """`holds`: what counts while nobody has said anything."""
+        value = owner(key)
+        return {"key": key, "label": label, "tells": tells, "choices": choices, "words": words or {}, "value": holds if value is None else value, "holds": holds, "draft": None}
     return [row("builders", "Builders at once", "How many jobs are built side by side, 1 to 20", list(range(1, 21))),
             row("top_model", "Strongest model", "No session is started with a stronger one", names or None),
             row("vault", "Folder of the page", "Now.md is in its folder live; a path from the project, or a whole one"),
-            row("ship", "Finished work", "By itself: it is pushed to the remote with no question to you", list(SHIP), SHIP)]
+            row("ship", "Finished work", "By itself: it is pushed to the remote with no question to you", list(SHIP), SHIP),
+            row("stop_at", "Stop at the limit", "At this much of your plan's limit no new job starts; what runs goes on to its end", list(range(50, 101, 5)), {n: f"{n} %" for n in range(50, 101)}, 95),
+            row("pace", "Slow down before it", "Fewer new jobs when the limit would be reached too early", ["off", "on"], SWITCH, "off"),
+            row("context", "Longest chat", "A chat over this many tokens writes down what is open and goes on in a new one", list(range(100000, 1000001, 50000)),
+                {n: f"{n:,} tokens" for n in range(100000, 1000001, 50000)}, common.CONTEXT),
+            row("warm", "Keep chats warm", "A waiting chat is kept in the cache, so going on with it costs little", ["on", "off"], SWITCH, "on"),
+            row("notice", "Notice on the screen", "Your system tells you when something new waits on you", ["on", "off"], SWITCH, "on")]
 
 
 def shown(row, value):
@@ -96,7 +106,8 @@ def press(s, key):
 def save(s, put):
     """`put(key, value)` gives (None, or why it was refused; the value that holds now)."""
     row = s["rows"][s["at"]]
-    why, row["value"] = put(row["key"], row["draft"])
+    why, now = put(row["key"], row["draft"])
+    row["value"] = row["holds"] if now is None else now
     s["note"] = (why is None, why or f"Saved: {row['label']}, {shown(row, row['value'])}")
     row["draft"] = None
 
@@ -113,7 +124,7 @@ def store(key, value):
 def _set(key, value):
     # The terminal stays its input: that is how `kit owner set` sees that the owner typed it and asks for no words.
     try:
-        done = subprocess.run([*common.kit_cmd(), "owner", "set", key, str(value)], cwd=common.main_checkout(), capture_output=True,
+        done = subprocess.run([*common.kit_cmd(), "owner", "set", key, str(value)], cwd=common.home(), capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=60)
     except (OSError, subprocess.TimeoutExpired) as e:
         return f"not saved: {e}"

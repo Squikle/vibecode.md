@@ -39,7 +39,7 @@ class Found:
     """The files of one source, and those that stay out, by reason."""
 
     def __init__(self):
-        self.main, self.items, self.out, self.unread = common.main_tree(), {}, {}, []
+        self.main, self.items, self.out, self.unread = common.home(), {}, {}, []
 
     def real(self, path):
         """Where a path really ends: its place in this project's checkout or worktree; None when that is elsewhere."""
@@ -80,7 +80,7 @@ class Found:
 
 def docs():
     try:
-        top = common.main_checkout()
+        top = common.home()
         names = common.git("ls-files", "-z", "--", *common.settings()["docs"], cwd=top).split("\0")
     except common.Refused as e:
         raise Unread(e.why)
@@ -97,7 +97,7 @@ def docs():
 
 def reports():
     work, found = common.work(), Found()
-    vault = common.main_tree() / str(common.settings()["vault"])
+    vault = common.home() / str(common.settings()["vault"])
 
     def walk(folder, rel, real, depth):
         try:
@@ -129,7 +129,7 @@ def reports():
 
 def date(items):
     """Gives each doc the time of its last commit: a checkout stamps every file with the time of the checkout."""
-    top, out = common.main_checkout(), {}
+    top, out = common.home(), {}
     few = len(items) <= ONE_BY_ONE
     for ask in [["-1", "--", rel] for rel in items] if few else [["--", *common.settings()["docs"]]]:
         log = common.git("log", "--format=%x00%ct", "--name-only", "--no-renames", *ask, cwd=top)

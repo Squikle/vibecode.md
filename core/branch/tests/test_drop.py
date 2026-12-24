@@ -4,10 +4,11 @@ import shutil
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import common
-from branch import shared, state
+from branch import check, half, shared, spare, state
 from scratch import DAY, Working
 
 
@@ -21,7 +22,7 @@ class Drop(Working):
         real, lane = shared.git, self.wt / "a"
 
         def git(*args, **more):
-            if args[:2] != ("worktree", "remove"):
+            if args[:2] != ("worktree", "remove") or not lane.exists():
                 return real(*args, **more)
             shutil.move(lane, self.wt / "aside")
             done = real(*args, **more)
@@ -89,6 +90,255 @@ class Drop(Working):
                 self.assertEqual(self.kit(*argv, "--with-hidden")[0], 0)
                 self.assertFalse(lane.exists())
                 self.assertTrue(shared.sha(head))
+
+    IGNORED = {".gitignore": ".work/\nmodules/\ncache/\n.env*\nsecrets/\ndist/*\n!dist/.gitkeep\nout/\nbin/*.key\n*.o\nown-venv/\nenv/\n*.ini\n",
+               "dist/.gitkeep": "", "bin/run.sh": "x\n"}
+
+    def test_an_ignored_file_that_nobody_can_make_again(self):
+        """It moves to `.work/a/kept/`, and is named until he deletes it. What a tool makes again goes with the lane."""
+        his = {".env": "KEY=1\n", "web/.env.local": "KEY=2\n", "secrets/deep/key.txt": "his\n", "bin/a.key": "his\n", "own-venv/pyvenv.cfg": "x\n", "own-venv/lib/x.py": "his\n", "a/remote-desktop.ini": "his\n",
+               "secrets/logs/token.txt": "his\n", "out/plan.md": "his\n", "cache/work.log": "his\n"}
+        made = ("web/modules2/node_modules/x/index.js", "dist/app.js", "a/x.o", "cache/__pycache__/b.txt", "env/pyvenv.cfg",
+                "env/lib/x.py", "own-venv/lib/site-packages/x.py")
+        for name, merged, cut in ("merged", True, False), ("kept", False, False), ("the rest of a lane", True, True):
+            with self.subTest(name):
+                self.setUp()
+                self.commit("rules", {**self.IGNORED, ".gitignore": self.IGNORED[".gitignore"] + "node_modules/\n"}, cwd=self.main)
+                self.built()
+                lane, kept = self.wt / "a", self.work / "a/kept"
+                common.write(self.main / ".env", "KEY=0\n")
+                common.write(self.main / ".env.same", "as here\n")
+                common.write(self.tree / ".env.tree", "as there\n")
+                for file, text in {**his, **dict.fromkeys(made, "made\n"), ".env.same": "as here\n", ".env.tree": "as there\n"}.items():
+                    common.write(lane / file, text)
+                argv = ["drop", "a", *([] if merged else ["--keep-branch", "x"])]
+                if merged:
+                    self.merge("a")
+                if cut:  # and one that a program writes after the look
+                    his = {**his, ".env.late": "written since"}
+                    with self.cut(("a", "cache", "web"), late=".env.late", code=0):
+                        code, said = self.kit(*argv)
+                else:
+                    code, said = self.kit(*argv)
+                self.assertEqual((code, lane.exists(), self.whole()), (0, False, True), said)
+                self.assertEqual({p.relative_to(kept).as_posix(): p.read_text("utf-8") for p in kept.rglob("*") if p.is_file()}, his)
+                for text in said, self.kit("batch")[1]:
+                    self.assertIn(".env", text)
+                    self.assertIn(kept.as_posix(), text)
+                shutil.rmtree(kept)
+                self.assertNotIn(kept.as_posix(), self.kit("batch", "a")[1])
+
+    def test_a_folder_that_ignores_itself(self):
+        """Its `.gitignore` is kept too, and what goes with the lane stays ignored until then: the first drop ends it."""
+        for name, tracked, his, made in [
+                ("an environment around his files", "tool/readme.md", ["tool/scripts/clean.py", "tool/lib/helper.py", "tool/bin/deploy.sh"], "tool/lib/site-packages/x.py"),
+                ("node_modules", "a/x.txt", ["tool/plan.md"], "tool/node_modules/x/index.js"),
+                ("__pycache__", "a/x.txt", ["tool/plan.md"], "tool/__pycache__/b.txt")]:
+            with self.subTest(name):
+                self.setUp()
+                self.commit("a tool", {tracked: "x\n"}, cwd=self.main)
+                self.built(), self.merge("a")
+                lane, kept = self.wt / "a", self.work / "a/kept"
+                for file in his:  # they are there first
+                    common.write(lane / file, "his\n")
+                if name.startswith("an env"):
+                    done = common.run([sys.executable, "-I", "-m", "venv", "--without-pip", lane / "tool"], 120)
+                    self.assertEqual((done.returncode, (lane / "tool/pyvenv.cfg").is_file()), (0, True), done.stderr)
+                common.write(lane / "tool/.gitignore", "*\n")  # by the newer ones of its makers
+                common.write(lane / made, "made\n")
+                code, said = self.kit("drop", "a")
+                self.assertEqual((code, lane.exists(), "stays" in said), (0, False, False), said)
+                self.assertEqual({x: (kept / x).read_text("utf-8") for x in his}, dict.fromkeys(his, "his\n"))
+                self.assertEqual(((kept / "tool/.gitignore").is_file(), (kept / made).exists()), (True, False))
+
+    def test_a_drop_that_stopped_within_an_environment(self):
+        """`uv` marks one as a cache too. The mark counts for nothing beside a `pyvenv.cfg`, so that one moves last."""
+        self.commit("rules", {".gitignore": "/tool/\n"}, cwd=self.main)
+        self.built(), self.merge("a")
+        his = ["tool/scripts/clean.py", "tool/src/main.py"]
+        for top, version in (self.main, "1"), (self.wt / "a", "2"):
+            common.write(top / "tool/CACHEDIR.TAG", "the same in both\n")
+            common.write(top / "tool/pyvenv.cfg", f"uv = {version}\n")
+        for file in his:
+            common.write(self.wt / "a" / file, "his\n")
+
+        def move(src, dst, *more, real=shutil.move, **kw):
+            if Path(src).name == "clean.py":
+                raise PermissionError(13, "not allowed", "clean.py")
+            return real(src, dst, *more, **kw)
+        with mock.patch.object(shutil, "move", move):
+            self.assertIn("clean.py cannot be moved", self.kit("drop", "a")[1])
+        code, said = self.kit("drop", "a")
+        self.assertEqual((code, (self.wt / "a").exists()), (0, False), said)
+        for file in his:
+            self.assertEqual([x.read_text("utf-8") for x in (self.work / "a").glob(f"kept*/{file}")], ["his\n"], said)
+            self.assertIn(file, said)
+
+    def test_a_removal_that_took_a_gitignore_first(self):
+        """One that hid its own folder. Nobody can tell any more what in it is his: the next drop refuses and names it."""
+        for name in "killed", "stopped":
+            with self.subTest(name):
+                self.setUp()
+                self.built(), self.merge("a")
+                lane, real = self.wt / "a", shared.git
+                common.write(lane / ".venv/.gitignore", "*\n"), common.write(lane / ".venv/lib/x.py", "made\n")
+
+                def git(*args, **more):
+                    if args[:2] == ("worktree", "remove"):
+                        raise KeyboardInterrupt
+                    return real(*args, **more)
+                if name == "stopped":  # at an open file, and git forgets the lane
+                    with self.cut((".venv",)):
+                        self.assertIn("stays", self.kit("drop", "a")[1])
+                else:
+                    with mock.patch.object(shared, "git", git), self.assertRaises(KeyboardInterrupt):
+                        self.kit("drop", "a")
+                (lane / ".venv/.gitignore").unlink()
+                common.write(lane / ".venv/plan.md", "his\n")
+                code, said = self.kit("drop", "a")
+                self.assertEqual((code, str(lane) in said, ": .venv/;" in said, "by hand" in said), (1, True, True, True), said)
+                self.assertEqual((lane / ".venv/plan.md").read_text("utf-8"), "his\n")
+                shutil.move(lane / ".venv", self.wt / "saved")
+                code, said = self.kit("drop", "a")
+                self.assertEqual((code, lane.exists()), (0, False), said)
+
+    def test_a_killed_question_loses_no_file(self):
+        """A killed git may end with 1, as one that says "not there" does."""
+        self.commit("rules", {".gitignore": ".env\n"}, cwd=self.main)
+        real, names, name, asked, n = common.run, iter("abcdefghijklmnopqrstuvwxyz"), None, 1, 0
+        while asked > n - 1:  # until there was no n-th one to be killed
+            if not name or not (self.wt / name).exists():
+                name = next(names)
+                self.built(name), self.merge(name)
+                common.write(self.wt / name / ".env", f"his {name}\n")
+            asked = 0
+
+            def run(args, *more, **kw):
+                nonlocal asked
+                done = real(args, *more, **kw)
+                if args[0] == "git" and "rev-parse" in args:
+                    asked += 1
+                    if asked == n + 1:
+                        return subprocess.CompletedProcess(args, 1, "", "")
+                return done
+            with mock.patch.object(common, "run", run):
+                code, said = self.kit("drop", name)
+            there = [self.wt / name / ".env", *(self.work / name).glob("kept*/.env")]
+            self.assertEqual([x.read_text("utf-8") for x in there if x.exists()], [f"his {name}\n"], (n, code, said))
+            n += 1
+
+    def test_a_drop_that_is_tried_again_keeps_one_copy(self):
+        self.built(), self.merge("a")
+        for file, text in ("c/.gitignore", "*\n"), ("c/note.md", "his\n"):
+            common.write(self.wt / "a" / file, text)
+        with mock.patch.object(shutil, "move", side_effect=PermissionError(13, "not allowed", "note.md")):
+            self.kit("drop", "a"), self.kit("drop", "a")
+        self.assertEqual(self.kit("drop", "a")[0], 0)
+        self.assertEqual(sorted(x.relative_to(self.work / "a").as_posix() for x in (self.work / "a").glob("kept*/c/*")), ["kept/c/.gitignore", "kept/c/note.md"])
+
+    def test_an_ignored_file_that_cannot_be_moved(self):
+        self.commit("rules", self.IGNORED, cwd=self.main)
+        self.built(), self.merge("a")
+        common.write(self.wt / "a/.env", "his")
+        with mock.patch.object(shutil, "move", side_effect=PermissionError(13, "not allowed", ".env")):
+            code, said = self.kit("drop", "a")
+        self.assertIn(f"{(self.wt / 'a').as_posix()} stays, as .env cannot be moved", self.record("a/closed.json")["kept"])
+        self.assertIn("That is the only copy", self.record("a/closed.json")["kept"])
+        self.assertEqual((code, (self.wt / "a/.env").read_text("utf-8")), (0, "his"), said)
+        self.assertIn("stays: .env cannot be moved", said)
+        common.write(self.work / "a/kept/.env", "of an earlier try")
+        self.assertEqual((self.kit("drop", "a")[0], (self.wt / "a").exists()), (0, False))
+        self.assertEqual([(self.work / x / ".env").read_text("utf-8") for x in ("a/kept", "a/kept2")], ["of an earlier try", "his"])
+        kept = (self.work / "a/kept").as_posix()
+        self.assertIn(f"kept in {kept} (.env) and {kept}2 (.env) and may", self.record("a/closed.json")["kept"])
+        (self.work / "a/kept/.env").unlink()
+        self.assertIn(f"kept in {kept}2 and may", self.kit("batch")[1])
+
+    def test_a_file_on_a_path_that_git_does_not_list_by_itself(self):
+        """Over 259 signs on Windows, with `core.longpaths` off, as it is unless he turns it on."""
+        deep = "/".join(["d" * 50] * 5)
+        for name, file, merged in ("ignored", f"secrets/{deep}/key.txt", True), ("not committed", f"a/{deep}/work.txt", True), \
+                ("not committed, not merged", f"a/{deep}/work.txt", False):
+            with self.subTest(name):
+                self.setUp()
+                common.git("config", "core.longpaths", "false")
+                self.commit("rules", self.IGNORED, cwd=self.main)
+                self.built()
+                lane, kept = half.long(self.wt / "a"), half.long(self.work / "a/kept")
+                (lane / file).parent.mkdir(parents=True)
+                (lane / file).write_text("his")
+                argv = ["drop", "a", *([] if merged else ["--keep-branch", "x"])]
+                if merged:
+                    self.merge("a")
+                for _ in range(2):  # the second one was the one that lost it
+                    code, said = self.kit(*argv)
+                there = (kept if name == "ignored" else lane) / file
+                self.assertEqual((there.is_file(), lane.exists(), code), (True, name != "ignored", int(name != "ignored")), said)
+                self.assertIn("key.txt" if name == "ignored" else "not committed: a/ddd", said)
+
+    def test_an_ignored_folder_of_many_files(self):
+        """It moves whole by one rename, with what is in it. One that cannot be renamed stays, and its lane with it."""
+        rename, seen = os.rename, []
+        for name, merged, fault in ("moved", True, None), ("another disk", True, OSError(18, "Cross-device link")), \
+                ("held open", False, PermissionError(13, "not allowed")):
+            with self.subTest(name):
+                self.setUp()
+                self.commit("rules", {".gitignore": ".work/\nmodules/\ncache/\n.env*\n/web/data/\n"}, cwd=self.main)
+                self.built()
+                lane, kept = self.wt / "a", self.work / "a/kept"
+                (lane / "web/data/deep").mkdir(parents=True)
+                for n in range(spare.MANY + 1):
+                    (lane / f"web/data/{n}.json").write_text(str(n))
+                (lane / "web/data/deep/x.txt").write_text("deep")
+                common.write(lane / ".env", "his")
+
+                def move(src, dst, *more, **kw):
+                    if Path(src).name == "data":
+                        seen.append(dst)
+                        if fault:
+                            raise fault
+                    return rename(src, dst, *more, **kw)
+                argv = ["drop", "a", *([] if merged else ["--keep-branch", "x"])]
+                if merged:
+                    self.merge("a")
+                with mock.patch.object(os, "rename", move):
+                    code, said = self.kit(*argv)
+                there = (lane if fault else kept) / "web/data"
+                self.assertEqual((code, lane.exists(), len(list(there.iterdir())), (there / "deep/x.txt").read_text(), (kept / ".env").read_text()),
+                                 (0 if merged else 1, bool(fault), spare.MANY + 2, "deep", "his"), said)
+                self.assertIn("web/data cannot be moved to" if fault else f"web/data/ (more than {spare.MANY} files), so main", said)
+                if merged:
+                    self.assertIn(".env", self.record("a/closed.json")["kept"])
+                    self.assertEqual(fault is not None, "web/data cannot be moved" in self.record("a/closed.json")["kept"])
+                self.assertEqual((self.kit(*argv)[0], lane.exists(), len(list(kept.rglob("web/data/*.json")))), (0, False, spare.MANY + 1))
+                self.assertNotIn("stays", self.record("a/closed.json")["kept"])
+        self.assertEqual(len(seen), 3)
+
+    def test_which_ignored_files_a_tool_makes(self):
+        many = [f"data/{n}.json" for n in range(spare.MANY + 1)]
+        for files, project, kept in [
+                ([".env", "a/.env"], ["a/x.txt"], [".env", "a/.env"]),
+                (many, [], ["data"]), (many[1:], [], many[1:]), (many, ["data/readme.md"], many), (many, ["data/.gitkeep"], many),
+                ([*many, "notes/a.md"], [], ["data", "notes/a.md"]), ([f"{x}.txt" for x in many], ["data/a.md", "b.md"], [f"{x}.txt" for x in many]),
+                ([f"deep/{x}" for x in many], ["deep/a.md"], ["deep/data"]), ([str(n) for n in range(300)], [], [str(n) for n in range(300)]),
+                (["Dist/x.js", "a/dist/deep/x.js"], ["a/x.txt"], []),
+                (["dist/local.env"], ["dist/make.sh"], ["dist/local.env"]),  # the project's own folder
+                (["dist/local.env"], ["dist/.gitkeep"], []),
+                (["build/deep/dist/x.js"], ["build/make.sh"], []),
+                *([[f"{x}/a.md"], [], [f"{x}/a.md"]] for x in ("logs", "tmp", "temp", "build", "bin", "out", "target", "vendor", "cache", "coverage", "obj")),
+                (["work.log", "a.tmp", "ca.a", "model.obj", "x.exe"], [], ["work.log", "a.tmp", "ca.a", "model.obj", "x.exe"]),
+                (["w/CACHEDIR.TAG", "w/a/b.txt", "v/b.txt"], [], ["v/b.txt"]),
+                (["a/remote-desktop.ini", "my-thumbs.db", "x.DS_Store", "my.coverage"], [], ["a/remote-desktop.ini", "my-thumbs.db", "x.DS_Store", "my.coverage"]),
+                (["a/Desktop.ini", ".DS_Store", "a/.coverage", ".eslintcache", "tsconfig.tsbuildinfo"], [], []),
+                (["w/my-pyvenv.cfg", "w/lib/x.py", "v/notes-CACHEDIR.TAG"], [], ["w/my-pyvenv.cfg", "w/lib/x.py", "v/notes-CACHEDIR.TAG"]),
+                (["w/lib/site-packages/x.py", *(odd := [f"w/{x}" for x in ("pyvenv.cfg", ".gitignore", "CACHEDIR.TAG", "bin/pip", "lib/c.py", "scripts/d.py", "notes.md")])], [], odd),
+                *([[f"{x}/pyvenv.cfg", f"{x}/lib/c.py", f"a/{x}/lib/c.py"], [], [f"a/{x}/lib/c.py"]] for x in ("env", ".env", "virtualenv")),
+                ([".venv/pyvenv.cfg", ".venv/etc/x.json"], [], []),
+                (["dist/pass.txt"], ["dist/.gitlab-ci.yml"], ["dist/pass.txt"]),
+                (["x.CLASS", "a.pyc", "Thumbs.db", "log"], [], ["log"]),
+                (["same.txt", "other.txt"], [], ["other.txt"])]:
+            with self.subTest(files[-1], project=project):
+                self.assertEqual(spare._wanted(files, project, lambda x: x == "same.txt"), kept)
 
     def test_a_caller_inside_another_repository(self):
         """A git hook hands its own `GIT_DIR` and `GIT_INDEX_FILE` on to what it calls."""
@@ -184,7 +434,7 @@ class Drop(Working):
         (self.wt / "a/.git").unlink()
         (self.wt / "a/web/page.txt").unlink()
         self.assertEqual(self.kit("drop", "a"), (0, "DROPPED a"))
-        self.assertFalse((self.wt / "a").exists() or shared.sha("refs/heads/a"))
+        self.assertFalse((self.wt / "a").exists())
         self.assertNotIn((self.wt / "a").as_posix(), common.git("worktree", "list"))
 
     def test_a_list_git_cannot_give_stops_the_drop(self):
@@ -227,12 +477,12 @@ class Drop(Working):
         self.built()
         tree = self.wt / "a"
         shared.link(self.shared, tree / "cache" / "deep" / "unlisted")  # nobody told the kit of this one
-        (tree / "cache" / "mine.txt").write_text("x", encoding="utf-8")
+        (tree / "cache" / "mine.pyc").write_text("x", encoding="utf-8")
         engine = common.engine()
         engine.start("builder", "a", "go", "k", "m", "high")
         self.merge("a")
         self.assertEqual(self.kit("drop", "a"), (0, "DROPPED a"))
-        self.assertFalse(tree.exists() or shared.sha("refs/heads/a"))
+        self.assertFalse(tree.exists())
         self.assertTrue(self.whole())
         self.assertNotIn(tree.as_posix(), common.git("worktree", "list"))
         self.assertTrue(engine.sessions()[0]["closed"])
@@ -282,31 +532,33 @@ class Drop(Working):
             code, text = self.kit(*argv)
             self.assertEqual((code, (tree / "a/x.txt").read_text(encoding="utf-8")), (1, "changed"))
         common.git("checkout", "--", ".", cwd=tree)
-        head = shared.sha("refs/heads/a")
+        head = self.at()
         with common.lock(f"check-a-{head[:8]}"):
             self.assertEqual(self.kit("drop", "a", "--keep-branch", "not needed")[0], 3)
         self.assertEqual(self.kit("drop", "a", "--keep-branch", "not needed"), (0, "DROPPED a"))
-        self.assertEqual((tree.exists(), shared.sha("refs/heads/a")), (False, head))
+        self.assertEqual((tree.exists(), self.kept()), (False, [head]))
         rec = self.record("a/closed.json")
         self.assertEqual((rec["as"], rec["why"]), ("dropped", "not needed"))
-        line = f"BATCH a closed head={head[:12]} since {rec['at']} (NOT MERGED, kept on branch a: not needed)"
+        line = f"BATCH a closed head={head[:12]} since {rec['at']} (NOT MERGED, kept in .work/a/commits.bundle: not needed)"
         self.assertIn(line, self.kit("batch")[1])
-        common.git("merge", "-q", "--no-edit", "a", cwd=self.main)
+        common.git("merge", "-q", "--no-edit", head, cwd=self.main)
         self.assertNotIn("BATCH a", self.kit("batch")[1])
-        self.kit("drop", "a")  # now main holds it
-        self.assertIsNone(shared.sha("refs/heads/a"))
 
     def test_commits_that_no_look_would_find(self):
-        """Each row: what became of the lane, what the refusal says. `--keep-branch` keeps nothing that has no name."""
+        """Each row: what became of the lane, then the commit that is kept in the job's record, or what the refusal says."""
         def aside(*how):
             common.git("switch", "-q", *how, cwd=self.wt / "a")
             return self.commit("aside", {"a/aside.txt": "x"}, cwd=self.wt / "a")
 
-        def no_branch():
-            head = shared.sha("refs/heads/a")
-            self.put("a/ready.json", {"base": self.shas[4], "head": head, "round": 1, "needs_yes": [], "at": f"{DAY}20:00:00"})
+        def elsewhere():
+            head = self.at()
+            self.put("a/ready.json", {"id": "a", "base": self.shas[4], "head": head, "round": 1, "at": f"{DAY}20:00:00"})
             common.git("switch", "-q", "--detach", "main", cwd=self.wt / "a")
-            common.git("branch", "-q", "-D", "a")
+            return head
+
+        def deleted():
+            head = self.at()
+            shutil.rmtree(self.wt / "a")
             return head
 
         def unknown():
@@ -318,13 +570,14 @@ class Drop(Working):
             return "git does not know"
 
         def unborn():
-            common.git("update-ref", "-d", "refs/heads/a")
+            common.git("symbolic-ref", "HEAD", "refs/heads/none", cwd=self.wt / "a")
             return "a stands at no commit"
-        for name, change, merged in (("on no branch", lambda: aside("--detach"), False),
-                                     ("merged, then on no branch", lambda: aside("--detach"), True),
+        for name, change, merged in (("one more commit", lambda: aside("--detach"), False),
+                                     ("merged, then one more", lambda: aside("--detach"), True),
                                      ("on another branch", lambda: aside("-c", "side"), False),
-                                     ("the branch deleted", no_branch, False),
-                                     ("the branch deleted under its lane", unborn, True),
+                                     ("handed in, then its folder at another commit", elsewhere, False),
+                                     ("its folder deleted by hand", deleted, False), ("merged, one more, then deleted", lambda: aside("--detach") and deleted(), True),
+                                     ("its folder at no commit", unborn, True),
                                      ("a folder git forgot", unknown, True)):
             with self.subTest(name):
                 self.setUp()
@@ -333,20 +586,13 @@ class Drop(Working):
                     self.merge("a")
                 word = change()
                 code, text = self.kit("drop", "a", "--keep-branch", "x")
-                self.assertEqual((code, (self.wt / "a/a/x.txt").exists() or name == "the branch deleted"), (1, True), text)
-                self.assertIn(word if " " in word else word[:12], text)
+                if " " not in word:
+                    self.assertEqual((code, word in self.kept(), "NOT MERGED" in self.kit("batch")[1]), (0, True, True), text)
+                    self.assertEqual(common.git("for-each-ref", "refs/kit"), "")
+                    continue
+                self.assertEqual((code, (self.wt / "a/a/x.txt").exists()), (1, True), text)
+                self.assertIn(word, text)
                 self.assertFalse((self.work / "a/closed.json").exists())
-
-    def test_a_branch_of_a_remote_is_judged_by_main(self):
-        self.built()
-        self.merge("a")
-        late = self.commit("late", cwd=self.wt / "a")
-        common.git("update-ref", "refs/remotes/origin/a", late)
-        common.run(["git", "config", "branch.a.remote", "origin"], 60)
-        common.run(["git", "config", "branch.a.merge", "refs/heads/a"], 60)
-        common.run(["git", "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], 60)
-        self.assertEqual(self.kit("drop", "a", "--keep-branch", "x")[0], 0)
-        self.assertEqual(shared.sha("refs/heads/a"), late)
 
     def test_a_broken_record_removes_nothing(self):
         self.built()
@@ -361,8 +607,8 @@ class Drop(Working):
         late = self.commit("late", cwd=self.wt / "a")
         self.assertIn("commits that main does not", self.kit("drop", "a")[1])
         self.assertEqual(self.kit("drop", "a", "--keep-branch", "goes on in b")[0], 0)
-        self.assertEqual(shared.sha("refs/heads/a"), late)
-        self.assertIn("NOT MERGED, kept on branch a: goes on in b", self.kit("batch")[1])
+        self.assertEqual(self.kept()[0], late)
+        self.assertIn("NOT MERGED, kept in .work/a/commits.bundle: goes on in b", self.kit("batch")[1])
 
     def test_a_link_that_does_not_go_stops_the_removal(self):
         self.built()
@@ -371,7 +617,7 @@ class Drop(Working):
         real = getattr(os, name)
         for fault, why in ((PermissionError(13, "not allowed"), "not allowed"), (None, "a link is left")):  # None: it only says so
             def out(path, *more, **kw):
-                if not str(path).startswith(str(self.wt / "a")):  # `tempfile` uses it too
+                if str(self.wt / "a") not in str(path):  # `tempfile` uses it too
                     return real(path, *more, **kw)
                 if fault:
                     raise fault
@@ -382,7 +628,6 @@ class Drop(Working):
         self.assertEqual(self.record("a/closed.json")["left"], (self.wt / "a").as_posix())
         self.assertEqual((self.kit("drop", "a")[0], (self.wt / "a").exists(), self.whole()), (0, False, True))
         self.assertIsNone(self.record("a/closed.json")["left"])
-        self.assertIsNone(shared.sha("refs/heads/a"))
 
     @unittest.skipUnless(os.name == "nt", "elsewhere a folder in use can go")
     def test_a_process_that_stands_in_the_lane(self):
@@ -399,6 +644,36 @@ class Drop(Working):
                 proc.communicate(b"\n")
         self.assertEqual(self.record("a/closed.json")["left"], (self.wt / "a").as_posix())
         self.assertEqual((self.kit("drop", "a")[0], (self.wt / "a").exists()), (0, False))
+
+    def test_a_commit_in_the_last_moment(self):
+        """git asks for open files before it removes a lane, not for a commit that nobody has."""
+        self.built()
+        lane, real, late = self.wt / "a", spare.keep, []
+
+        def keep(*args):
+            why = real(*args)
+            late.extend([] if late else [self.commit("late", {"a/late.txt": "l\n"}, cwd=lane)])
+            return why
+        with mock.patch.object(spare, "keep", keep):
+            code, said = self.kit("drop", "a", "--keep-branch", "x")
+            self.assertEqual((code, self.at()), (1, late[0]), said)
+            self.assertIn("got a commit just now", said)
+            self.assertEqual(self.kit("drop", "a", "--keep-branch", "x"), (0, "DROPPED a"))
+        self.assertIn(late[0], self.kept())
+
+    def test_no_gate_begins_while_the_lane_goes(self):
+        """The tick starts a cancelled one once more. It would step into the folder that git is emptying."""
+        self.built()
+        head, real, looked = self.at(), spare.keep, []
+
+        def keep(*args):
+            with mock.patch.object(common, "detach") as begun, mock.patch.object(check, "STARTS_S", 0):
+                check.launch("a", head, self.wt / "a")
+                looked.append(begun.called)
+            return real(*args)
+        with mock.patch.object(spare, "keep", keep):
+            self.assertEqual(self.kit("drop", "a", "--keep-branch", "x"), (0, "DROPPED a"))
+        self.assertEqual(set(looked), {False})
 
     def test_a_drop_killed_between_its_renames(self):
         self.built()
@@ -417,7 +692,7 @@ class Drop(Working):
     def test_a_queued_batch_that_has_a_lane_after_all(self):
         """From a start that was killed, or that came between the first look and the lock."""
         def killed():
-            common.git("worktree", "add", "-q", "-b", "a", self.wt / "a", "main")
+            common.git("worktree", "add", "-q", "--detach", self.wt / "a", "main")
 
         def between(batch, *more):
             looks.append(batch)

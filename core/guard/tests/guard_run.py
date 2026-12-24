@@ -18,6 +18,8 @@ let bad = null
 cp.execFileSync = (f, a, o) => {
   if (!bad || !a.join(" ").includes(bad.on) || bad.times-- <= 0) return real(f, a, o)
   if (bad.how === "nothing") return ""
+  // a git that hangs, and says "not on main" 30 s too late; the clock runs 50 times as fast, for the guard's own limit too
+  if (bad.how === "hang") return real(process.execPath, ["-e", "setTimeout(() => console.log('refs/heads/work'), 600)"], { ...o, timeout: o.timeout && o.timeout / 50 })
   throw Object.assign(new Error("planted"), typeof bad.how === "number" ? { status: bad.how, signal: null } : { status: null, code: bad.how, signal: "SIGTERM" })
 }
 syncBuiltinESMExports()
@@ -38,7 +40,7 @@ def table(folder, roles=None) -> Path:
 
 def judge(root, roles, calls, kit="", env=None) -> list[str]:
     """`calls`: dicts of agent, command, and as needed batch (its session is that batch's), dir, workdir,
-    chat (it is the owner's own chat), fail ({on: words of a git call the guard makes, how: "nothing", an exit code or an
+    chat (it is the owner's own chat), fail ({on: words of a git call the guard makes, how: "nothing", "hang", an exit code or an
     error's code, times}: that call fails so). `env`: laid
     over this process's own. The limit is for a hang: 208 calls took 100 s, and over 120 s at low priority, on a full machine."""
     with tempfile.TemporaryDirectory() as tmp:

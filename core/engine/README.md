@@ -7,8 +7,11 @@
 | `../selftest.py` | `kit selftest [<part>]` |
 | `opencode.py` | OpenCode: its database is only read; every change goes through `opencode api` |
 | `fake.py` | every engine function over `.work/kit/fake.json`: set `"engine": "fake"` in `.kit/kit.json` |
-| `said.py` | does a quote stand in the owner's texts |
-| `tests/by_hand.py` | run it after each OpenCode update: a second OpenCode with a made-up model, 3 minutes, no cost |
+| `said.py` | what of a message is the owner's own, and does a quote stand in their texts |
+| `tests/update_check.py` | run it BEFORE each OpenCode update: `python -I -X utf8 core/engine/tests/update_check.py newest` (or a version) tries that one in a folder of its own, 5 minutes, no cost, and says whether to update |
+| `tests/by_hand.py` | the checks it runs: a second OpenCode with a made-up model |
+| `tests/by_hand_own.py` | the same for the owner's own setup: a real `kit deploy` on a machine full of an owner's rules, skills, plug-ins, tool servers and settings, and what of it the model is sent. `HEAD let-in`: does the one line bring it back? 1 minute each. Run both before an OpenCode update too |
+| `tests/by_hand_waits.py` | the same for `guard/waits.js`: each fault of a provider, one chat and eight, a stop, a restart. 2 to 4 minutes |
 
 **Using `common`**
 - `engine = common.engine()`, then `engine.sessions()`. A part never imports `engine.<name>` itself.
@@ -20,17 +23,29 @@
 
 **Calling the engine**
 - A model is named `<provider>/<id>`, as `models()` lists it with its `input` limit and its `efforts` (OpenCode: variants; `default` is none of them and always runs). An `efforts` of `None`: not known. Just after a folder was opened the list is half full: ask again before you call a model missing.
-- `write_agents` takes the entries of `roles.json`, each with `"text"`, its brief. `"starts_on"`, `[<model>, <effort>]`, goes into the file as the model of a new chat; `start` overrules it. The entry's own `model` does not go in. A name in `may_spawn` needs an entry too.
+- **A chat is shortened** at a model's `input` limit less 30 % (`BUFFER`), and at the model's own window less 30 % where that is smaller. `wall` writes both into the settings of the hidden folder, so the owner's own numbers do not count there. A settings file that names a model makes OpenCode list it, whether a provider has it or not: `models()` leaves such a one out.
+- **What the owner has in their own OpenCode stays out** (`wall`, `../guard/home-out.js`): plug-ins, tool servers, skills, rule files, their limits of a long answer (an empty `tool_output`: OpenCode takes the nearest one whole and fills what it lacks with its own numbers). `left_out()` names it, `let_in` in `.kit/kit.json` brings a thing back.
+- `write_agents` takes the entries of `roles.json`, each with `"text"`, its brief. `"starts_on"`, `[<model>, <effort>]`, goes into the file as the model of a new chat; `start` overrules it. `"color"` is the colour of the agent's name in the chat. The entry's own `model` does not go in. A name in `may_spawn` needs an entry too.
+- `who(sid)` gives `{"agent", "model": [<id>, <effort>], "title", "parent", "closed"}` of any session, however old, or `None`, from the database. `start(..., agent)`: the agent it runs as, when that is a kind of the role.
+- `free_gb()`: the memory this machine can still promise to programs, `None` when it does not say (macOS has no such number).
+- `depth()`: how deep children may start children, `None` when it is not known; `deepen(levels)` writes it into the project's settings and gives the file, or `None` when it holds already.
 - `timer_off(dry=False)` takes away what `timer()` made, its session too, and says whether there was one; `dry` only looks.
 - Only `opencode.py` has these, for `kit find`: `with engine.database() as db:` (read-only), `engine.chats(db)` (every chat of this project, children and removed lanes too), `engine.ms(iso)` (a time as the database holds it), `engine.OURS`.
-- `owner_said(words, days=7)` gives `{"sid","at","text"}` of the newest message of the owner that holds the whole quote, or `None`. `...` and ` / ` stand for words left out: the pieces stand in one message, in their order, each longer than two words, or the quote is the whole message.
+- `owner_said(words, days=7)` gives `{"sid","at","text","question"}` of the newest message of the owner that holds the whole quote, or `None`. `...` and ` / ` stand for words left out: the pieces stand in one message, in their order, each longer than two words, or the quote is the whole message. `question` is what an answer in the question window was given to, `""` for a typed message. All that they picked for one question is one text; the same answer to several questions of one call comes with all of these.
+- `owner_texts(days=7, kit=False, sid=None, live=None)` gives all of these texts, the oldest first. `kit=True`: also what the owner typed into a chat that the kit began, the `id` of each message, and `seen` where a plugin gave the agent other words than they typed. `sid`: only of this chat. `live`: a time; a database in which no chat is newer is refused, as OpenCode writes to another one now.
+- **The owner's words are what they typed or chose.** `messages` gives what a program posted as `code`, and `owner_said` never finds it: a timer's message, one through the API or `opencode run`, a `[watch]` line, a `<system-reminder>` or a background result.
+- `commands()` gives `{<name>: <text>}` of the `/commands` of the project and of the owner, from their files. The coding tool keeps such a text as the owner's message, so an `Asked:` that is nothing but one opens no start. One that stands in the settings instead of a file is not seen.
+- `guards()` waits up to 20 s for plugins that are not there yet: just after a start of the server they load (12.6 s seen with the processor at 68 %), and a restart would begin that anew. So a guard that is really missing is named after 20 s.
 - `owner_said`, `messages` and `spend` work while OpenCode is closed. All else refuses, and `models()` gives `None`.
 
 **Traps in OpenCode (2.6.6)**
+- At the last level (`experimental.subagent_depth`, 2 by itself) a child is not offered the tool `subagent` at all. A change holds without a restart.
 - An action that no line of an agent file names falls to the owner's own `ask`, and the turn hangs. So each file opens with "allow all".
 - Its tool `opencode_worktree_remove` asks for `edit`; denying the tool's name does nothing. The agent files deny `edit` on `<repo>-wt/<id>` itself.
 - A denied `execute` turns every MCP tool into a direct one. `*_*` denies them, whichever servers a machine has.
+- Stop pressed: the turn ends as `interrupted` and its last message is cut off (`aborted`, `compaction.interrupted`): `stopped` in `sessions()`. A plugin that holds a turn back (`session.interrupt`) ends it as `interrupted` with nothing cut off: a turn that ended, like any other. So is a stop pressed before the answer began. A restart ends no turn: OpenCode takes it up again by itself. A usage limit or another error ends it as `failed`.
 - A turn cut off by a restart looks at work in the database for ever. Only `/api/session/active` knows better.
+- A message through the input box has the fields `files` and `agents`, also when they are empty; one that a program posts by `/prompt` with a text alone has neither, one of `opencode run` no `agents`. Only this tells them apart. When an update drops one of them, `owner_said` finds nothing typed any more; `by_hand.py` shows that.
 - A plugin that throws in `setup` is listed as failed and its hooks are gone; its `id` was read before.
 - GPT models get the tool `patch` in place of `write` and `edit`.
 - `opencode.cmd` breaks the quotes of a JSON body, and an error may come with exit code 0.

@@ -16,7 +16,7 @@ from unittest import mock
 SKILL = Path(__file__).resolve().parents[2]
 KIT = SKILL.parents[1]
 JOBS = SKILL / "templates/always/tools/jobs/jobs.py"
-INSTALL = SKILL / "scripts/kit_install.py"
+INSTALL = KIT / "machine/command/kit_install.py"
 sys.path.insert(0, str(JOBS.parent))
 import jobs  # noqa: E402
 
@@ -26,7 +26,8 @@ PACER_CLI = SKILL / "templates/opencode-global/plugins/pacer/oc_cli.py"  # insta
 RUNS_OPENCODE = re.compile(r"""shutil\.which\(\s*["']opencode["']\s*\)|\[\s*["']opencode["']\s*,""")
 RUNS_OWN = {"oc_cli.py": "the check itself",
             "trial_login.py": "a trial runs its own standalone OpenCode, in a scratch home with its own database"}
-CALLERS = ["scripts/kit_install.py", "scripts/vibecode_cli.py",  # jobs.py: through oc_cli.opencode(), which calls which()
+COMMAND = ["command/addons.py", "command/kit_install.py", "command/vibecode_cli.py", "plugins/pacer/pacer.py"]  # below machine/
+CALLERS = [  # jobs.py: through oc_cli.opencode(), which calls which()
            "templates/always/tools/work/cache-ttl.py",
            "templates/always/tools/work/friction.py", "templates/always/tools/work/role_data.py",
            "templates/always/tools/work/session-audit.py", "templates/always/tools/work/tokens-since.py",
@@ -119,11 +120,13 @@ class OpenCodeMin(unittest.TestCase):
         """A machine ran a stale major line first on PATH beside a newer server (measured): the tools' calls hit the
         same session database through another version. Each tool finds `opencode` through oc_cli.which(), and it refuses
         that with every `opencode` on PATH (tools/work/tests/test_machine_check.py); the pacer holds an equal copy."""
-        found = sorted(p.relative_to(SKILL).as_posix() for p in SKILL.rglob("*.py") if "tests" not in p.parts
+        found = sorted(p.relative_to(KIT).as_posix() for top in (SKILL, KIT / "machine") for p in top.rglob("*.py") if "tests" not in p.parts
                        and p.name not in RUNS_OWN and RUNS_OPENCODE.search(p.read_text(encoding="utf-8")))
         self.assertEqual(found, [], "find `opencode` with oc_cli.which()")
-        self.assertEqual(sorted(p.relative_to(SKILL).as_posix() for p in SKILL.rglob("*.py") if "tests" not in p.parts
-                                and re.search(r"\boc_cli\.(which|mismatch)\(", p.read_text(encoding="utf-8"))), CALLERS)
+        for top, callers in ((SKILL, CALLERS), (KIT / "machine", COMMAND)):
+            self.assertEqual(sorted(p.relative_to(top).as_posix() for p in top.rglob("*.py") if "tests" not in p.parts
+                                    and re.search(r"\boc_cli\"?\)?\.(which|mismatch|opencode)\(", p.read_text(encoding="utf-8"))
+                                    and p.name not in ("jobs.py", *RUNS_OWN)), callers)
         self.assertEqual(PACER_CLI.read_bytes(), OC_CLI.read_bytes(), "the pacer's copy of oc_cli.py")
 
     def test_one_minimum_in_jobs_install_and_the_readme(self):

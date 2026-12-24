@@ -82,7 +82,7 @@ KILL, RUN = kill_tree, run  # the tests' seams
 
 def holds(config: dict) -> list[Path]:
     """Every file a gate may hold, its own or not: the slots, the ship marker, the hold and line tickets, the locks."""
-    out, work = core.out_dir(config), Path(config["main"]) / ".work"
+    out, work = core.out_dir(config), core.home(config) / ".work"
     rooms = sorted(p for p in out.iterdir() if p.is_dir()) if out.is_dir() else []
     slots = [s for room in rooms for s in sorted(room.glob("slot*"))]
     tickets = [t for room in (gate_hold.ROOM, "line") if (out / room).is_dir() for t in sorted((out / room).iterdir())]
@@ -130,5 +130,6 @@ def cancel(config: dict, sha: str, by: str | None = None, clock=time.time) -> tu
             log.write(f"{stamp} {name} pid {pid} by {by} ship-gate {'yes' if ship else 'no'} "
                       f"freed {', '.join(freed) or 'none'}\n")
         lines.append(f"GATE {sha[:8]} CANCELLED: by {by} at {stamp[11:]}, pid {pid} killed, "
-                     f"{len(freed)} holds freed{' (the ship gate)' if ship else ''} (logs: {folder})")
+                     f"{len(freed)} holds freed{' (the ship gate)' if ship else ''} (logs: {folder}). "
+                     "The tick runs the gate of a job once more by itself; kit drop <job> stops the job")
     return "\n".join(lines), code
