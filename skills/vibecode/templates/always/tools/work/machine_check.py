@@ -270,7 +270,7 @@ def compaction_lines(root: pathlib.Path) -> list[str]:
         tokens, where = window(m, cfg)
         at, top = point(tokens, buffer), max(role_ctx.ceiling(reg, x) or 0 for x in roles)
         size = (role_ctx.size_of(m) or (0, None))[1]
-        full = next((lim["context"] for lim, _ in limits(m, cfg) if lim.get("context")), None)
+        full, said = next(((lim["context"], w) for lim, w in limits(m, cfg) if lim.get("context")), (None, None))
         if full and size and input_for(size, buffer) > full or next(limits(m, own))[0].get("input"):
             size = None  # its window is too small for it, or this project's own file says where: that stays
         kit = any(role_ctx.on_kit_pair(reg["roles"][x]) for x in roles)
@@ -286,7 +286,10 @@ def compaction_lines(root: pathlib.Path) -> list[str]:
                " kit's opencode.snippet.jsonc shows the entry") if retire else ""
         if size and kit:
             prov, _, mid = m.partition("/")
-            entry = {"provider": {prov: {"models": {mid: {"limit": {"input": input_for(size, buffer)}}}}}}
+            lim = {"input": input_for(size, buffer)}
+            if said != "config":  # OpenCode caps the input at its own idea of the window (2.6.6: 432000 for Claude)
+                lim = {"context": max(full or 0, lim["input"]), **lim}
+            entry = {"provider": {prov: {"models": {mid: {"limit": lim}}}}}
             if buffer is None:  # OpenCode's own share is another one: the input alone would compact past the size
                 entry["compaction"] = {"buffer": f"{SNIPPET_SHARE:.0%}"}
             fix = (f"; its size is ~{k(size)}: merge `{json.dumps(entry)}` into this project's `.opencode/opencode.json`"

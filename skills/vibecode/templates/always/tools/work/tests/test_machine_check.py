@@ -218,6 +218,27 @@ class Machine(unittest.TestCase):
                     put(mine, json.dumps(merged))
                     self.assertEqual(machine_check.compaction_lines(self.proj), [])
 
+    def test_the_entry_names_the_window_where_the_machines_config_does_not(self):
+        """OpenCode caps `limit.input` at the window it knows (2.6.6: 432000 for a Claude model of 1M), so an input alone
+        would compact earlier than the size: the entry sets both, unless the machine's own config has the window."""
+        self.inside()
+        put(self.proj / "tools/work/roles.json", json.dumps({"roles": {
+            "builder": {"model": "p/opus", "budget": {"ctx": 125000, "retire": 175000}}}}))
+        for name, listed, mine, want in (
+                ("in no list", None, {}, {"context": 500000, "input": 500000}),
+                ("listed", {"context": 1000000}, {}, {"context": 1000000, "input": 500000}),
+                ("in the config", None, {"context": 900000}, {"input": 500000})):
+            with self.subTest(name):
+                put(self.home / ".cache/opencode/models.json", json.dumps(
+                    {"p": {"models": {"opus": {"limit": listed}}}} if listed else {}))
+                put(self.cfg / "opencode.json", json.dumps({"compaction": {"buffer": "30%"}, "provider": {
+                    "p": {"models": {"opus": {"limit": mine}}}}}))
+                put(self.proj / ".opencode/opencode.json", "{}")
+                entry = machine_check.compaction_lines(self.proj)[0].split("merge `", 1)[1].split("` into", 1)[0]
+                self.assertEqual(json.loads(entry)["provider"]["p"]["models"]["opus"]["limit"], want)
+                put(self.proj / ".opencode/opencode.json", entry)
+                self.assertEqual(machine_check.compaction_lines(self.proj), [])
+
     def test_the_block_and_every_agent_head_carry_the_same_rule(self):
         block = " ".join(machine_check.BLOCK)
         self.assertEqual(machine_check.ROLE_TITLE, roles.HEAD_TITLE)
