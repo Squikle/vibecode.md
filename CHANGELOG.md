@@ -702,6 +702,11 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   a drive's top written in its device form (`\\?\` or `\\.\` before the drive's letter) is not refused yet;
   `read` refuses `.env` alone, not the other logins; Claude Code (`--env claude`) has no such rule. Step 39.
 - **The kit has a license:** MIT, in `LICENSE`.
+- **A deployed part cut at its time limit is red, no longer skipped:** `scripts/tests/test_deployed_suites.py` names the
+  part, its seconds and the test that was running. beta.34 and beta.36 were green while `tools/work` was cut at 1500 s
+  and counted as skipped, so its deployed tests did not all run in them. The limit is 2700 s a run now, and `tools/work`
+  runs as 3 groups of test files side by side (`WORK_FIRST`): alone it needs more than the 3000 s of the whole file. A
+  new test file goes into the third group by itself; a file in no group or in two is red with its name.
 - **The top tier is Opus at `high`:** `SKILL.md`'s tier rule picks the newest Opus on a Claude provider, the
   provider's flagship general model elsewhere, at `high`; a model above it (Fable) or a higher effort runs only when
   the owner picks one. `setups.json`'s `M_PRODUCT` and `M_ARCH` efforts and `roles.json`'s product and architect hints
