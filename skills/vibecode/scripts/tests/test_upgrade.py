@@ -117,8 +117,9 @@ class Upgrade(unittest.TestCase):
         cases = [
             ("SAME", lambda p: None, None, 0, "0 behind, 0 edited, 0 missing", []),
             ("SAME", set_model, None, 0, "0 behind, 0 edited, 0 missing", []),
-            ("UPDATED", lambda p: write(p, AGENT, "mine\n"), f"UPDATED {AGENT} (generated from tools/work/roles.json)", 1,
-             "1 behind", [(AGENT, "kit")]),
+            ("UPDATED", lambda p: write(p, AGENT, "mine\n"), f"UPDATED {AGENT} (generated from tools/work/roles.json, "
+             f"changed since the deploy, the old file moved to {PARK}old/{AGENT})", 1,
+             "1 behind", [(AGENT, "kit"), (PARK + "old/" + AGENT, b"mine\n")]),
             ("UPDATED", old_code, f"UPDATED {DOC}", 1, "1 behind", [(DOC, "kit")]),
             ("REMOVED", dropped, "REMOVED tools/work/gone.py", 1, "1 behind", [("tools/work/gone.py", None)]),
             ("EDITED", lambda p: write(p, DOC, "mine\n"), f"EDITED {DOC} (kept; the kit's text: {PARK}{DOC})", 0,

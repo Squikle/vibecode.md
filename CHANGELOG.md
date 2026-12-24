@@ -15,7 +15,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
 - **No role opens a login file or a key with the read tool** (`tools/work/login_files.json`, `roles.py`): `.env`, SSH,
   cloud, package and agent logins, key files, shell histories. An upgrade brings it to every role, as the list is the
   kit's own file. The shell and `grep` are not held by it.
-- **No fresh agent under 5 GB of free memory** (`role_gate.py` rule `memory`, Windows and macOS): the refusal names the
+- **An upgrade keeps your own text of a generated agent**: `.opencode/agents/*.md` still comes new from `roles.json`; one
+  changed since its deploy goes to `.work/kit-upgrade/<version>/old/` first.
+- **No fresh agent under 5 GB of free memory** (`role_memory.py`, rule `memory`, Windows and macOS): the refusal names the
   number; `min_free_gb` in `roles.json` sets another limit, 0 none. A message to an agent passes.
 - **`core/`: a new, smaller kit for OpenCode, early (0.1.0), beside this one.** One chat takes what you want; plain code
   has it built, tested, reviewed and merged. Nothing changes for a project of the kit in `skills/vibecode`: its deploy

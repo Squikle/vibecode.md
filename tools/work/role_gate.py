@@ -26,10 +26,11 @@ from gate_log import FRICTION_MIN, LOG, log_line, records, stats_text  # noqa: F
 import pi_sessions
 import role_ctx
 import role_data
+import role_memory
 import role_rounds
 from lessons import j_lessons, of_act, r_lessons
 from owner_words import j_word, of_role, r_owner_word
-from role_ctx import DOC as RESUME_DOC, RESUME_DAYS, j_ctx, r_ctx_cap, r_memory, r_resume_cap, yes_line
+from role_ctx import DOC as RESUME_DOC, RESUME_DAYS, j_ctx, r_ctx_cap, r_resume_cap, yes_line
 import spawn_gate_check
 
 NOW_CAP = 40960  # B: the coordinator's checkpoint `.work/coordinator-now.md`, read whole at each start and pushed
@@ -117,7 +118,7 @@ class Facts:
     def words(self, role):  # the owner's words held for that role (owner_words.py)
         return of_role(role_data.main_work(self.root), role)
 
-    free_gb = staticmethod(role_ctx.free_gb)
+    free_gb = staticmethod(role_memory.free_gb)
 
     def child_model(self, sid):  # a pi child's `model` override (subagent.ts keeps it; "": its role's); None: no pi child
         rec = self._pi(sid)
@@ -310,7 +311,7 @@ RULES = [  # (name, rule, judge: a logged refusal re-read from its facts; True r
     ("lessons", r_lessons, j_lessons),
     ("rounds", role_rounds.r_rounds,
      lambda agent, kind, f: f["rounds"][0] >= f["rounds"][1] and not f["more"] if "rounds" in f else None),
-    ("memory", r_memory, lambda agent, kind, f: f["free_gb"][0] < f["free_gb"][1] if "free_gb" in f else None),
+    ("memory", role_memory.r_memory, lambda agent, kind, f: f["free_gb"][0] < f["free_gb"][1] if "free_gb" in f else None),
 ]
 
 

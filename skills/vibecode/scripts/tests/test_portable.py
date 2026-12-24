@@ -288,7 +288,7 @@ ALLOWED = {
     "docs/guide/daily-use.md": 3,  # the new kit's commands with `python`; each page says `python3` for macOS
     "docs/guide/start-here.md": 2,  # the new kit's commands with `python`; each page says `python3` for macOS
     "T/always/tools/work/login_files.json": 1,  # its doc names Windows' short file names
-    "T/always/tools/work/role_ctx.py": 4,  # free memory: each system's own number
+    "T/always/tools/work/role_memory.py": 4,  # free memory: each system's own number
 }
 
 
