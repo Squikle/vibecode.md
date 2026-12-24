@@ -1363,6 +1363,18 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
     of `docs/workflow/tools.md` and the `docs/workflow/catchup.md` budget of `tools/work/check-docs.py`. Check:
     `python3 -I -X utf8 tools/work/check-docs.py` names no `docs/workflow/catchup.md` line.
 
+## v3.0.0-beta.38
+
+- **One sentence updates a project** (`UPDATE.md`): the project's coordinator reads that page and does all of it, on a
+  branch; the owner only restarts OpenCode.
+- **The kit's new registry entries come in by a script** (`skills/vibecode/scripts/new_entries.py`): an upgrade never
+  writes `tools/work/roles.json`, and without its new entries the git guard held less and 317 of the project's kit tests
+  were red. It adds what is missing; a value, an allow or a deny that differs is printed, never changed.
+
+## v3.0.0-beta.37
+
+The first three entries under Unreleased. Its version file still said `3.0.0-beta.36`.
+
 ## v3.0.0-beta.36
 
 What changed in `core/`:

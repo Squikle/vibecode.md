@@ -5,9 +5,13 @@ Usage: python3 -I -X utf8 new_entries.py <project folder> [--apply]
 - NEW: an entry the kit has and the project lacks, a word missing in a list of denies too. --apply adds these alone.
 - SHOWN, never written: a value that differs, a list of allows, an allow, a whole role the project does not have.
 Nothing of the project's is changed or removed. Afterwards: `tools/work/roles.py gen`, then `check`."""
+import sys
+if sys.version_info < (3, 10):
+    print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
+    sys.exit(2)
+
 import json
 import pathlib
-import sys
 
 KIT = pathlib.Path(__file__).resolve().parents[1] / "templates" / "always" / "tools" / "work" / "roles.json"
 TEXT = ("_doc", "_why", "when", "helper_block")  # words for a reader: a difference there is no rule
