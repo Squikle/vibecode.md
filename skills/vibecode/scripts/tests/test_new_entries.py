@@ -26,6 +26,13 @@ class NewEntries(unittest.TestCase):
                 ({}, {"outward_allow": ["send"]}, {}, "a leave"),
                 ({}, {"npx_tools": {"_doc": "d", "tsc": "typescript"}}, {}, "a leave"),
                 ({}, {"npx_tools": {"_doc": "d"}, "outward_allow": []}, {"npx_tools": {"_doc": "d"}, "outward_allow": []}, ""),
+                ({"agent": {}}, {"agent": {"subagent": ["helper"]}}, {"agent": {}}, "a leave"),
+                ({"protect": {"edit": ["x"]}}, {"protect": {"edit": ["x"], "may_edit": ["builder"]}}, {"protect": {"edit": ["x"]}}, "a leave"),
+                ({}, {"protect": {"edit": ["x"], "may_edit": ["builder"]}}, {"protect": {"edit": ["x"]}}, "a leave"),
+                *[({"agent": {}}, {"agent": {k: v}}, {"agent": {}}, "a leave") for k, v in (
+                    ("subagent_deny", ["general"]), ("keep", ["automation*"]), ("question", True), ("websearch", True),
+                    ("shell_rules", [["x", "why", "allow"]]))],
+                ({"allowlist": {}}, {"allowlist": {"launchers": ["python3"]}}, {"allowlist": {}}, "a leave"),
                 ({"model": "mine"}, {"model": "{{M_COORD}}", "effort": "{{E}}"}, {"model": "mine"}, ""),
                 ({"roles": {"builder": {"n": 1}}}, {"roles": {"builder": {"n": 2, "m": 3}, "extra": {"n": 1}}},
                  {"roles": {"builder": {"n": 1, "m": 3}}}, "roles.extra: a role")):

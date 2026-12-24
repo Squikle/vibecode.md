@@ -15,12 +15,14 @@ import pathlib
 
 KIT = pathlib.Path(__file__).resolve().parents[1] / "templates" / "always" / "tools" / "work" / "roles.json"
 TEXT = ("_doc", "_why", "when", "helper_block")  # words for a reader: a difference there is no rule
+# Each gives a role more, with no "allow" in its name. `subagent_deny`: a role without one starts nobody but its `subagent`.
+LEAVES = ("npx_tools", "subagent", "subagent_deny", "may_edit", "keep", "question", "websearch", "launchers", "shell_rules")
 
 
 def allows(key: str, value) -> bool:
-    """Whether a new entry gives a leave: a filled `...allow...` or `npx_tools`."""
+    """Whether a new entry gives a leave: a filled `...allow...` or one of LEAVES."""
     full = [k for k in value if not str(k).startswith("_")] if isinstance(value, (dict, list)) else value
-    return ("allow" in key or key == "npx_tools") and not key.endswith("_why") and bool(full)
+    return ("allow" in key or key in LEAVES) and not key.endswith("_why") and bool(full)
 
 
 def merge(mine: dict, kit: dict, at: str = "") -> tuple[dict, list[str], list[str]]:
@@ -36,6 +38,10 @@ def merge(mine: dict, kit: dict, at: str = "") -> tuple[dict, list[str], list[st
                 shown.append(f"{path}: a role this project does not have")
             elif allows(key, value):
                 shown.append(f"{line(path, value)}: a leave, not here")
+            elif isinstance(value, dict) and any(allows(k, v) for k, v in value.items()):  # its limits come in alone
+                out[key], more, seen = merge({}, value, path + ".")
+                new += more
+                shown += seen
             else:
                 out[key] = value
                 new.append(line(path, value))
