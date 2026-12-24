@@ -1,28 +1,38 @@
 # Update vibecode in a project: for its coordinator
 
-The owner sent you here and runs nothing. **Do not stop half-way: after step 2 the guards hold less until step 4 is in.** No guard is switched off or gone round; a refused call goes to the role named here, never in other words.
+The owner sent you here and runs nothing. From kit 2.3.0 or later, on a branch, so `main` stays as it is until the end. **Do not stop half-way:** the new guards hold less until step 4 is in. No guard is switched off or gone round.
 
-**The owner's yes.** Step 4 changes the roles and guard files (`tools/work/roles.json`, `.opencode/`), which are the owner's. It needs a yes in the owner's own words, such as "yes, also add the update's new entries to the roles and guard files, without changing any of my own values". Quote those words in each brief of step 4. No such words: do steps 1 to 3, send the owner the lines of step 4's plan and the names of the kept `.opencode/` files, ask, and wait.
+**The owner's yes.** `tools/work/roles.json` and `.opencode/` are the owner's. Step 4 needs a yes in the owner's own words, such as "yes, also add the update's new entries to the roles and guard files, without changing any of my own values". Quote it in the brief of step 4. No such words: do steps 1 to 3, show step 4's plan, ask, and wait.
 
-**Who:** you start each role with the subagent tool, one after the other. No `builder` agent in `.opencode/agents/` (a solo project): the agent `build` does the builder's and the integrator's part. No `integrator`: the builder does its part. No subagent tool: `hop` to `builder` with this page's address and the owner's words.
+## What changed
+- **Guards:** no role opens or searches a known login file; none throws away uncommitted work; by hand only a few docs are committed on `main`; `npx` runs only the tools listed in `npx_tools` of `roles.json` (none at first), `uvx` and `pipx` not at all; removing a worktree waits for the owner's click.
+- **Roles:** each has a size at which it hands over (`budget.ctx`, `budget.retire`). The agent files in `.opencode/agents/` are written from `roles.json`.
+- **Memory:** no new agent starts under 5 GB of free memory (macOS and Windows).
+- **Files:** `tools/ci/gate.py` is now many files, `tools/ci/gate_*.py`. New: `docs/LESSONS.md`, `/catchup`, `/digest`. By file: `CHANGELOG.md`, "Upgrade a project deployed with v2.3.0"; the script below does the copying it speaks of.
 
-1. **Save, and start apart.** Commit the owner's open work (`git status`; never a login file). A file the guard keeps off `main`: leave it as it is and say so. Then a tree of its own, so `main` stays whole until the end: `git worktree add .work/kit-tree -b kit-update` (`<tree>` below is its full path). Run the project's checks there once, and the kit's (`python3 -X utf8 -m unittest discover -s tools/work/tests`, the same with `tools/ci/tests`; no pytest needed), and keep the names of the reds: they are "red before".
-2. **The kit.** Clone `https://github.com/Squikle/vibecode.md` into a new folder outside the project (`<kit>`), then:
-   - the plan: `python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py upgrade <tree>`, then the same with `--apply`;
-   - commit in `<tree>`: "Update the vibecode kit". Each `EDITED` line is a file kept because the project had changed it; the kit's text of it is in `<tree>/.work/kit-upgrade/<version>/`, same path. `DIFFERS` is the same with an unknown origin.
-3. **Merge the kept files** except those in `.opencode/` and `tools/work/roles.json`: you the Markdown, a builder the rest (with their tests, in `<tree>`). Merge inside the project's file, never inside the kit's text in `.work/kit-upgrade/`: the next upgrade writes that one anew. Every line of the project's stays; the kit's new lines come in; where both changed one line, the project's wins and you note it. Commit in `<tree>`.
-4. **The roles and guard files, by a builder,** with the owner's yes quoted. In `<tree>`:
-   - the plan, which writes nothing: `python3 -I -X utf8 <kit>/skills/vibecode/scripts/new_entries.py <tree>`. `NEW` lines are what the kit has and the project lacks. `SHOWN` lines are never written: a value, an allow or a deny that differs goes to the owner as it is;
-   - the same with `--apply`, then `python3 -I -X utf8 tools/work/roles.py gen` and `check`;
-   - the kept `.opencode/` files, as in step 3. Commit in `<tree>`;
-   - a refused edit stays refused: leave that file, and tell the owner which and why.
-5. **A fresh reviewer** compares `main` with `kit-update`: no value, allow or deny of the project's changed or gone in `roles.json` and `.opencode/`; the project's own lines still in each kept file; nothing in but the kit's. A finding goes back to the builder.
-6. **The checks again** in `<tree>`: step 1's, and `roles.py check`. Red now and not in step 1's list: mend it when a merge caused it, else name it.
-7. **Onto `main`, by the integrator,** from the main tree, by the project's own gate and merge script:
-   - `.work/kit-update/report.md` holds a line ``From: `kit-update` ``, what changed, `Try it: none (tooling only)`, and `## Existing test changes`: "the kit's own tests, as the kit ships them";
-   - `python3 -I -X utf8 tools/ci/gate.py run <head of kit-update>`, then `python3 -I -X utf8 tools/work/integrate.py kit-update kit-update --no-row`. A refusal names what it lacks: give it that when it is true, never a flag that skips the gate;
-   - the gate says `no cmd`: the project never set its checks, and nothing can be merged there. That is the owner's to say: propose the two commands and ask;
-   - no push the project does not do by itself.
-8. **Tell the owner, in plain words:** what is new; each kept file with what stayed and what came in; every `SHOWN` line; what is red now and was not before. Two new limits change daily work: `npx` runs only the tools in `npx_tools` of `roles.json` (none at first: name the ones this project uses and ask), and by hand only a few docs are committed on `main`. Last line: "Quit OpenCode and start it again now." That restart is all the owner does.
+## Bring along
+- **Open work,** committed first, and the project's own lines in each kit file it changed (step 3).
+- **Own text in `.opencode/agents/*.md`:** the update writes these files new. Put a rule of the project's into `roles.json` or the role's brief in `docs/workflow/`; what fits neither goes to the owner.
+- **Own scripts stay.** Only one that imports or calls a kit file needs a look: run it once in the new tree.
+- **For the owner to say, asked early, without waiting:** the `npx` tools this project uses (for `npx_tools`), and `min_free_gb` in `roles.json` when the machine has little memory. With 8 GB nearly every agent would be refused: propose 2. With 16 GB, 5 is fine while a third of it is free.
 
-**If it goes wrong:** before step 7 `main` is untouched. Say so and leave `kit-update` for a look.
+## Clean up, after step 6
+- The worktree `.work/kit-tree`, the branch `kit-update` and your clone of the kit. The files as they were stay in git's history.
+- Kit files that are gone from the kit: the update removes them itself. An own script that the kit now does as well may stay; name it, delete nothing of the project's.
+
+## Steps
+Start each role with the subagent tool, one after the other. A solo project has no `builder` or `integrator` agent: `build` does both parts. No subagent tool: `hop` to `builder` with this page's address and the owner's words.
+
+1. **Save and start apart.** Commit the open work; never a login file. `git worktree add .work/kit-tree -b kit-update` (`<tree>`: its full path). Run the project's checks and the kit's tests (`python3 -X utf8 -m unittest discover -s tools/work/tests`, the same with `tools/ci/tests`) there once; the names of the reds are "red before". A part of `tools/ci/ci.json` with an empty `cmd`: the project never set its gate, and nothing merges without one; propose the commands and ask the owner now, and set them in `<tree>` before step 5.
+2. **The kit.** Clone `https://github.com/Squikle/vibecode.md` outside the project (`<kit>`). The plan: `python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py upgrade <tree>`, then the same with `--apply`. Commit. `EDITED` and `DIFFERS` lines are files the project changed: they are kept, and the kit's text lies in `<tree>/.work/kit-upgrade/<version>/`.
+3. **Merge the kept files,** without `.opencode/` and `roles.json`: you the Markdown, a builder the rest. Work in the project's file, never in the kit's text beside it. The project's lines stay, the kit's new ones come in; where both changed one line, the project's wins and you note it. Commit.
+4. **The roles and guard files, by a builder,** the owner's yes quoted. `python3 -I -X utf8 <kit>/skills/vibecode/scripts/new_entries.py <tree>` shows the plan, `--apply` adds the `NEW` lines; `SHOWN` ones differ from the kit's, are never written, and go to the owner. Then `python3 -I -X utf8 tools/work/roles.py gen` and `check`, the kept `.opencode/` files as in step 3, commit. A refused edit stays refused: tell the owner which and why.
+5. **Check.** A fresh reviewer compares `main` with `kit-update`: no value, allow or deny of the project's changed or gone, its own lines still there, each edited test the kit's own. `.work/kit-update/review.md` names the head it read and holds the line `Existing tests check: OK`; a commit after it is reviewed again. Then step 1's checks again: a red that was not there before is mended when a merge caused it, else named.
+6. **Onto `main`, by the integrator, with the update's own scripts:** the old ones on `main` do not know the new guard of `main`, and it refuses them. The main tree's `.work/kit-update/report.md` holds the line ``From: `kit-update` ``, what changed, `Try it: none (tooling only)`, `## Existing test changes` (each edited test file: "the kit's own, as the kit ships it") and `## Removed tests` (each test name that is gone, and the kit's new name for it).
+   - In `<tree>`: `python3 -I -X utf8 tools/ci/gate.py run <head of kit-update>`.
+   - Then in the main tree: `python3 -I -X utf8 <tree>/tools/work/integrate.py kit-update kit-update --no-row`.
+
+   A refusal names what is missing: give it when it is true, never a flag that skips the gate. No push the project does not do by itself.
+7. **Tell the owner, in plain words:** what is new; what of the project's stayed; every `SHOWN` line; what is red now and was not before; what is still for the owner to say. Last line: "Quit OpenCode and start it again now."
+
+**If it goes wrong** before step 6, `main` is untouched: say so and leave `kit-update` for a look.
