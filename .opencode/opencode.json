@@ -2,6 +2,10 @@
   "instructions": [
     ".opencode/owner-profile.md"
   ],
+  "plugins": [
+    "-rtk",
+    "-prompt-polish"
+  ],
   "agent": {
     "general": {
       "permission": {

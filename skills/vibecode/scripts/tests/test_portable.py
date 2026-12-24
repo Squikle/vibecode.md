@@ -39,6 +39,7 @@ ALLOWED = {
     "docs/archive/optimizations-log.md": 9,
     ".gitattributes": 2,  # the kit's own deploy added `*.cmd` and `*.bat` eol=crlf (its `.gitignore` lines: no hit)
     "docs/MACHINES.md": 1,  # the kit's own: machine A runs Windows, B macOS
+    "UPDATE.md": 1,  # which systems the memory rule holds on: macOS and Windows
     "docs/VISION.md": 1,  # the kit's own limits: Windows, macOS, Linux
     "S/scripts/tests/test_opencode_load.py": 1,  # USERPROFILE beside HOME: the temp home on every OS
     "S/scripts/tests/test_deployed_suites.py": 4,  # temp home's USERPROFILE; own session; a crash's group; its window

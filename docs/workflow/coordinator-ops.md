@@ -47,6 +47,12 @@ More details behind `coordinator.md`'s pointers, beside `coordinator-more.md`: r
 
 - **Every 20 minutes:** each machine's CPU. No spawns at ~97 % CPU; a spawn that timed out at 100 % is retried with the same `sessionID`, never a fresh one beside it.
 - **An estimate to the owner** (hours, a day, a finish time) comes only from measured times: lane and gate minutes in `docs/MEASUREMENTS.md` or your log, sessions in parallel, the critical path; a usage-limit pause on its own line. No measurement: say "no estimate", never a guess.
+- Effort per batch: medium when the spec is precise; high for a spike, a measurement, a timing/perf bug's reproduction, or "design". A fix that changes what the owner sees or the timing/UX feel gets a per-step test seen red first, and a second look.
+- **A held machine lock means busy:** wait or use a free machine.
+- **Keep every machine busy:** an idle one with ready work gets a lane; check each every turn with one command (its lock, its load, its lanes).
+- **Token audit, unasked.** Cuts in tokens or time that keep every check; ids are in your log.
+  - **Each retired session:** `python3 -I -X utf8 tools/work/session-audit.py <name>=<id>`, then only its `SMELLS:` line; **every third heartbeat** `--peek` over running ones. **Friction, doubt, role telemetry** every 4 h: `docs/workflow/telemetry.md`.
+  - **A smell seen twice becomes a fix**, logged with its numbers; a cut that changes a check goes to the owner first.
 
 ## 6. Sessions
 

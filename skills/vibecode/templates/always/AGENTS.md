@@ -52,9 +52,8 @@ Who starts whom: the owner starts <!-- if:team -->the coordinator and <!-- endif
 - **After a shortening,** open your brief again, and the file with the owner's words it names, before the next step.
 - **Stuck after two failed tries:** stop; search how others solved it (docs, issues); say what you found and used.
 - **Product limits** live in `docs/VISION.md` ("Limits"). Every batch respects them.
-<!-- if:vault -->- **Work whose events are not merges** (research, writing, ops, data, planning): once the owner's needs are clear, the <!-- if:team -->coordinator<!-- endif --><!-- if:solo -->product lead<!-- endif --> proposes one log to append, one line per event; the vault makes each line a note for free (examples: `tools/vault/README.md` "A project whose events are not merges").
-<!-- endif -->
-## 4. Git
+<!-- if:vault --><!-- if:solo -->- **Work whose events are not merges** (research, writing, ops, data, planning): once the owner's needs are clear, the product lead proposes one log to append, one line per event; the vault makes each line a note for free (examples: `tools/vault/README.md` "A project whose events are not merges").
+<!-- endif --><!-- endif -->## 4. Git
 
 - Commit per task without asking. Messages: imperative, at most two sentences, no AI footer, no co-author line.
 - **Never hand-push `main`** (`gate.py ship` does), rewrite pushed history or `git clean -x/-X`. Builders never commit to `main`<!-- if:team -->; only the coordinator and the integrator merge<!-- endif --><!-- if:solo -->, except `docs/HANDOVER.md` step 7: the merge and its ROADMAP commit, gated on that commit<!-- endif -->.

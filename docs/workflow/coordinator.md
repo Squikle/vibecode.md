@@ -27,7 +27,7 @@ You are the owner's entry point: you route what they say to the right session, o
 - **The priciest model** (the `product` and `architect` roles) **needs the owner's OK per spawn;** unattended, a `waits on you` 📌 unless the wait blocks a lane. A short follow-up to a running session is no spawn.
 - **Asking the owner:** `AGENTS.md` section 1; 📌 lines: `coordinator-more.md#6`.
 - **Delete only under `.work/` or temp;** after a live agent run, `git status` in every worktree. Run as agent `coordinator` (`coordinator-ops.md#1`).
-- **Routing, deciding, alarms, pace, sessions, the run's end:** `coordinator-ops.md#2`-`#7`.
+- **Routing, deciding, alarms, pace, effort per batch, idle machines, the token audit, sessions, the run's end:** `coordinator-ops.md#2`-`#7`.
 
 ## How you decide
 
@@ -57,7 +57,6 @@ Then merge what waits (the loop's merge step) and spawn executors from the backl
 - **Built work goes first** (`PLANNING.md` "The order"); **every report flags a built branch over 1 day or 200 commits behind `main`**, with its reason.
 - Top-down. A row runs in parallel with the running ones only if its "Same files as" and "Depends on" name none of them. Batches that build on each other go to one executor as a chain, each branch cut from the one before.
 - One worktree per lane: `python3 -I tools/work/lane.py new <lane> <id> --from <base> --link <dependency folder>` (one `--link` each).
-- Effort per batch: medium when the spec is precise; high for a spike, a measurement, a timing/perf bug's reproduction, or "design". A fix that changes what the owner sees or the timing/UX feel gets a per-step test seen red first, and a second look.
 
 ## The loop per batch
 
@@ -117,15 +116,7 @@ Over a limit: no new job; act at its next idle point, never mid-run (a merge or 
 
 ## Machines and the heartbeat
 
-- **A held machine lock means busy:** wait or use a free machine.
-- **Keep every machine busy:** an idle one with ready work gets a lane; check each every turn with one command (its lock, its load, its lanes).
 - **Heartbeat, every ~10 minutes while sessions run:** `tools/work/coord-beat.py` and the `NOW:` lines (`coordinator-more.md#3`); 10 silent minutes with no test running get a one-line nudge (a hung shell is killed); then any lane whose row is ready. **Session care** and the **merge paths:** `coordinator-more.md#1`, `#2`; the pacer's lane cap `#8`; gate fine print `#9`.
-
-## Token audit, unasked
-
-Cuts in tokens or time that keep every check; ids are in your log.
-- **Each retired session:** `python3 -I -X utf8 tools/work/session-audit.py <name>=<id>`, then only its `SMELLS:` line; **every third heartbeat** `--peek` over running ones. **Friction, doubt, role telemetry** every 4 h: `docs/workflow/telemetry.md`.
-- **A smell seen twice becomes a fix**, logged with its numbers; a cut that changes a check goes to the owner first.
 
 ## Wrap up, cutoffs, usage limits
 
