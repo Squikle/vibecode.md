@@ -194,6 +194,30 @@ class Machine(unittest.TestCase):
                         "p": {"models": {model[2:]: {"limit": {"context": 1000000, **({"input": at} if at else {})}}}}}}))
                     self.assertEqual(machine_check.compaction_lines(self.proj), lines)
 
+    def test_the_entry_sets_the_share_where_none_is_set_and_an_own_number_gets_none(self):
+        """No `compaction.buffer` on the machine: the entry brings the one its input is reckoned with. A limit in the
+        project's own file, or roles that all have numbers of their own, get no entry: an update merges each one."""
+        self.inside()
+        roles_json, mine = self.proj / "tools/work/roles.json", self.proj / ".opencode/opencode.json"
+        limit = lambda n: {"provider": {"p": {"models": {"opus": {"limit": {"context": 1000000, "input": n}}}}}}
+        for name, pair, user, project, entry in (
+                ("no share", (125000, 175000), limit(171500), {}, True),
+                ("the project's own limit, low", (125000, 175000), {"compaction": {"buffer": "30%"}}, limit(357143), False),
+                ("the project's own limit, high", (125000, 175000), {"compaction": {"buffer": "30%"}}, limit(900000), False),
+                ("roles of its own numbers", (280000, 400000), {"compaction": {"buffer": "30%"}, **limit(1000000)}, {}, False)):
+            with self.subTest(name):
+                put(roles_json, json.dumps({"roles": {"builder": {"model": "p/opus", "budget": dict(zip(("ctx", "retire"),
+                                                                                                        pair))}}}))
+                put(self.cfg / "opencode.json", json.dumps(user))
+                put(mine, json.dumps(project))
+                got = " ".join(machine_check.compaction_lines(self.proj))
+                self.assertEqual("merge `{" in got, entry, got)
+                if entry:
+                    merged = json.loads(got.split("merge `", 1)[1].split("` into", 1)[0])
+                    self.assertEqual(merged["compaction"], {"buffer": "30%"})
+                    put(mine, json.dumps(merged))
+                    self.assertEqual(machine_check.compaction_lines(self.proj), [])
+
     def test_the_block_and_every_agent_head_carry_the_same_rule(self):
         block = " ".join(machine_check.BLOCK)
         self.assertEqual(machine_check.ROLE_TITLE, roles.HEAD_TITLE)

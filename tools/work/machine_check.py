@@ -179,13 +179,19 @@ def deep(a: dict, b: dict) -> dict:
     return a
 
 
+def project_texts(root: pathlib.Path) -> list[str]:
+    files = [p for d in ("", ".opencode") for p in (root / d / "opencode.json", root / d / "opencode.jsonc")]
+    return [owner_profile.read(p) for p in files if p.is_file()]
+
+
 def merged_config(root: pathlib.Path) -> dict:
     """The machine's config as OpenCode layers it: the global ones, this project's, then OPENCODE_CONFIG_CONTENT."""
-    project = [p for d in ("", ".opencode") for p in (root / d / "opencode.json", root / d / "opencode.jsonc")]
     docs = owner_profile.config_docs()
-    texts = [t for w, t, _ in docs if w != "OPENCODE_CONFIG_CONTENT"]
-    texts += [owner_profile.read(p) for p in project if p.is_file()] + [t for w, t, _ in docs if w ==
-                                                                        "OPENCODE_CONFIG_CONTENT"]
+    return layered([t for w, t, _ in docs if w != "OPENCODE_CONFIG_CONTENT"] + project_texts(root)
+                   + [t for w, t, _ in docs if w == "OPENCODE_CONFIG_CONTENT"])
+
+
+def layered(texts: list[str]) -> dict:
     cfg = {}
     for t in texts:
         try:
@@ -259,14 +265,16 @@ def compaction_lines(root: pathlib.Path) -> list[str]:
         m = (r.get("model") or "").split("#")[0]
         if "/" in m and "{{" not in m:
             models.setdefault(m, []).append(role)
-    buffer, k = (comp or {}).get("buffer"), role_ctx.k
+    buffer, k, own = (comp or {}).get("buffer"), role_ctx.k, layered(project_texts(root))
     for m, roles in models.items():
         tokens, where = window(m, cfg)
         at, top = point(tokens, buffer), max(role_ctx.ceiling(reg, x) or 0 for x in roles)
         size = (role_ctx.size_of(m) or (0, None))[1]
         full = next((lim["context"] for lim, _ in limits(m, cfg) if lim.get("context")), None)
-        size = size if size and not (full and input_for(size, buffer) > full) else None  # its window is too small for it
-        low = size and at is not None and at < 0.9 * size and any(role_ctx.on_kit_pair(reg["roles"][x]) for x in roles)
+        if full and size and input_for(size, buffer) > full or next(limits(m, own))[0].get("input"):
+            size = None  # its window is too small for it, or this project's own file says where: that stays
+        kit = any(role_ctx.on_kit_pair(reg["roles"][x]) for x in roles)
+        low = size and at is not None and at < 0.9 * size and kit
         if at is not None and not low and at <= (max(1.1 * size, top) if size else role_ctx.compact_off(top)):
             continue
         retire = sorted({role_ctx.retire_of(reg, x) for x in roles} - {None})
@@ -276,9 +284,11 @@ def compaction_lines(root: pathlib.Path) -> list[str]:
                 "no `limit` in this machine's config or OpenCode's models list: it may never compact")
         fix = (f"; a `limit.input` of ~{k(input_for(retire[0], buffer))} compacts at its retire ({k(retire[0])}): the"
                " kit's opencode.snippet.jsonc shows the entry") if retire else ""
-        if size:
+        if size and kit:
             prov, _, mid = m.partition("/")
             entry = {"provider": {prov: {"models": {mid: {"limit": {"input": input_for(size, buffer)}}}}}}
+            if buffer is None:  # OpenCode's own share is another one: the input alone would compact past the size
+                entry["compaction"] = {"buffer": f"{SNIPPET_SHARE:.0%}"}
             fix = (f"; its size is ~{k(size)}: merge `{json.dumps(entry)}` into this project's `.opencode/opencode.json`"
                    " (it holds for this project alone" + ("" if full else "; only if the model's window is larger than"
                    " that") + ")")

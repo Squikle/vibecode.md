@@ -6,7 +6,7 @@ The owner sent you here and runs nothing. From kit 2.3.0 or later, on a branch, 
 
 ## What changed
 - **Guards:** no role opens or searches a known login file; none throws away uncommitted work; by hand only a few docs are committed on `main`; `npx` runs only the tools listed in `npx_tools` of `roles.json` (none at first), `uvx` and `pipx` not at all; removing a worktree waits for the owner's click.
-- **Longer chats:** on Opus, Sonnet and Fable a chat is shortened at 350,000 tokens, not at about 120,000, and each role hands over a little before. Other models have their own size. The project's own numbers in `roles.json` stay.
+- **Longer chats:** on Opus, Sonnet and Fable a chat is shortened at 350,000 tokens, not at about 120,000, and each role hands over a little before. Other models have their own size. The project's own numbers in `roles.json` and its own `opencode.json` stay.
 - **Roles:** each has a size at which it hands over (`budget.ctx`, `budget.retire`). The agent files in `.opencode/agents/` are written from `roles.json`.
 - **Memory:** no new agent starts under 5 GB of free memory (macOS and Windows).
 - **How the work goes:** the coordinator has a part "How you decide"; one review per batch, the same reviewer finishes after one mend.
