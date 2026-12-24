@@ -10,7 +10,7 @@ The owner sent you here and runs nothing. **Do not stop half-way: after step 2 t
 2. **The kit.** Clone `https://github.com/Squikle/vibecode.md` into a new folder outside the project (`<kit>`), then:
    - the plan: `python3 -I -X utf8 <kit>/skills/vibecode/scripts/deploy.py upgrade <tree>`, then the same with `--apply`;
    - commit in `<tree>`: "Update the vibecode kit". Each `EDITED` line is a file kept because the project had changed it; the kit's text of it is in `<tree>/.work/kit-upgrade/<version>/`, same path. `DIFFERS` is the same with an unknown origin.
-3. **Merge the kept files** except those in `.opencode/` and `tools/work/roles.json`: you the Markdown, a builder the rest (with their tests, in `<tree>`). Every line of the project's stays; the kit's new lines come in; where both changed one line, the project's wins and you note it. Commit in `<tree>`.
+3. **Merge the kept files** except those in `.opencode/` and `tools/work/roles.json`: you the Markdown, a builder the rest (with their tests, in `<tree>`). Merge inside the project's file, never inside the kit's text in `.work/kit-upgrade/`: the next upgrade writes that one anew. Every line of the project's stays; the kit's new lines come in; where both changed one line, the project's wins and you note it. Commit in `<tree>`.
 4. **The roles and guard files, by a builder,** with the owner's yes quoted. In `<tree>`:
    - the plan, which writes nothing: `python3 -I -X utf8 <kit>/skills/vibecode/scripts/new_entries.py <tree>`. `NEW` lines are what the kit has and the project lacks. `SHOWN` lines are never written: a value, an allow or a deny that differs goes to the owner as it is;
    - the same with `--apply`, then `python3 -I -X utf8 tools/work/roles.py gen` and `check`;
