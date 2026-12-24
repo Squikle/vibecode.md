@@ -18,7 +18,7 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   and merge code (the gate's rule `rounds` is unchanged). After a shortening each role opens its brief again.
 - **Agents ask each other directly** (`tools/work/flow.py say <role or job> "<text>"`, `say.py`, team, OpenCode): one
   question into the other agent's session, which says who asks and that it is not the owner. Nothing goes to an agent
-  idle over an hour. Advice, never an order: new work still goes through the coordinator.
+  idle over an hour. None to a chat of another project or without a role. Advice, never an order: new work still goes through the coordinator.
 - **A project's `.opencode/opencode.json` switches the owner's own plug-ins `rtk` and `prompt-polish` off** in that
   project: they rewrite commands and the owner's words. Take a name out of `plugins` to keep it. Seen on OpenCode 2.4.1
   and 2.6.6; other plug-ins run as before.
@@ -716,7 +716,8 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   part, its seconds and the test that was running. beta.34 and beta.36 were green while `tools/work` was cut at 1500 s
   and counted as skipped, so its deployed tests did not all run in them. The limit is 2700 s a run now, and `tools/work`
   runs as 3 groups of test files side by side (`WORK_FIRST`): alone it needs more than the 3000 s of the whole file. A
-  new test file goes into the third group by itself; a file in no group or in two is red with its name.
+  new test file goes into the third group by itself; a file in no group or in two is red with its name. What a
+  part skipped is printed (`<n> skipped`, then each test and why); it is not red.
 - **The top tier is Opus at `high`:** `SKILL.md`'s tier rule picks the newest Opus on a Claude provider, the
   provider's flagship general model elsewhere, at `high`; a model above it (Fable) or a higher effort runs only when
   the owner picks one. `setups.json`'s `M_PRODUCT` and `M_ARCH` efforts and `roles.json`'s product and architect hints

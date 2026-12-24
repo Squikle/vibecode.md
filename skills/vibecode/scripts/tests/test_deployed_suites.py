@@ -12,7 +12,9 @@ runner:
 `VIBECODE_FULL=1 python3 -X utf8 -m unittest discover -s scripts/tests -p test_deployed_suites.py`."""
 import collections
 import concurrent.futures
+import contextlib
 import ctypes
+import io
 import json
 import os
 import re
@@ -70,6 +72,10 @@ class Result(unittest.TextTestResult):
     def addUnexpectedSuccess(self, test):
         self.red("UNEXPECTED SUCCESS", test)
         super().addUnexpectedSuccess(test)
+
+    def addSkip(self, test, reason):
+        self.stream.write(f"\\nSKIPPED: {test}: {reason!r}\\n")
+        super().addSkip(test, reason)
 
 
 tests, files = sys.argv[1], sys.argv[2:] or ["test*.py"]
@@ -164,7 +170,8 @@ def judge(code, out, err, took) -> tuple:
 
 def parts_pass(case, app: Path, parts: list, logs: Path) -> None:
     """Each `tools/<part>/tests` of `app` in its `groups`, all side by side, each with a home of its own, its output in
-    `logs`: a red subTest of `case` for each run that is not green, and for a part with a file no group runs."""
+    `logs`: a red subTest of `case` for each run that is not green, and for a part with a file no group runs. A skip is
+    no red: `<run>: <n> skipped` and each skipped test with its reason go to stderr, for whoever reads the release."""
     runs = []
     for part in parts:
         tests = app / "tools" / part / "tests"
@@ -184,6 +191,8 @@ def parts_pass(case, app: Path, parts: list, logs: Path) -> None:
     with concurrent.futures.ThreadPoolExecutor(len(runs)) as pool:
         results = list(pool.map(suite, runs))
     for (name, where, _), result in zip(runs, results):
+        skips = [f"  {line}" for line in result[2].splitlines() if line.startswith("SKIPPED: ")]
+        print("\n".join([f"{where}: {len(skips)} skipped", *skips]), file=sys.stderr)
         with case.subTest(part=name):
             verdict, why = judge(*result)
             case.assertEqual(verdict, "pass", f"{where}: {why}")
@@ -302,19 +311,23 @@ class Groups(unittest.TestCase):
         self.assertEqual(misplaced(tmp, twice), ["test_gone.py", "test_new.py"])  # no such file; in two groups
 
     def test_a_file_in_no_group_and_a_red_in_one_are_red_with_their_names(self):
-        """Made-up `work`: a red, a green and a file in a sub-folder, which no group runs."""
+        """Made-up `work`: a red, a green, a skip (said with its test and reason) and a file in a sub-folder, which no
+        group runs."""
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         (tests := tmp / "tools" / "work" / "tests" / "sub").mkdir(parents=True)
         one = "import unittest\n\n\nclass A(unittest.TestCase):\n    def test_1(self):\n        self.assertTrue({})\n"
         for name, good in (("test_a.py", True), ("test_b.py", False), ("test_c.py", True), ("sub/test_lost.py", True)):
             (tests.parent / name).write_text(one.format(good), encoding="utf-8")
+        (tests.parent / "test_a.py").write_text(one.format(True).replace("    def", "    @unittest.skip('no node')\n    def"),
+                                                encoding="utf-8")
 
         class Made(unittest.TestCase):
             def runTest(self):
                 parts_pass(self, tmp, ["work"], tmp)
-        got = unittest.TestResult()
-        with mock.patch.object(sys.modules[__name__], "WORK_FIRST", (("test_a.py",), ("test_b.py",))):
+        got, said = unittest.TestResult(), io.StringIO()
+        with contextlib.redirect_stderr(said), \
+                mock.patch.object(sys.modules[__name__], "WORK_FIRST", (("test_a.py",), ("test_b.py",))):
             Made().run(got)
         self.assertEqual((got.errors, got.skipped), ([], []))
         reds = [why for _, why in got.failures]
@@ -322,6 +335,8 @@ class Groups(unittest.TestCase):
         self.assertIn("not in exactly one group: ['sub/test_lost.py']", reds[0])
         self.assertIn("tools/work/tests, group 2 of 3: ", reds[1])
         self.assertIn("RED FAIL: test_1 (test_b.A", reds[1])
+        self.assertRegex(said.getvalue(), r"tools/work/tests, group 1 of 3: 1 skipped\n  SKIPPED: test_1 \(test_a\.A.*: 'no node'\n")
+        self.assertIn("group 3 of 3: 0 skipped\n", said.getvalue())
 
 
 class Judge(unittest.TestCase):

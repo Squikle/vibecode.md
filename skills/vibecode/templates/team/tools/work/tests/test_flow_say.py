@@ -21,9 +21,10 @@ import say  # noqa: E402
 ME, HEAD = "ses_me", "From: builder, another agent, not the owner\n"
 
 
-def session(sid, agent, title, idle_min, busy=False):
+def session(sid, agent, title, idle_min, busy=False, project="p1"):
     idle = (time.time() - idle_min * 60) * 1000
-    return {"id": sid, "agent": agent, "title": title, "time": {"busy": idle + (1000 if busy else -1000), "idle": idle}}
+    return {"id": sid, "projectID": project, "agent": agent, "title": title,
+            "time": {"busy": idle + (1000 if busy else -1000), "idle": idle}}
 
 
 def listed():
@@ -44,7 +45,8 @@ class Server(say.sessions.Real):
         return listed()
 
     def get(self, sid):
-        others = [session("ses_coord", "coordinator", "Seat", 2), session("ses_typed", None, "The owner's own chat", 0)]
+        others = [session("ses_coord", "coordinator", "Seat", 2), session("ses_typed", None, "The owner's own chat", 0),
+                  session("ses_else", "builder", "Lane: another project's", 0, project="p2")]
         return next((s for s in listed() + others if s["id"] == sid), "not found")
 
     @staticmethod
@@ -92,6 +94,8 @@ class Say(unittest.TestCase):
         for who, code, words in (("reviewer", 1, ["2 fit", "ses_rev1", "ses_rev2"]),       # several fit: listed
                                  ("librarian", 1, ["idle over 60 min", "ses_lib"]),        # idle 62 min
                                  ("ses_lib", 1, ["idle over 60 min"]),                     # its id is no way round
+                                 ("ses_else", 1, ["of this project"]),                     # the server holds every project's
+                                 ("ses_typed", 1, ["of this project"]),                    # a chat without a role
                                  ("integrator", 1, ["no other agent fits", "ses_arch "]),  # none: who is at work
                                  ("helper", 1, ["no other agent fits"]),
                                  ("agent-say", 1, ["no other agent fits"]),                # never itself

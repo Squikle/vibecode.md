@@ -4,7 +4,8 @@ watchdog's `send`: agents ask each other directly, not through the coordinator.
 `<role or job>`: a role (`architect`), a whole word or phrase of a session title, or a full session id; looked up
 among the coordinator's agents (`sessions.Real`), never the sender and never a `helper`. Several at work fit: listed,
 nothing sent. Idle over `cold.COLD_MIN` (60) min: refused, a message would re-read its whole context. An id finds any
-session, so an answer reaches a sender that is not the coordinator's child (`ANSWER`, the last line, names it).
+agent of this project (`projectID`; the server holds every project's sessions), so an answer reaches a sender that is not
+the coordinator's child (`ANSWER`, the last line, names it).
 Line 1 of the message is always `From: <role>, another agent, not the owner`, the role read from OpenCode by
 `OPENCODE_SESSION_ID`; no session there: nothing is sent. A text with backticks goes in single quotes.
 Each message sent is one line of `<main tree>/.work/flow/say.log`: when, who, to whom, the text.
@@ -61,7 +62,9 @@ def main(argv: list[str]) -> int:
         return refuse(f"who sends it is unknown ({me if isinstance(me, str) else 'a session without a role'})")
     if who.startswith("ses_"):
         got = real.get(who)
-        rows = hits = [] if isinstance(got, str) else [got]
+        if isinstance(got, str) or not got.get("agent") or not me.get("projectID") or got.get("projectID") != me["projectID"]:
+            return refuse(f"no other agent of this project fits '{who}'")
+        rows = hits = [got]
     else:
         parent = real.coordinator()
         rows = real.sessions(parent) if parent else None
