@@ -16,6 +16,9 @@ Not tagged yet. Fixes found while upgrading the source project to v2.3.0.
   the goal on each order, the smallest thing first, "why do we need this?" before something new, nothing of the owner's
   taken out without a yes. The same reviewer finishes after one mend; a fresh second look only for data, keys, guards
   and merge code (the gate's rule `rounds` is unchanged). After a shortening each role opens its brief again.
+- **Agents ask each other directly** (`tools/work/flow.py say <role or job> "<text>"`, `say.py`, team, OpenCode): one
+  question into the other agent's session, which says who asks and that it is not the owner. Nothing goes to an agent
+  idle over an hour. Advice, never an order: new work still goes through the coordinator.
 - **A project's `.opencode/opencode.json` switches the owner's own plug-ins `rtk` and `prompt-polish` off** in that
   project: they rewrite commands and the owner's words. Take a name out of `plugins` to keep it. Seen on OpenCode 2.4.1
   and 2.6.6; other plug-ins run as before.
