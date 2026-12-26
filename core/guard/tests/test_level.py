@@ -28,8 +28,8 @@ CASES = [
     ("a doc", {"docs/a.md": "b"}, ("read", False), [], []), ("a rule text", {"README.md": "b"}, ("read", False), [], []),
     ("a new doc", {"docs/b.md": "b"}, ("full", False), [], []), ("a deleted doc", {"docs/a.md": None}, ("read", False), [], []),
     ("logic", {"src/a.py": "b"}, ("full", False), [], []), ("the highest wins", {"src/a.py": "b", "docs/a.md": "b"}, ("full", False), [], []),
-    ("models", {"core/roles/models.json": "{ }"}, ("quick", False), [], []),
-    ("models and a doc", {"core/roles/models.json": "{ }", "docs/a.md": "b"}, ("read", False), [], []),
+    ("models", {"core/roles/models.json": "{ }"}, ("full", True), [], []),
+    ("models and a doc", {"core/roles/models.json": "{ }", "docs/a.md": "b"}, ("full", True), [], []),
     ("the levels themselves", {"core/guard/level.py": "b"}, ("full", True), [], []),
     ("roles", {"core/roles/roles.json": "{ }"}, ("full", True), [], []), ("the project's settings", {".kit/ci.json": "{}"}, ("full", True), [], []),
     ("the project's hooks", {".kit/profile.py": "a"}, ("full", True), [], []), ("the project's own guard", {"db/schema.sql": "b"}, ("full", True), [], []),
@@ -252,28 +252,34 @@ class Level(unittest.TestCase):
         self.assertEqual(self.kit("x"), f"LEVEL x full fixed=no head={head[:12]}\n  test edited: api/tests/test_a.py\n")
         for args, want in (  # one after the other
                 (["--lower", "read"], "needs its reason"), (["--lower", "read", "--why", "a word"], "LEVEL x read fixed=no"),
-                ([], "LEVEL x read"), (["--lower", "quick", "--why", "b"], "LEVEL x quick"),
-                (["--raise", "read"], "LEVEL x full"), (["--lower", "quick", "--why", "b"], "LEVEL x quick")):
+                ([], "LEVEL x read"), (["--raise", "read"], "LEVEL x full"), (["--lower", "read", "--why", "b"], "LEVEL x read")):
             self.assertIn(want, self.kit("x", *args), args)
         self.assertEqual(common.read(file)["lowered"]["why"], "b")
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.kit("x", "--lower", "quick", "--why", "nobody reads that one")
+        common.write(file, {**common.read(file), "level": "quick", "lowered": {"level": "quick", "why": "an older kit", "at": "2026-12-22T10:00:00"}})
+        self.assertIn("LEVEL x full", self.kit("x"))
         self.commit({"src/a.py": "c"})
         self.assertIn("LEVEL x full", self.kit("x"), "a lower is gone with the next commit")
         self.assertIsNone(common.read(file)["lowered"])
         self.git(self.lane, "reset", "-q", "--hard", self.base)
-        self.commit({"core/roles/models.json": "{ }"})
-        self.assertIn("LEVEL x read", self.kit("x"), "the raise to read stays")
+        self.commit({"docs/a.md": "b"})
+        self.assertIn("LEVEL x read", self.kit("x"))
+        self.assertEqual(common.read(file)["raised"]["level"], "read", "the raise to read stays")
         self.assertIn("is not lower", self.kit("x", "--lower", "read", "--why", "a"))
         head = self.commit({"api/tests/test_a.py": None})
         self.assertEqual(self.kit("x"), f"LEVEL x full fixed=yes head={head[:12]}\n  test edited: api/tests/test_a.py\n"
                                         "  test gone: test_one\n  test gone: test_two\n")
         self.assertIn("nobody lowers x: a test is gone", self.kit("x", "--lower", "read", "--why", "a"))
         self.git(self.lane, "reset", "-q", "--hard", self.base)
-        self.commit({"core/roles/models.json": "{ }"})
-        for args, want in (["--raise", "full", "--why", "a guard in disguise"], "full"), (["--lower", "quick", "--why", "b"], "quick"), (["--raise", "read"], "full"):
+        self.commit({"docs/a.md": "b"})
+        for args, want in (["--raise", "full", "--why", "a guard in disguise"], "full"), (["--lower", "read", "--why", "b"], "read"), (["--raise", "read"], "full"):
             self.assertIn(f"LEVEL x {want}", self.kit("x", *args), args)  # `kit ready` raises to read by itself, for `Covers:`
-        self.commit({"core/roles/models.json": "{  }"})
+        self.commit({"docs/a.md": "c"})
         self.assertIn("LEVEL x full", self.kit("x"))
         self.assertEqual(common.read(file)["raised"]["why"], "a guard in disguise")
+        self.commit({"core/roles/models.json": "{ }"})
+        self.assertIn("nobody lowers x: core/roles/models.json", self.kit("x", "--lower", "read", "--why", "names and prices"))
 
 
 if __name__ == "__main__":

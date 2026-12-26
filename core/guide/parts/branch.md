@@ -25,9 +25,9 @@ trouble: A job is stuck, waits, or cannot go in
 | Your own open edit is in a file the job changes | `Now.md` says it is held up and names the file. Commit it or move it away |
 | Two jobs clash | the builder gets it back and fixes it. You do nothing |
 | Red tests or a bad review, twice | the job stands under **Stuck** and the coordinator decides |
-| You no longer want a job | say so in the chat. The work is kept on its git branch |
+| You no longer want a job | say so in the chat. What was committed is kept in the job's record, so the chat can get it back |
 
-**One known fault lives here:** an edit you save in the very moment of a merge can get lost. See [Known faults](../known-faults.md), number 2.
+**One known fault lives here:** an edit you save in the very moment of a merge can get lost with some editors. See [Known faults](../known-faults.md), number 2.
 
 **Works with:** [gate](gate.md) tests the job, [guard](guard.md) says whether a review is needed, [tick](tick.md) gives the go.
 

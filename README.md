@@ -1,29 +1,27 @@
 # vibecode
 
-**v3.0.0**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md). **An agent asked to update a project ("update from the github repo")? Read [UPDATE.md](UPDATE.md) first and follow it.** It moves a project of the older kit (`tools/work/kit.json`) to the new one. **Open only projects you trust:** [why](#before-you-open-a-project).
+**v3.1.0**: what changed and how to upgrade a deployed project: [CHANGELOG.md](CHANGELOG.md). **An agent asked to update a project ("upgrade vibecode")? Read [UPDATE.md](UPDATE.md) first and follow it.** It moves a project of the older kit (`tools/work/kit.json`) to the new one. **Open only projects you trust:** [why](#before-you-open-a-project).
 
 ## Start here
 
 ### Paste this into any agent session that has a shell
 
-Your agent checks git, OpenCode and Python, installs the kit into OpenCode's config folder and makes your project folder.
-It deploys nothing: the next step, `/vibecode`, asks about your project and sets it up.
+Your agent checks what vibecode needs, copies it into your home folder and puts the command `vibecode` in place.
+Your project stays untouched: the next step, `vibecode` in its folder, sets it up.
 
 ```text
-Install the vibecode kit for me. Do exactly this and nothing else:
-1. Run each check: git --version; opencode --version; python3 -c "import sys; print(sys.version_info[:2])" (it must print (3, 10) or later). Never look a name up: one that does not run is missing. If one is missing: tell me which and where to get it (git: https://git-scm.com/install, OpenCode: https://opencode.ai/docs/, Python: https://www.python.org/downloads/); if it is OpenCode, say the kit's sessions run in OpenCode; install nothing and stop.
-2. Clone https://github.com/Squikle/vibecode.md into a folder vibecode.md in my home folder (there already: git fetch --tags --force in it) and check out its newest tag (git -c versionsort.suffix=-beta tag --sort=-v:refname, the first line).
-3. Ask me where my project goes; propose a new empty folder.
-4. Run: python3 -I -X utf8 <the clone>/skills/vibecode/scripts/deploy.py --install "<project folder>". If it says a copy is there already, show me both versions and ask; on my yes run it again with --upgrade.
-5. Show me what it copied and where.
-6. Tell me: "Open a new session in <project folder> and type /vibecode": it asks about the project, then sets it up.
+Put vibecode on this computer for me. Do exactly this and nothing else:
+1. Run each check: git --version (2.38 or later); opencode --version (2.4.1); node --version (20); python3 -c "import sys; print(sys.version_info[:2])" (on Windows python, not python3; it must print (3, 10) or later). Never look a name up: one that does not run is missing. If one is missing or older: tell me which and where to get it (https://git-scm.com/install, https://opencode.ai/docs/, https://nodejs.org, https://www.python.org/downloads/); install nothing and stop.
+2. Clone https://github.com/Squikle/vibecode.md into a folder vibecode.md in my home folder. There already: git switch main, then git pull --ff-only in it; if one is refused, show me what it says and stop.
+3. Run in that folder: bin/vibecode install (Windows: bin\vibecode.cmd install). Show me what it prints. If it says a folder is not on PATH, show me the line for my system from its README.md, under "Start here".
+4. Tell me: "Open a new terminal in your project's folder and type vibecode": it says what it will add, sets the project up and opens OpenCode.
 ```
 
 ### Before you open a project
 
-**Open only projects you trust.** A project's `opencode.json` can run programs on your computer and send your provider key elsewhere. vibecode does not stop all of that yet: it opens a project in OpenCode, and OpenCode runs the programs that the project's `opencode.json` and `.opencode` name, as soon as you say yes to `Set it up?`, or type `vibecode` in a project that has it. Some can run again every 5 minutes, also when you are not there. In a project from somebody else, look at these two first. Did it come as a zip with a `.git` folder in it? Delete that folder, or clone the project instead: git itself runs programs that such a folder names.
+**Open only projects you trust.** A project's `opencode.json` can run programs on your computer and send your provider key elsewhere. vibecode asks you once before it opens a project whose settings can do that, and shows them. Before you say yes to `Set it up?` it starts nothing in the folder, git neither. It does not see what you open in OpenCode by hand, nor a file that arrives while a chat runs. A `/command` that a project brings can run a program when you type it, also under a name you know, such as `/goal`.
 
-**Do others push to this project? Wait for the first update after 3.0.0:** a pull of their work could change or delete `.vibecode`, with your plans ([Known faults](core/guide/known-faults.md), number 1).
+**Do others push to this project?** A plain `git pull` of their work can still change or delete `.vibecode`: the timer then starts nothing there and your next message says so, and your plans come back from a copy ([Known faults](core/guide/known-faults.md), number 1). Only where your finished work goes out by merge requests can the coordinator pull for you and refuse such a commit.
 
 **Give a project away without its `.vibecode`.** If a whole folder comes back from somebody, move its `.vibecode` out of the project and do not open it, then run `vibecode` there: it sets up a fresh one. Your own plans are in the `.vibecode` you kept; if you kept none, they are in the one you moved.
 
@@ -31,9 +29,9 @@ Install the vibecode kit for me. Do exactly this and nothing else:
 
 **Say to its coordinator: `upgrade vibecode`.** It looks, asks you one question and does the move; at the end it tells you how to open the new chat. What is different then: [What changed](core/guide/what-changed.md).
 
-### Or: the `vibecode` command: open a folder, type `vibecode`
+### Or by hand: the `vibecode` command: open a folder, type `vibecode`
 
-It asks which project, deploys or upgrades the kit there, then opens its chat in OpenCode, idle: it sends nothing, so you pick the model first, then type the line it prints.
+It asks which project, deploys or upgrades the kit there, then opens its chat in OpenCode, idle: it sends nothing, so you pick the model first, then type the line it prints. A project on the new core opens with the coordinator's last chat; `vibecode --new` begins a new one.
 Once: one line clones the kit and puts `vibecode` on PATH (a shim in `~/.local/bin`, else the first writable PATH folder in your home); then open a new terminal. It needs git and Python 3.10 or later; `git pull` in the clone upgrades it.
 **A new project:** say in your first message which command runs your tests, or that there are none yet; until the coordinator knows that, no job lands. More: [Start here](core/guide/start-here.md).
 
@@ -62,6 +60,10 @@ When it says the folder is not on PATH, add `~/.local/bin` once: Windows `[Envir
 **Which project:** `vibecode` first lists the folders that have the kit, with the kit each runs on (`new vibecode`: the new core; `old vibecode`: this one), branch, last CLI and last use; then it runs in the one you picked, as if you had typed it there. Enter takes this folder. A folder with no kit is the last row, `no vibecode yet: set it up here`, and Enter takes the project it lies in, else the last used one, never that row. A number is always a row's. A project on a drive or host that gives no answer within a second is shown as `not reachable`. When this folder itself is that slow, it stays the first row and Enter picks nothing: type a number. It looks beside this folder and beside each project started before (`~/.vibecode-projects.json`, yours to delete, with its `.lock`; `~/.vibecode-yes` beside it lists the hidden folders made on this computer: without it `vibecode` asks once more before it opens one), one level deep; git worktrees are left out, but the one you are in. It does not ask with `--env`, without a terminal, or when there is only this folder; when that has no kit, the new core is offered there at once.
 
 How the chat opens: idle, with no prompt in its command line, so nothing is spent before you pick the model (`/models`). OpenCode (2.4.1 has no agent start flag) prints "press Tab to the `coordinator` agent", and the line to type (`/coordinator`, or `/vibecode` in a new folder).
+
+## The older kit
+
+**From here on this page is about the older kit, which `/vibecode` sets up.** The box above gives you the new one: [its guide](core/guide/start-here.md), [its parts](core/README.md).
 
 An opencode skill and command that set up a fresh project folder for a **multi-agent build**: you talk to one coordinator, which owns the build order; a product lead decides what to build, an architect decides how, a fresh plan reviewer checks the plan against your words, executors build it in worktrees, reviewers judge it before the slow tests, the coordinator merges it (an integrator steps in on a conflict or a red), and a librarian keeps the docs short. Each runs in its own session, on the model that fits its job; a no-model knowledge map tells each of them what relates to what.
 
@@ -196,7 +198,6 @@ flowchart TB
   AD --> APP[(running app)]
   subgraph ALL["in every session"]
     direction TB
-    RT["rtk · row 10<br/>git log -58%, status -46% (MEAS)"]
     CP["early auto-compaction · rows 17, 36<br/>-38% cache reads (MEAS)"]
     X["ctxpick · opt-in · row 35<br/>then tick what stays (EST)"]
     CP --> X
@@ -218,7 +219,7 @@ flowchart TB
 | the build order (an owner word into BACKLOG, stamped and logged; the order check) | `tools/work/order.py` | 76 |
 | gate run + ship, known reds, autodeploy; the gated-head merge (`merge_gate.py`) | `tools/ci/` ([its README](skills/vibecode/templates/always/tools/ci/README.md)), `tools/work/` | 2, 23, 27, 43 |
 | vaultify (docs and logs as notes, table views) and its git hook; the gate's history log | `tools/vault/`, `tools/ci/gate.py` | 28, 54, 71 |
-| rtk, compaction config | `AGENTS.md`; the compaction snippet from `deploy.py --global` | 10, 17, 36 |
+| compaction config | the compaction snippet from `deploy.py --global` | 17, 36 |
 
 ### 7. The vault: what happened, as a database, for no model tokens
 
@@ -322,7 +323,7 @@ It writes no product code; the product lead's session plans the product.
 
 ## Install
 
-The kit runs on Windows, macOS and Linux with Python 3.10 or later, started as `python3`: every command it prints
+Only for the older kit; the new one: [Start here](#start-here). The older kit runs on Windows, macOS and Linux with Python 3.10 or later, started as `python3`: every command it prints
 says `python3`, and no tool needs PowerShell or a shell script. Check:
 
 ```
@@ -365,7 +366,6 @@ python3 -I -X utf8 "$kit/skills/vibecode/scripts/deploy.py" --install
 It prints what it copied and where. A copy there already: it prints both versions (`skills/vibecode/VERSION`) and
 changes nothing; **to upgrade**, run the same lines with `--install --upgrade` (it replaces the skill whole; projects
 set up before keep their files). `--install <project folder>` also makes that folder, empty until `/vibecode`.
-[Start here](#paste-this-into-any-agent-session-that-has-a-shell) has an agent do all of this for you.
 
 **Optional, for your own OpenCode** (not per project): `vibecode addons` lists each extra and installs it by its name. All at once: `python3 -I -X utf8 skills/vibecode/scripts/deploy.py --global --real-home` (`--real-home`: yes, your account's own config; without it, `--global` refuses there, so a test that forgot to isolate writes nothing)
 installs the prompt-polish plugin, the ctxpick TUI plugin, the pacer and the todo list (`/todo`, the coordinator's
@@ -458,4 +458,12 @@ commands/vibecode.md              the /vibecode command
 core/                             the new kit, for OpenCode, in the place of this one: core/README.md
 ```
 
-License: MIT ([LICENSE](LICENSE)).
+## License
+
+Free to use, also at work, and free to change for yourself. You may build your own software with it and sell that. One exception: nobody may
+use vibecode.md to make and offer a product that competes with vibecode.md itself, copies of it included, changed or not, not even for free.
+Software that contains a part of vibecode.md, or needs it while running for its main functions, may not compete with the licensor's other
+products made with it either. The exact terms:
+[LICENSE](LICENSE) (PolyForm Shield 1.0.0 with one more permission). The source is public, but this is not an "open source" license.
+Releases that were published with the MIT License stay under it, version 3.0.0 among them. Parts that came from elsewhere keep their own licenses.
+No code from outside; ideas and bug reports are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).

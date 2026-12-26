@@ -388,6 +388,10 @@ class Grow(Base):
                 self.git(home, "init", "-q", "-b", "main")
                 self.git(home, "add", "-f", "tools", AGENT)
                 self.git(home, "commit", "-qm", "kit")
+                (hook := home / ".git/hooks/reference-transaction").parent.mkdir(exist_ok=True)  # as the main guard's: only the kit's own steps move `main`
+                hook.write_text('#!/bin/sh\n[ "$1" = prepared ] || exit 0\nwhile read -r _ _ ref; do\n'
+                                '[ "$ref" != refs/heads/main ] || [ "$VIBECODE_MAIN" = 1 ] || { echo "main-guard: no" >&2; exit 1; }\ndone\n', newline="\n")
+                hook.chmod(0o755)
             return answer
         real = light.where.load
         setup = mock.Mock(set_up=set_up, unfinished=lambda *_: False, opens=lambda *_: shut)

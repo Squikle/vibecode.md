@@ -21,9 +21,9 @@ files, a copy of yours is kept in `.vibecode-before/`), prints what to add to yo
 | `plugins/prompt-polish/` | `plugins/prompt-polish/` | server plugin + TUI part (`/polish` pop-up), one folder, no `cli.json` line | misread prompts: a cheap model fixes typos and translates before the main model reads it |
 | `tui-plugins/ctxpick/` | `tui-plugins/ctxpick/` (outside `plugins/`) | TUI plugin, listed in `cli.json` | context re-read every turn after a compaction |
 | `opencode.snippet.jsonc` | printed, you merge it | config | compaction at ~70% of a per-model `limit.input`, a small kept tail, lane aliases |
-| rtk | its own install | server plugin | ~58% of `git log`, ~46% of `git status` output |
 | `plugins/pacer/` | `plugins/pacer/` | server plugin + TUI part (`/pacer`), one folder, no `cli.json` line | model calls: wake-ups in a busy session wait and go out as one call; usage paced against the plan's limits |
 | `plugins/news/` | `plugins/news/` | server plugin + TUI part (`/todo`), one folder, no `cli.json` line | your attention: what waits on you is a list with a footer count, not something to dig out of a long chat; 0 model tokens |
+| `plugins/now/` | `plugins/now/` | TUI plugin (a pop-up; its command is `NAME` at the top of `tui.js`), no `cli.json` line | your question "what is going on": a pop-up shows what waits on you (a question with its link and its answers as one block, then this project's open `/todo` pins), the newest links you were given (pages from before your last 5 messages are only counted; a web address stands there when it is on this computer or with an owner that the project's git remotes name, any other is a source and only counted), which chats work, wait for a run of their own or are quiet, and jobs that wait with their reason; read from OpenCode while it is open and from the kit's `now.json`, which it has written anew in a project made on this computer; Enter opens the chat, page or link; its last rows show what `kit tally cost --since 7d`, `kit words` and `kit status` say; 0 model tokens |
 | `reply-style.md` | never copied: you copy it as `AGENTS.md` (below) | your global rules for every session | replies you must dig through: the answer on line 1, `Next:` last, plain words, `Off your words:`, `UNVERIFIED`, 📌 pins |
 | `scripts/metrics/` | `scripts/metrics/` | a script for a no-model shell automation | usage questions answered from a chart page, not by an agent's reads; 0 model tokens |
 
@@ -64,8 +64,8 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
 
 - How it works: [pacer.md](pacer.md).
 - Every toggle is off until `/pacer` (a pop-up). Batching holds wake-ups for one `period` (from the first arrival by
-  default, or from the last reply) and flushes them as one turn; `/now <prompt>` skips the wait. Pacing reads the
-  plan's usage every 5 min and advises a lane cap.
+  default, or from the last reply) and flushes them as one turn; `/now <prompt>` skips the wait. Pacing advises a lane cap.
+  The plan's usage is read every 5 min, also while all of it is off, with your own Claude login and no model.
 - One folder: the server part (`index.js`, `pacer.py`) and the TUI part (`tui.js`, `tui-core.js`, `footer.jsx`,
   `limits.jsx`, `rpc.js`) load from beside each other, so no `cli.json` line. Restart OpenCode, then the TUI. Needs python3.
 - macOS, measured once (2026-11-30, macOS 26.0.1): with no `~/.claude/.credentials.json`, `pacer.py` `token()` reads
@@ -88,7 +88,7 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
   expands it). Click or Enter closes a pin (in the Archive: reopens it) and moves to the next one; **ctrl+o** opens the item's session; **← / →** slide a long row's text, Home goes back.
 - **The walk:** ctrl+s puts one prompt into the session you are in: "walk me through"
   the open waits. That press is the plugin's only send; everything else just reads and writes its files.
-- Sidebar: the top 5 waits and one `FYI: N bugs, M news (/todo)` line. Footer: `📌 N waits on you` (`📌 FYI` when
+- Sidebar: the top 5 waits and one `FYI: N bugs, M news (/todo)` line. Footer: ` N /todo` (`📌 FYI` when
   only FYI is left), a left click opens `/todo`. A toast per new item.
 - **Data, one store for every CLI:** `~/.local/share/news` (`$NEWS_DATA` overrides): `items.json` and `dones.json`
   (written by the server part, or `pins.js capture`), `checks.json` (written through `pins.js`), `walk.json` (the TUI
@@ -127,12 +127,6 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
 - **Never have an agent read the metrics data or the page.** They are for your eyes; an agent reading them pays
   tokens for numbers the pacer's one-line status already gives it.
 - Tests stay in the kit: `python3 -I -X utf8 -m unittest discover -s tests/metrics`.
-
-## rtk
-
-A third-party command rewriter (its own license; not vendored here). Install the `rtk` binary by its own docs, then
-`rtk init -g --opencode` writes its OpenCode plugin into `plugins/`. Briefs say when to prefix `rtk` (`git log`,
-`git status`); never for `git diff`/`show` or pipes.
 
 ## reply-style
 

@@ -25,11 +25,11 @@ FINE = [  # (what a project adds, the role, the key, what holds then)
         "git clean -*x*", "python*tools?up.py", "bash * -c", "curl *a=1&b=2*", "python -c *os.system(*", "docker compose down *-v*", "chat *--confirm")],
     ({"builder": {"deny": [{**BAN, "but": ["npm ci --prefix .work/*"]}]}}, "builder", "deny", ["question", {**BAN, "but": ["npm ci --prefix .work/*"]}]),
     ({"builder": {"model": "sonnet-5.6", "effort": "low"}}, "builder", "model", "sonnet-5.6"),
-    ({"reader": READ, "reviewer": {"may_spawn": ["reader"]}}, "reviewer", "may_spawn", ["helper", "reader"]),
+    ({"reader": READ, "reviewer": {"may_spawn": ["reader"]}}, "reviewer", "may_spawn", ["security", "helper", "reader"]),
     ({"judge": NEW}, "judge", "edit", [".work/**"]),
     ({"judge": {**NEW, "color": "#A07cff"}}, "judge", "color", "#A07cff"),
     ({"builder": {"color": "#a07cff"}}, "builder", "color", "#a07cff"),
-    ({"judge": NEW, "reviewer": {"may_spawn": ["judge"]}}, "reviewer", "may_spawn", ["helper", "judge"]),
+    ({"judge": NEW, "reviewer": {"may_spawn": ["judge"]}}, "reviewer", "may_spawn", ["security", "helper", "judge"]),
     ({"judge": {**NEW, "when": "a verdict is asked", "gives": "yes or no"}}, "judge", "when", "a verdict is asked"),
     ({"auditor": {"model": "opus-5.6", "his": "2026-01-10"}}, "auditor", "model", "opus-5.6"),
     ({"designer": {"kinds": {"visuals": {"model": "sonnet-5.6", "his": "2026-01-10"}}}}, "designer-visuals", "model", "sonnet-5.6"),
@@ -51,6 +51,7 @@ WRONG = [  # (what a project adds, what the refusal says)
     ({"builder": {"brief_tokens": 9000}}, "cannot set brief_tokens"),
     ({"reviewer": {"unless_level": ["full"]}}, "cannot set unless_level"),
     ({"builder": {"edit": ["src/**"]}}, 'take a tool from it with "deny"'),
+    *[({"security": {**NEW, **more}}, "give yours another name") for more in ({}, {"when": "a login is touched", "gives": "a list"})],  # a role of its own from before the kit had one of that name
     ({"judge": {**NEW, "edit": [".work/**", "src/**"]}}, 'both or none'),
     ({"judge": {"model": "sonnet-5.6", "effort": "high"}}, 'both or none'),
     ({"judge": {"edit": []}}, "judge: "),
@@ -105,7 +106,7 @@ WRONG = [  # (what a project adds, what the refusal says)
 MODELS = [  # (what a project says of the models, what the refusal says)
     ({"x": 5}, "is no object"), ({"x": {"id": "a/b"}}, 'needs a "rank"'), ({"x": {"id": "b", "rank": 1}}, 'needs an "id"'),
     ({"x": {"rank": 1}}, 'needs an "id"'), ({"x": {"id": "a/b", "rank": "3"}}, "'rank' holds"), ({"x": {"id": "a/b", "rnk": 3}}, "no key 'rnk'"),
-    ({"fable-5.2": {"rank": 0}}, "cannot set the rank"), ([1], '"models" in .kit/kit.json is no object')]
+    ({"fable-5.2": {"rank": 0}}, "cannot set the rank"), ({"mine": {"id": "claude-agent/haiku", "rank": 3}}, "cannot set the rank"), ([1], '"models" in .kit/kit.json is no object')]
 KIT = [  # a fault in the kit's own files: (file, what is changed there, what the refusal says)
     ("roles.json", lambda r: r["builder"].update(denny=["question"]), "builder: no key 'denny'"),
     ("roles.json", lambda r: r["builder"].update(deny="question"), "builder: 'deny' holds a wrong value"),
@@ -313,6 +314,10 @@ class Files(Project):
         self.assertEqual(self.kit("roles", "gen")[1], f"ROLES {len(MADE) + 1} written")
         self.kit_json(roles={"reader": READ}, let_in=["news", "a*"])
         self.assertIn("'a*' in `let_in` is no name", self.kit("roles", "gen")[2])
+        self.kit_json(roles={"reader": READ}, let_in=["https://cdn.example/blue-otter/p.js"])
+        said = self.kit("roles", "gen")[2]
+        self.assertIn("a web address at cdn.example in `let_in` is no name", said)
+        self.assertNotIn("blue-otter", said, "a part of an address may be a key, and this goes into a chat")
         self.kit_json(roles={"reader": READ})
         text = {name: json.loads(data)["text"] for name, data in self.files().items()}
         self.assertTrue(text["reader.json"].startswith("You read. Привет\n\nYou edit no file.\n\n"))
@@ -340,7 +345,7 @@ class Files(Project):
                 self.kit("roles", "gen")
                 code, _, err = self.kit("roles", "check")
                 self.assertEqual(code, 0)  # said, never refused
-                self.assertRegex(err, r"the brief of \w+ has \d+ tokens, more than \d+")
+                self.assertRegex(err, r"the brief of \w+ has \d+ tokens, more than \d+\. A warning, no wall: move `brief_tokens` .* never shorten a sentence for it")
 
     def test_the_coordinator_reads_who_is_there(self):
         self.put(".kit/briefs/judge.md", "You judge.")
@@ -460,11 +465,18 @@ class Files(Project):
 
     def test_with_opencode_itself(self):
         """The real `write_agents`, which needs no server."""
-        self.kit_json(engine="opencode", roles={"builder": {"deny": [BAN, "websearch"]}})
+        self.kit_json(engine="opencode", roles={"builder": {"deny": [BAN, "websearch"]}, "judge": {**NEW, "when": "a verdict is asked", "gives": "yes or no"}})
+        self.put(".kit/briefs/judge.md", "You judge.")
         asks = mock.patch.multiple(opencode, models=lambda: None, depth=lambda: None)
         asks.start()
         self.addCleanup(asks.stop)
-        self.assertEqual(self.kit("roles", "gen"), (0, WROTE, f"kit: {UNSEEN}"))
+        self.assertEqual(self.kit("roles", "gen"), (0, f"ROLES {len(MADE) + 1} written", f"kit: {UNSEEN}"))
+        made = {path.stem: [json.loads(x[4:]) for x in path.read_text(encoding="utf-8").splitlines() if x.startswith("  - {")] for path in (self.main / ".opencode/agents").iterdir()}
+        self.assertEqual(set(made), {*MADE, "judge"})
+        for name, rules in made.items():  # nobody may be there to answer, and a pop-up holds the turn until somebody does
+            with self.subTest(name):
+                self.assertEqual([x["effect"] for x in rules if fnmatch.fnmatchcase("question", x["action"])][-1], "deny")
+                self.assertNotIn("ask", [x["effect"] for x in rules])
         for name, color in (("coordinator", "#d7a657"), ("builder", "#3ddc84"), ("reviewer", "#ff6b6b")):
             text = (self.main / f".opencode/agents/{name}.md").read_text(encoding="utf-8")
             self.assertIn(f'\ncolor: "{color}"\n', text.partition("\n---\n")[0])
@@ -514,3 +526,48 @@ class Files(Project):
         self.assertEqual((git(self.main, "status", "--porcelain"), git(self.main, "log", "-1", "--format=%s")), ("", "Let a child start a child, three levels deep."))
         os.chdir(self.lane)
         self.assertIn("is not on main", self.kit("roles", "depth")[2])
+
+
+class Near(Project):
+    A, B, H = "claude-agent/claude-", "anthropic/claude-", "hub/"
+    LIVE = {  # {id: (the model behind it, its price where it is paid by use)}, as a real OpenCode lists them; its own prices in `hub`
+        "claude-agent/opus-350k": ("claude-opus-5-6",), "claude-agent/opus": ("claude-opus-5-6",), A + "opus-4-8": (), A + "opus-5": (), A + "opus-5-fast": (),
+        A + "sonnet-5": (), A + "sonnet-4-6": (), A + "fable-5": (), A + "haiku-4-5-20251001": (),
+        B + "opus-5": ("", 5, 25), B + "opus-5-5": ("", 4, 20), B + "opus-5-5-fast": ("claude-opus-5-5", 4, 20), B + "opus-6": ("", 4, 20), B + "opus-5-7-fast": ("claude-opus-5-7", 4, 20),
+        B + "sonnet-5-6": ("", 2, 10),
+        H + "Qwen/Qwen3-30B-A3B": ("", 0.01, 0.1), H + "deep/Deep-V4-Flash-1214": ("", 0.02, 0.1), H + "deep/Deep-V4.1-Flash": ("", 0.02, 0.1),
+        H + "deep/Off": ("deep/Deep-V4.1-Flash-1015", 0.02, 0.1),  # the very model, switched off
+        H + "ink/Inkling-2-Small": ("", 0.01, 0.1), H + "ink/Secret-1": (), H + "ink/Tier-1": ("", 1, 5, 9), "local/running": ()}
+
+    def test_what_is_nearest(self):
+        A, B, H, cheap = self.A, self.B, self.H, {"in": 0.02, "out": 0.15}
+        for want, spare, top, gone, got in (
+                ("opus-5.6", None, None, "", ("claude-agent/opus", 0)),                      # itself, with its own input limit
+                ("opus-5.6", None, None, "/opus", (A + "opus-5", 25)),                       # not `-fast`, which costs the double
+                ("sonnet-5.6", None, None, "", (A + "sonnet-5", 0)),
+                ("fable-5.2", "opus-5.6", None, "", (A + "fable-5", 25)),                    # nearer than the role's own
+                ("fable-5.2", "sonnet-5.6", None, "fable", None),                            # Sonnet is gone too
+                ("haiku-5.5", "opus-5.6", None, "", None),                                   # ten times as much; Opus is stronger
+                (B + "opus-5-6", None, None, "opus-6", (B + "opus-5-5", 0)),                       # not `5-7-fast`, though newer
+                (B + "opus-5-6", None, None, "", (B + "opus-5-5", 0)),                       # `opus-6` is there and may be stronger
+                (B + "opus-5-6", None, None, "opus-5-5", None),                              # only a newer one is left
+                (B + "opus-5-6", None, "mine", "", (B + "opus-5-5", 0)),                     # a newer one may be over his `top_model`
+                (B + "opus-5-6", None, "mine", "opus-5-5", None),                            # paid by use: not even 25 % more
+                (B + "opus-5-6", "cheap", None, "claude-opus", (B + "sonnet-5-6", 0)),       # the role's own, when it is weaker
+                (B + "old-opus-1", "strong", None, "", None),                                # not one stronger than what was asked for
+                (H + "Qwen/Qwen4-35B-A3B", None, None, "", None),                            # another size
+                (H + "deep/Deep-V4.1-Flash-1015", None, None, "", (H + "deep/Deep-V4.1-Flash", 0)),  # a date is no version
+                (H + "ink/Inkling-2-Mini", None, None, "", None),
+                (H + "ink/Secret-2", None, None, "", None),                                  # nobody knows its price
+                (H + "ink/Tier-2", None, None, "", None),                                    # dearer from some length on
+                ("local/other", None, None, "", None)):
+            with self.subTest(want=want, gone=gone, top=top):
+                known = {**roles.models(self.main), "cheap": {"id": B + "sonnet-5-6", "rank": 2}, "strong": {"id": B + "opus-6", "rank": 4}}
+                price = {"in": 4, "out": 20} if "opus" in want else {"in": 1, "out": 5} if "Tier" in want else cheap
+                known["mine"] = {"id": want, "rank": 3, "input": None, "price": price}
+                live = {k: {"input": 357143 if k == "claude-agent/opus" else 1, "efforts": ["high"], "on": "4-6" not in k and k[-3:] != "Off", "real": x[0] if x and x[0] else k.partition("/")[2],
+                            "price": [{"input": x[1], "output": x[2]}, *({"input": y, "output": y} for y in x[3:])] if x[1:] else None}
+                        for k, x in self.LIVE.items() if not gone or gone not in k}
+                self.put(".work/kit/owner.json", {"set": {"top_model": {"value": top, "words": "x", "at": "x"}} if top else {}})
+                self.assertEqual(roles.near(want if want in known else "mine", spare, "high", known, live), got)
+                self.assertIsNone(roles.near(want if want in known else "mine", spare, "low", known, live))

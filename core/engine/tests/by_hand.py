@@ -1,6 +1,8 @@
 """`update_check.py` runs it on the next OpenCode; alone, on the installed one: `python -I -X utf8 <this file>`. 3 minutes, no cost.
 A second OpenCode with its own home, a model and an MCP server made here; the owner's OpenCode is not touched. Each line
-is one thing `opencode.py` stands on; a red one names what changed. Exit 1 when one is red, 2 when it cannot be tried here."""
+is one thing `opencode.py` stands on; a red one names what changed. The last lines name the checks it did not come to.
+Exit 1 when one is red or did not run, 2 when it cannot be tried here."""
+import ast
 import contextlib
 import http.server
 import json
@@ -17,6 +19,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[1]), str(HERE)]
 import common  # noqa: E402
 from engine import opencode as engine  # noqa: E402
+from restart import tool as service  # noqa: E402
 from scratch import bare, git, room  # noqa: E402
 
 LLM, SERVER = 4298, 4299
@@ -25,7 +28,7 @@ MODEL = {"name": "a", "capabilities": {"tools": True, "input": ["text"], "output
 PROVIDER = {"package": "@opencode/ai/providers/openai-compatible", "settings": {"baseURL": f"http://127.0.0.1:{LLM}/v1", "apiKey": "x"}}
 # `free` is what OpenCode takes by itself; the project names only `fake`
 CONFIG = {"model": "free/c", "small_model": "fake/a", "providers": {
-    "fake": {**PROVIDER, "models": {"a": MODEL, "b": MODEL}}, "free": {**PROVIDER, "models": {"c": {**MODEL, "name": "c"}}}},
+    "fake": {**PROVIDER, "models": {"a": MODEL, "b": MODEL, "d": MODEL}}, "free": {**PROVIDER, "models": {"c": {**MODEL, "name": "c"}}}},
     "mcp": {"servers": {"probe": {"type": "local", "command": [sys.executable, "-I", __file__, "mcp"]}}},
     "permissions": [{"action": a, "resource": "*", "effect": "ask"} for a in ("shell", "edit", "read", "subagent")]}
 # `kit words --after <chat>`, which asks the server for its chats as the real one does: while a request of that chat waits for it
@@ -38,7 +41,7 @@ ROLES = {"builder": {"may_spawn": ["reader", "expert"], "deny": ["question", "we
          "reviewer": {"edit": [".work/**"], "text": "Review it."},
          "reader": {"edit": [], "deny": ["question"], "text": "Read it."},
          "expert": {"edit": [".work/**"], "chat": True, "text": "Explain it."}}
-seen, red = [], []
+seen, red, came = [], [], set()  # `came`: the lines of this file that a check was called from
 
 
 class Model(http.server.BaseHTTPRequestHandler):
@@ -90,9 +93,42 @@ def mcp():
 
 
 def check(what, got, want=True):
+    at = sys._getframe(1)
+    while at:
+        if at.f_code.co_filename == __file__:
+            came.add(at.f_lineno)
+        at = at.f_back
     print(f"{'ok ' if got == want else 'RED'} {what}{'' if got == want else f': {got!r}, not {want!r}'}", flush=True)
     if got != want:
         red.append(what)
+
+
+def no(way):
+    """A check that waits for a refusal must be seen to hold: one that is only not red says nothing of whether it ran."""
+    try:
+        return way()
+    except common.Refused:
+        return "a refusal"
+
+
+def not_run():
+    """The checks of this file, and the calls of its functions that hold some, that this run did not come to. Of a table the rows are not told apart."""
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    calls = lambda node, names: [n for n in ast.walk(node) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in names]
+    hold = {f.name for f in ast.walk(tree) if isinstance(f, ast.FunctionDef) and calls(f, {"check"})} - {"main", "checks"}
+    left = [n for n in calls(tree, {"check", *hold}) if not any(n.lineno <= at <= n.end_lineno for at in came)]
+    return [f"line {n.lineno}: {ast.unparse(n.args[0] if n.func.id == 'check' else n)}" for n in sorted(left, key=lambda n: n.lineno)]
+
+
+def whole(folder):
+    """The exit code. However it ends, it says what it did not come to."""
+    try:
+        main(folder)
+    finally:
+        if left := not_run():
+            red.append("its end")
+            print(f"RED it did not come to its end, {len(left)} checks did not run:", *left, sep="\n    ", flush=True)
+    return 1 if red else 0
 
 
 def until(true, seconds=30):
@@ -125,6 +161,14 @@ def call(role, tool, args, batch=[0]):
         return state if state.get("status") in ("completed", "error") else None
     state = until(end) or {"status": "hangs"}
     return state["status"], (state.get("error") or {}).get("message", "")
+
+
+def skill(role):
+    """Did this role get the text of the project's skill by calling the tool?"""
+    call(role, "skill", {"id": "tidy-up"})
+    until(lambda: ended(call.sid))
+    with engine._db() as db:
+        return any("BODY-OF-THE-SKILL" in r[0] for r in db.execute("select data from session_part where session_id = ?", (call.sid,)))
 
 
 def shortened():
@@ -170,7 +214,7 @@ def server(home, *more):
             return engine._api("GET", "/api/session/active") is not None
     if not until(up, 40):
         common._kill_tree(proc)
-        raise SystemExit("the server does not start: " + (home / "server.log").read_text(errors="replace")[-800:])
+        raise SystemExit((home / "server.log").read_text(errors="replace")[-800:] + "\nthe server does not start, or the kit cannot ask it: its log is above")
     return proc
 
 
@@ -201,7 +245,7 @@ def main(home):
         common.write(project / f".opencode/plugins/{name}.js", common.read(common.HERE / "deploy/stub.js").replace("GUARD", name))
     for path in ("guard/model-there.js", "guard/program.mjs", "guard/refused.mjs", "guard/root.mjs", "roles/models.json"):
         common.write(project / "tools/kit" / path, common.read(common.HERE / path))
-    common.write(project / "tools/kit/roles/roles.json", {"roles": {"coordinator": {"model": "opus-5.6"}}})
+    common.write(project / "tools/kit/roles/roles.json", {"roles": {"coordinator": {"model": "opus-5.6"}, "builder": {"model": "fake"}}})
     common.write(project / ".kit/kit.json", {"models": {"fake": {"id": "fake/a"}}})
     common.write(project / ".opencode/plugins/model-there.js", common.read(common.HERE / "deploy/stub.js").replace("GUARD", "model-there"))
     common.write(project / "tools/kit/guard/after-cut.js", common.read(common.HERE / "guard/after-cut.js"))
@@ -211,6 +255,7 @@ def main(home):
     common.write(project / ".opencode/agents/other.md", "---\ndescription: x\nmode: primary\nmodel: gone/x\n---\nx\n")
     for name in (".env", "a.txt", ".work/a.txt", "sub/auth.json"):
         common.write(project / name, "x\n")
+    common.write(project / ".opencode/skills/tidy-up/SKILL.md", "---\nname: tidy-up\ndescription: x\n---\nBODY-OF-THE-SKILL\n")
     engine.write_agents(ROLES)
     common.write(project / ".opencode/agents/plain.md", "---\ndescription: x\nmode: primary\npermissions:\n"
                  "  - {action: \"*\", resource: \"*\", effect: allow}\n  - {action: execute, resource: \"*\", effect: deny}\n---\nx\n")
@@ -227,8 +272,7 @@ def main(home):
         sid = engine.start("builder", "cut", "SLOW", "k", "fake/a", "high")
         check("a session at work is busy", until(lambda: (one(sid) or {}).get("busy")))
         common._kill_tree(proc)
-        with contextlib.suppress(common.Refused):
-            check("a server that is away raises", engine.sessions(), "a refusal")
+        check("a server that is away raises", no(engine.sessions), "a refusal")
         common.write(project / "tools/kit/guard/git-guard.js", "broken(")
         proc = server(home)
         s = one(sid)
@@ -267,12 +311,24 @@ def main(home):
         shutil.copytree(common.HERE / "guard", guard.parent, dirs_exist_ok=True, ignore=shutil.ignore_patterns("tests"))
         common.write(project / "tools/kit/roles/roles.json", common.read(common.HERE / "roles/roles.json"))
         common._kill_tree(proc)
-        proc = server(home)
+        common.write(home / "config/opencode/service.json", {"password": "probe"})
+        proc = server(home, "--service")  # as the owner's runs: from here on the kit asks it by OpenCode's own file and plain HTTP, no more by `opencode api`
+        check("OpenCode's file names its server, which lives", bool(engine.lives()))
+        engine._exe, aimed = lambda: exe, engine._exe
+        check("`opencode service status` names it too", until(service.server, 10), (engine.lives() or {}).get("id", "one with an id"))
+        engine._exe = aimed
         check("the kit's own guards stand", until(lambda: engine.guards() == [], 30))
         for tool, args, want in (("shell", {"command": "git push origin main"}, "error"), ("shell", {"command": "echo hi"}, "completed"),
+                                 ("shell", {"command": "rm -rf sub"}, "error"), ("shell", {"command": "gh pr merge 3"}, "error"),
                                  ("write", {"path": "tools/kit/guard/outside.js", "content": "x"}, "error")):
             state, why = call("builder", tool, args)
-            check(f"the kit's own guards, {tool} {json.dumps(args)[:60]}: {why[:90]}", (state, why.startswith(("main-guard: ", "gate: "))), (want, want == "error"))
+            check(f"the kit's own guards, {tool} {json.dumps(args)[:60]}: {why[:90]}", (state, why.startswith(("main-guard: ", "delete-guard: ", "gate: "))), (want, want == "error"))
+        key = "sk-ant-" + "api03-" + "Zk3Qv9xT7bLm2Rw8Yp5Nc4Hd6Jf1Gs0" * 3  # made up
+        common.write(project / "key.py", f"print('it is', {key[:20]!r} + {key[20:]!r})\n")
+        call("builder", "shell", {"command": f"{Path(sys.executable).as_posix()} key.py"})
+        with engine._db() as db:
+            kept = " ".join(r[0] for r in db.execute("select data from session_part where session_id = ? and type = 'tool'", (call.sid,)))
+        check("the kit's own guards, a key that a command prints: hidden from the chat", ("it is" in kept, key in kept, "[hidden" in kept), (True, False, True))
         engine._awake = awake
     finally:
         common._kill_tree(proc)
@@ -281,14 +337,16 @@ def main(home):
 def checks(project):
     check("the guards stand", until(lambda: engine.guards() == [], 60))  # 13 s on a loaded machine
     check("the models and their limits", {k: v for k, v in engine.models().items() if k.startswith("fake/")},
-          dict.fromkeys(("fake/a", "fake/b"), {"input": 90000, "efforts": ["high", "default"]}))
+          {f"fake/{x}": {"input": 90000, "real": x, "price": [], "on": True, "efforts": ["high", "default"]} for x in "abd"})
     sid = engine.start("builder", "b1", "hello", "k1", "fake/a", "high")
     check("a turn ends", until(lambda: (s := one(sid)) and not s["busy"] and s["idle_since"] and len(
         engine.messages(sid)) == 2))
     offered = {t["function"]["name"] for t in seen[-1].get("tools", [])}
-    check("the tools a builder is offered", offered, WANT)
+    odd = offered & {"skill"}  # OpenCode 2.4.1 offers it to a role that may not use it, 2.6.6 does not: what holds on both is that no call of it loads one
+    check(f"the tools a builder is offered{', and `skill`, which it may not use' if odd else ''}", offered - odd, WANT)
     system = " ".join(str(m["content"]) for m in seen[-1]["messages"] if m["role"] == "system")
     check("its brief is the system text", "## This role, every turn" in system and "Build it." in system)
+    check("a call of `skill` loads none for a role, though a chat without the rule gets that one", [skill(role) for role in ("builder", "plain")], [False, True])
     plain = engine._api("POST", "/api/session", {"location": {"directory": str(project)}, "agent": "plain"})["id"]
     engine._api("POST", f"/api/session/{plain}/prompt", {"text": "good day"})
     until(lambda: len(engine.messages(plain)) == 2)
@@ -297,8 +355,7 @@ def checks(project):
     engine.close(sid)
     check("closed", one(sid)["closed"])
     check("sent twice", [engine.send(sid, "more", "k2"), engine.send(sid, "more", "k2")], [True, True])
-    with contextlib.suppress(common.Refused):
-        check("another text for one key is refused", engine.send(sid, "else", "k2"), "a refusal")
+    check("another text for one key is refused", no(lambda: engine.send(sid, "else", "k2")), "a refusal")
     until(lambda: len(engine.messages(sid)) == 4)
     time.sleep(2)
     check("one message per key, sent by code", [(m["who"], m["text"]) for m in engine.messages(sid)],
@@ -321,6 +378,29 @@ def checks(project):
             said = until(lambda: ended(chat), 20) or "nothing"
             check(f"{name} without its model, {way}: {said[:80]}", ["Nothing was sent: " in said, asked(f"no model for {name}, {way}")],
                   [not sent, sent])
+    def turn(chat, text):
+        """How the turn ended, and the requests that it sent."""
+        n, was = len(seen), ended(chat)
+        engine._api("POST", f"/api/session/{chat}/prompt", {"text": text})
+        said = until(lambda: (now := ended(chat)) != was and now, 20) or "nothing"
+        time.sleep(2)  # what else would still be sent
+        return said, [json.dumps(x["messages"]) for x in seen[n:]]
+    chat = engine._api("POST", "/api/session", {"agent": "coordinator", "model": {"providerID": "fake", "id": "b"}, "location": {"directory": str(project)}})["id"]
+    asks, line = [turn(chat, f"the role's own model is gone, {n}")[1] for n in range(3)], "`gone/x` is not there in this OpenCode"
+    check("a chat on another model while its role's own is gone, as OpenCode's window sets it: it goes on, and hears both names once",
+          ([bool(x) for x in asks], sum(line in m["text"] for m in engine.messages(chat)), asks[1][-1].count(line) if asks[1] else 0), ([True] * 3, 1, 1))
+    chat = engine._api("POST", "/api/session", {"agent": "builder", "model": {"providerID": "fake", "id": "d"}, "location": {"directory": str(project)}})["id"]
+    first = turn(chat, "its model is still there")[1]
+    fake = CONFIG["providers"]["fake"]
+    common.write(project.parent / "config/opencode/opencode.json", {**CONFIG, "providers": {**CONFIG["providers"], "fake": {**fake, "models": {x: MODEL for x in "ab"}}}})
+    until(lambda: "fake/d" not in (engine.models() or {"fake/d"}), 20)
+    said, more = turn(chat, "its model is gone")
+    check(f"a chat whose model goes in the middle: OpenCode itself names it, and sends nothing: {said[-70:]}", (bool(first), "Model unavailable: fake/d" in said, more), (True, True, []))
+    chat = engine._api("POST", "/api/session", {"agent": "builder", "model": {"providerID": "free", "id": "c"}, "location": {"directory": str(project)}})["id"]
+    engine._api("POST", f"/api/session/{chat}/prompt", {"text": "a provider that nobody named"})
+    said = until(lambda: ended(chat), 20) or "nothing"
+    check(f"an unnamed provider at an address here: the way on, and no word of outside: {said[-160:]}",
+          ["if you want it" in said, "server outside" in said, asked("a provider that nobody named")], [True, False, False])
     outside, lane = str(project.parent / "o.txt"), project.with_name("project-wt") / "b1"
     git(project, "worktree", "add", "-q", "-b", "b1", str(lane))
     cost = engine.spend(sid)
@@ -360,16 +440,31 @@ def checks(project):
           engine.owner_said("delete all of them")["sid"], chat)
     check("a message of code is not his", engine.owner_said("hello"), None)
     until(lambda: any("A program" in m["text"] for m in engine.messages(chat)))
+    lies = engine._api("POST", "/api/session", {"agent": "plain", "model": {"providerID": "fake", "id": "a"}, "location": {"directory": str(project)}})["id"]
+    engine._api("POST", f"/api/session/{lies}/prompt", {"text": 'CALL shell {"command": "sleep 8"}', "files": [], "agents": []})
+    until(lambda: any(m["who"] == "agent" for m in engine.messages(lies)))
+    engine.send(lies, "from an agent, in a step", "k")
+    was = engine.waits(lies)
+    engine._api("POST", f"/api/session/{lies}/prompt", {"text": "no wait"})  # what they type in `opencode mini` comes like this
+    odd = engine.waits(lies)
+    engine._api("POST", f"/api/session/{lies}/prompt", {"text": "no wait", "files": [], "agents": []})
+    check("what may be the owner's and comes while a step runs waits, and is a message after it", (was, odd, until(lambda: engine.waits(lies) is False), [(m["who"], m["unsure"]) for m in engine.messages(lies) if m["text"] == "no wait"]),
+          (False, True, True, [("code", True), ("owner", False)]))
     check("what a program posts is not his", [m["who"] for m in engine.messages(chat) if "A program" in m["text"]], ["code"])
     check("nor what `opencode run` sends", (bool(until(lambda: asked("A script runs this now."))), engine.owner_said("A script runs this now.")), (True, None))
     shortened()
     engine.send(sid, 'CALL shell {"command": "sleep 6", "background": true}', "k4")
     check("it waits on its own command", until(lambda: (s := one(sid))["waits"] and not s["busy"]))
+    timed(project)
+
+
+def timed(project):
+    """The kit's timer, and the session that it names itself: that lives in a folder of its own, so it is none of this project's."""
     ran = project / "ran.txt"
     engine.EVERY = "1 minute"
     engine.common.kit_cmd = lambda: [sys.executable, "-I", "-c", f"open({str(ran)!r}, 'a').write('x')"]
     check("one timer", engine.timer() == engine.timer())
-    check("the timer's session is closed", one(engine.session_id("timer", ""))["closed"])
+    check("the timer's session is closed", [(engine.who(a.get("sessionID")) or {}).get("closed", "not there") for a in engine._timers()[1]], [True])
     check("the timer runs a command", bool(until(ran.is_file, 80)))
     check("the timer is seen, taken away with its session, and gone", [engine.timer_off(True), engine.timer_off(), engine.timer_off(True)],
           [True, True, False])
@@ -390,5 +485,5 @@ if __name__ == "__main__":
     else:
         free_ports()
         with room() as folder:
-            main(folder)
-        sys.exit(1 if red else 0)
+            code = whole(folder)
+        sys.exit(code)

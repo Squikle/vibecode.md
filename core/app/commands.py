@@ -2,7 +2,6 @@
 import contextlib
 import ctypes
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -107,10 +106,17 @@ def side(command, cwd, log, seconds):
 
 
 def tail(path, lines=12):
-    try:
-        with open(path, "rb") as f:
-            f.seek(max(0, os.path.getsize(path) - 65536))
-            text = f.read().decode("utf-8", "replace")
-    except OSError:
-        return []
-    return [x.rstrip() for x in re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text).splitlines() if x.strip()][-lines:]
+    return _mask().log_end(path, lines)
+
+
+def hide(text):
+    """Without what looks like a password or a key: what stands in the state goes into a chat."""
+    return _mask().mask(text)
+
+
+def _mask():
+    top = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if top not in sys.path:
+        sys.path.append(top)  # `follow.py` runs by itself too
+    from find import mask
+    return mask

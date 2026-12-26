@@ -3,8 +3,10 @@ a job on that folder itself is judged."""
 import hashlib
 import json
 import unittest
+from datetime import datetime
 
 import common
+from branch import core_change
 from project import module, PARTS, Project
 
 
@@ -49,7 +51,7 @@ class Form(Project):
         new = self.reached() - had
         self.assertEqual({x.partition(" ")[2] for x in new}, {"", "a.py", "test_a.py"})
         self.assertNotIn(head, {x.split()[0] for x in new})
-        kept = self.home / ".work/a/commits.bundle"
+        kept = self.home / ".work/kit/kept/a.bundle"
         self.assertIn(head, self.git("bundle", "list-heads", kept))
 
     def test_a_job_on_a_setting_lands_without_the_kits_own_tests(self):
@@ -80,8 +82,14 @@ class Form(Project):
         self.git("revert", "--no-edit", "HEAD", cwd=self.lane("g"))
         self.commit("A line", {"tools/kit/guard/README.md": "# Guards\n"}, cwd=self.lane("g"))
         self.ready("g")
-        self.review("g")
+        self.review("g")  # it is a file of the kit, whatever the review says: the merge waits for the owner
+        self.assertEqual(self.state("g"), "stopped", self.log())
+        for x in ("changes vibecode's core: files of the kit itself: tools/kit/guard/README.md", "so the same quality is no longer promised.", 'kit merge g --words "<their words>"'):
+            self.assertIn(x, "".join(self.told("coordinator")))
+        self.world(lambda w: w["messages"].update(ses_chat=[{"id": who, "at": datetime.now().isoformat(timespec="seconds"), "who": who, "text": text, "tools": []} for who, text in (("agent", f"`g`: {core_change.WARNING}"), ("owner", "yes, change our guards"))]))
+        self.kit("merge", "g", "--words", "yes, change our guards")
         self.merged("g")
+        self.assertIn('CORE changed here: 1\nCORE ', self.kit("status", code=1))
         self.assertEqual(self.git("log", "-1", "--format=%s", cwd=self.home), "Title g")
 
 

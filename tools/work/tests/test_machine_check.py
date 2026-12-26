@@ -322,6 +322,34 @@ class OpencodeCli(unittest.TestCase):
             with mock.patch.dict(os.environ, {oc_cli.SERVER_ENV: named}):
                 self.assertEqual(oc_cli.server(), want, named)
 
+    def test_a_server_that_lives_is_named_so_that_a_slow_one_is_not_ended(self):
+        live, plain = {7: (1, "/x/bin/opencode")}, (["oc", "api"], None)
+        url = "http://127.0.0.1:4111"
+        for file, table, want in (
+                ({"pid": 7, "url": url, "password": "p w"}, live, url), ({"pid": 7, "url": "http://0.0.0.0:4111"}, live, url),
+                ({"pid": 7, "url": url}, {7: (1, "x\\bin\\OpenCode")}, url),
+                ({"pid": 7, "url": url}, {7: (1, "/usr/bin/vim")}, None), ({"pid": 7, "url": url}, {8: (1, "/x/bin/opencode")}, None),
+                ({"pid": 7}, live, None), (None, live, None), ({"pid": 7, "url": 41}, live, None), ({"pid": 7, "url": "x"}, live, None),
+                ({"pid": 7, "url": "http://:41"}, live, "another machine"),
+                ({"pid": 7, "url": url}, {}, "cannot be read"), ({"pid": 7, "url": "http://192.0.2.1:80"}, live, "another machine")):
+            with self.subTest(file=file, table=table), tempfile.TemporaryDirectory() as tmp, \
+                    mock.patch.dict(os.environ, {"XDG_STATE_HOME": tmp, "HTTP_PROXY": "http://192.0.2.9:1"}):
+                if file:
+                    Path(tmp, "opencode").mkdir()
+                    Path(tmp, "opencode/service.json").write_text(json.dumps(file), encoding="utf-8")
+                if want and not want.startswith("http"):
+                    with self.assertRaisesRegex(SystemExit, want):
+                        oc_cli.api("oc", table)
+                    continue
+                cmd, env = got = oc_cli.api("oc", table)
+                if not want:
+                    self.assertEqual(got, plain)
+                    continue
+                self.assertEqual((cmd, env["OPENCODE_PASSWORD"], "HTTP_PROXY" in env), (["oc", "api", "--server", want], file.get("password", ""), False))
+        for f in (Path(oc_cli.__file__).parent.parent).rglob("*.py"):  # who asks the server asks for its words here
+            if "tests" not in f.parts and f.name != "oc_cli.py":
+                self.assertNotRegex(f.read_text(encoding="utf-8"), r"""\[\s*(exe|which\(\)|["']opencode["']),\s*["']api["']""", f.name)
+
     def test_the_report_names_each_pair_of_versions(self):
         for mine, said in (("2.4.5", "machine: opencode on PATH 2.4.5"), ("2.4.1", "another version; fix:"),
                            ("1.18.34", "another major line: the tools refuse to run it"),

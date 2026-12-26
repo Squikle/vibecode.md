@@ -1,12 +1,15 @@
 """Which page is looked at: never the owner's app, one that `up` keeps, or a copy of a commit. And what the project says wrongly is
 named. How a copy starts and ends has its tests beside `walk_copy.py`."""
 import contextlib
+import http.server
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -58,6 +61,39 @@ class Page(unittest.TestCase):
                 code, why = self.refused(*argv)
                 self.assertEqual(code, 2), self.assertIn(word, why)
 
+    def test_the_owners_app_is_known_by_what_the_hidden_folder_says(self):
+        """The kit's settings lie there and nowhere else; the app to look at is the project's, or the one of the lane one stands in."""
+        home, lane = self.top / common.HIDDEN, self.top / common.HIDDEN / "jobs" / "a"
+        self.say(url="http://127.0.0.1:18000")
+        home.mkdir(), (self.top / ".kit").rename(home / ".kit")
+        for at in (self.top, home):
+            common.run(["git", "init", "-q", "-b", "main", at], 60)
+        common.git("-c", "user.name=x", "-c", "user.email=x@example.com", "commit", "-q", "--allow-empty", "-m", "one", cwd=self.top)
+        common.git("worktree", "add", "-q", "--detach", lane, cwd=self.top)
+        self.addCleanup(os.chdir, os.getcwd())
+        for here, top in ((self.top, self.top), (home, self.top), (lane, lane)):
+            with self.subTest(here.name), mock.patch.object(run, "looks", wraps=run.looks) as asked:
+                os.chdir(here)
+                with self.assertRaises(common.Refused) as e:
+                    cli.main(["pictures", "shot", "--url", "http://127.0.0.1:18000"])
+                self.assertIn("is the owner's own app", str(e.exception))
+                self.assertEqual(asked.call_args[0][0], run.Place(top, home / ".kit" / "app.json", home / ".kit" / "looks.json", home / ".work" / "pictures"))
+
+    def test_a_page_on_this_machine_is_asked_past_the_proxy(self):
+        class Fine(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200), self.end_headers()
+
+            def log_message(self, *_):
+                pass
+        app = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fine)
+        threading.Thread(target=app.serve_forever, daemon=True).start()
+        self.addCleanup(app.server_close), self.addCleanup(app.shutdown)
+        with mock.patch.dict(os.environ, {"http_proxy": "http://127.0.0.1:9", "no_proxy": ""}):
+            self.assertTrue(second.answers(f"127.0.0.1:{app.server_port}/index.html"))
+        with mock.patch.dict(os.environ, {"http_proxy": f"http://127.0.0.1:{app.server_port}", "no_proxy": ""}):
+            self.assertTrue(second.answers("http://shop.example/index.html"))  # another machine's address: the user's proxy knows the way
+
     @unittest.skipIf(not STARTER, "walk/walk_copy.py is not here")
     def test_a_copy_stays_from_up_to_down_and_one_of_a_commit_shows_it(self):
         self.say(second={"up": SERVE, "port": FIRST}), self.addCleanup(second.down, self.place)
@@ -70,6 +106,11 @@ class Page(unittest.TestCase):
                 return got.read().decode()
         one, sha = second.up(self.place, {"never": [FIRST]})
         self.assertEqual((shows(one), one.port != FIRST, second.up(self.place, {})[0].id, second.running(self.place).id), ("two", True, one.id, one.id))
+        beside = self.place._replace(top=self.top.parent / "another")  # another job's lane: a look there would judge this one's code
+        self.assertIsNone(second.running(beside))
+        with self.assertRaises(second.Wrong) as e:
+            second.up(beside, {})
+        self.assertIn(str(self.top), e.exception.why), self.assertTrue(one.answers())
         self.assertEqual(second.down(self.place), "down"), self.assertFalse(second.answers(one.url))
         two, _ = second.up(self.place, {}, sha=sha[:9])
         self.assertEqual((shows(two), second.up(self.place, {}, sha=sha)[0].id), ("one", two.id))

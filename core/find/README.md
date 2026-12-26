@@ -9,12 +9,12 @@
 | `index.py` | the index `.work/kit/find.sqlite`; delete it at any time |
 | `chats.py` | this project's chats, and who said what |
 | `files.py` | docs and reports, in paragraphs |
-| `mask.py` | what is hidden |
+| `mask.py` | what is hidden, also in the last lines of a log that go into a chat (`log_end`) |
 
 **Read**
 - **Chats:** the texts of messages, and what was asked and answered in the question tool. Not read: what tools printed, and what a model thought.
-- **Whose chat:** the folder is in this repository, one of its worktrees, or a removed one under `<repository>-wt/`, also when a rest of it still stands there. A child chat in a folder of no repository belongs to its parent. One in another repository never comes in.
-- **Docs:** `.md`, `.txt`, `.rst` that git tracks in the main checkout, under the setting `docs`. **Reports:** `.md` in `.work/`, four folders deep, without the vault, clones and review packs (`pack*.md`).
+- **Whose chat:** the folder is in this repository, one of its worktrees, or a removed one under `.vibecode/jobs/` or, from an older kit, `<repository>-wt/`, also when a rest of it still stands there. A child chat in a folder of no repository belongs to its parent. One in another repository never comes in.
+- **Docs:** `.md`, `.txt`, `.rst` that git tracks in the main checkout and in the hidden folder, under the setting `docs`; the names of the hidden folder's begin with `.vibecode/`. **Reports:** `.md` in `.work/`, four folders deep, without the vault, clones and review packs (`pack*.md`).
 - Left out and named in the answer: files over 1 MB, a link that ends outside this project, a link to nothing, and names that say secret, password, credential, login, API key or `.env`; for a link its real name counts too.
 
 **Order:** the words a piece holds (rare ones weigh more), how close they stand, then who and when. The owner counts 1.4, code 0.6; age takes at most a quarter. So at equal match the owner's oldest word stands above an agent's newest. The age of a doc is its last commit, or the newest day that the paragraph names.

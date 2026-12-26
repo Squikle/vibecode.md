@@ -1,4 +1,4 @@
-"""`kit lesson`: a mistake is told to the next agent before it happens again, and asked after until a check holds it."""
+"""`kit lesson`: a mistake is written down to be looked up, and asked after until a check holds it."""
 import argparse
 
 import common
@@ -8,7 +8,7 @@ from lesson import take as forms
 ACT = f"{'|'.join(rules.ACTS)}, with `:<role>` when only that role needs it"
 HOW = "kit lesson --help"
 SHOWN = 12  # of `owed`: a longer list is not read
-HELP = f"""kit lesson: what went wrong once, told at the act it governs. Private: .work/{rules.FILE} of the main checkout, one for all
+HELP = f"""kit lesson: what went wrong once, to be looked up by its act; no rule. Private: .work/{rules.FILE} of the main checkout, one for all
 lanes, never in git; .work/{rules.BEFORE}/ keeps the last {rules.STATES} states. `"lessons": "docs"` in .kit/kit.json: in git, in the docs folder.
 
   kit lesson add "<rule>" --act <act>[:<role>] [--guard "<check>"] [--from "<where>"]   files it; --new when it only looks like an old one
@@ -175,6 +175,6 @@ def _take(got):
             print(f"  {done['homes']} lines name a folder of somebody's home")
     if not rules.private():
         print("Read them before you commit: they were private notes until now.")
-    print(f"Give them an act, so they are told: `kit lesson check` names those without one. Forms: {forms.FORMS}")
+    print(f"Give them an act, so they are found: `kit lesson check` names those without one. Forms: {forms.FORMS}")
     _commit()
     return 0

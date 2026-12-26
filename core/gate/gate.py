@@ -54,21 +54,14 @@ import skips  # noqa: E402
 from lock import END_AT, SAY_LOG, STOP_AT, Stopped, hold_text, printable, say, since  # noqa: E402
 
 
-def heirs(below: list[dict], sha: str, known: dict, config: dict) -> list[dict]:
-    """The open reds of the commits below, each against its own part and against each part that `sha` names and the red
-    commit did not, as the test may be in it now (renamed, split). The two commits' own files are compared: a part of
-    this machine's file is not new. Its own part gone, and one of the files cannot be read or the red commit's never
-    named it (this machine's file did): against every part."""
-    def names(at: str) -> set:
-        try:
-            shown = core.run(["git", "show", f"{at}:.kit/ci.json"], cwd=config["main"])
-            return {p["name"] for p in json.loads(shown.stdout)["parts"]}
-        except (ValueError, KeyError, TypeError):
-            return set()
-    out, now = [], names(sha) if below else set()
+def heirs(below: list[dict], known: dict, config: dict) -> list[dict]:
+    """The open reds of the commits below, each against its own part and against each part that this gate has and the one
+    that noted the red had not (`parts` in its line), as the test may be in it now (renamed, split). A line of an older
+    kit does not name them: its own part gone, against every part."""
+    out = []
     for e in below:
-        if e["part"] and now and (then := names(e["sha"])) and e["part"] in then | known.keys():
-            out += [e, *({**e, "part": n, "files": None} for n, p in known.items() if n in now - then and hosts.has(p, config))]
+        if e["part"] and (then := e.get("parts")):
+            out += [e, *({**e, "part": n, "files": None} for n, p in known.items() if n not in then and hosts.has(p, config))]
         else:
             out.append(e if e["part"] in known else {**e, "part": None, "files": None})
     return out
@@ -105,7 +98,7 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
     else:
         since = core.merge_base(sha, base)
         changed = core.changed_files(sha, since)
-        below = heirs(core.opened_below(config, sha, since), sha, known, config)
+        below = heirs(core.opened_below(config, sha, since), known, config)
         under = {e["part"] for e in below}
         for p in config["parts"]:
             hit = [f for f in changed if core.matches(f, p.get("paths", ["*"]))]
@@ -216,7 +209,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
             p["run"] = ".only"  # its folder on another machine, as `folder` is its own here
     logs.mkdir(parents=True, exist_ok=True)
     gate_ship.clear(logs)
-    known = gate_reds.load_known()
+    known, accepted = gate_reds.load_known(), skips.listed()
     gate_reds.mark_stop(plan, config, name, known)
     (logs / "plan.txt").write_text(describe(plan) + "\n", encoding="utf-8")
     SAY_LOG[:], STOP_AT[:] = [logs / "gate.log"], [logs / "stop"]
@@ -275,7 +268,7 @@ def do_run(config: dict, plan: dict, keep: bool, queue: bool = False, name: str 
               "logs": str(logs.relative_to(core.home(config))).replace("\\", "/") + "/",
               **({"stopped": stopped} if stopped else {}), **({"base_run": base_run} if base_run else {}),
               **({"old_base": base_run["base"]} if base_run.get("old") else {})}
-    if not stopped and (found := skips.blind(parts, config["parts"], skips.listed(), lambda: changed_of(plan))):
+    if not stopped and (found := skips.blind(parts, config["parts"], accepted, lambda: changed_of(plan))):
         result["blind"], result["verdict"] = found, skips.judged(result["verdict"], found)
     result["line"] = gate_reds.status_line(result)
     result["reds_before"] += gate_cache.note(config, result, plan["parts"], before)  # before the result, which the next run writes over
@@ -335,17 +328,6 @@ def parser() -> argparse.ArgumentParser:
     return ap
 
 
-def _stand(config: dict) -> None:
-    """git is asked in the current folder: a chat and the tick stand in the hidden one, whose commits are not the project's."""
-    if core.kit.HOME:
-        try:
-            here = core.kit.main_tree(os.getcwd())
-        except core.kit.Refused:
-            here = None
-        if here != core.kit.main_tree(config["main"]):
-            os.chdir(config["main"])
-
-
 def main(argv=None, heard=False) -> int:
     a = parser().parse_args(argv)
     if getattr(a, "urgent", False) and not (a.why or "").strip():
@@ -353,17 +335,19 @@ def main(argv=None, heard=False) -> int:
     os.environ["GIT_NO_REPLACE_OBJECTS"] = "1"  # the commits themselves, as a push sends them, not `git replace`'s
     core.kit.OF = a.of
     config = core.load(a.config)
-    _stand(config)
+    core.stand()
     if a.cmd == "hosts":
         lines, code = hosts.check(config)
         print(printable("\n".join(lines)))
         return code
     sha = core.git("rev-parse", f"{a.sha}^{{commit}}", cwd=core.caller())  # HEAD: the caller's tree's
     if a.cmd == "ship":
-        if not heard:  # past `kit gate ship`, which asks for the owner's words: this file by its path, or an option before the word
-            import cli
+        import cli
+        if not heard:  # past `kit gate ship`, which asks for the owner's words and for what waits for their yes: this file by its path, or an option before the word
             cli.his_word(["ship"])
-        line = gate_ship.ship(sha, a, config)
+            if stop := cli.left_out([*(["--of", a.of] if a.of else []), "ship", sha], ""):
+                return stop
+        line = gate_ship.ship(sha, a, config, cli.secret)
         print(printable(line))
         return gate_ship.exit_of_ship(line)
     if verb := {"status": gate_ship.status, "cancel": gate_cancel.cancel}.get(a.cmd):

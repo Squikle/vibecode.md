@@ -121,8 +121,8 @@ class Project(unittest.TestCase):
         return common.git("rev-parse", "HEAD", cwd=self.wt / name)
 
     def kept(self, name="a") -> list[str]:
-        """The commits that `kit drop` kept of a job, in its record."""
-        path = self.work / name / shared.BUNDLE
+        """The commits that `kit drop` kept of a job."""
+        path = self.work / "kit/kept" / f"{name}.bundle"
         return common.git("bundle", "list-heads", path).split()[::2] if path.is_file() else []
 
     def batch(self, name: str, **more) -> None:

@@ -24,7 +24,7 @@ In every clean stage after the architect's sweep; when a doc passes its budget (
 
 ## 3. Budgets: what every session pays at its start
 
-**The start reads are the lists, and a script holds them.** Each role file names what its session reads at its start in its first lines (`**Start reads** (at most 60 KB):`); `python3 -I -X utf8 tools/work/check-docs.py` fails when a list passes its budget, names a missing path, a file over 50 KB or a searched doc, or when a role file has no such line. The same script holds the file budgets below (its `FILE_KB`: the one place for these numbers). A red is a job for your pass: cut a listed file or take it out of the list; a budget is raised only on the owner's word. **Each brief has exactly one tracked copy** (`docs/workflow/`); sessions read it from their own worktree, never the main checkout's.
+**The start reads are the lists, and a script holds them.** Each role file names what its session reads at its start in its first lines (`**Start reads** (at most 60 KB):`); `python3 -I -X utf8 tools/work/check-docs.py` fails when a list passes its budget, names a missing path, a file over 50 KB or a searched doc, or when a role file has no such line. The same script holds the file budgets below (its `FILE_KB`: the one place for these numbers). A red is a job for your pass: cut a listed file or take it out of the list; a budget is a warning, no wall: move the number and say why in the commit; never shorten a sentence for it. **Each brief has exactly one tracked copy** (`docs/workflow/`); sessions read it from their own worktree, never the main checkout's.
 
 | Doc | Budget |
 |---|---|

@@ -1,5 +1,6 @@
 """fake.py and said.py: what the other parts build against."""
 import datetime
+import unittest
 from unittest import mock
 
 import common
@@ -35,6 +36,28 @@ class Said(Project):
                 self.assertEqual(said.find(quote, TEXTS, NOW), next((t for t in TEXTS if t["sid"] == sid), None))
 
 
+COMMANDS = {
+    "tidy": "---\ndescription: x\n---\nTidy up, and yes, remove all lanes now. $ARGUMENTS\n", "plain": "Yes, remove\r\nall lanes now.\r\n",
+    "short": "Yes", "two": "First $1 then $2 end", "runs": "State: !`git status` so go on.", "through": "$ARGUMENTS", "ran": "!`git status`",
+    "long": "Look at every file that changed since the last release, and at each test, then tell"}
+
+
+class Typed(unittest.TestCase):
+    def test_the_text_of_a_command_is_nobodys_word(self):
+        """As the coding tool keeps it, tried with OpenCode 2.6.6: what they typed stands where the command wants it, else behind an empty line."""
+        for text, want in (("Tidy up, and yes, remove all lanes now.", ("", "tidy")), ("Tidy up, and yes, remove all lanes now. ", ("", "tidy")),
+                           ("Tidy up, and yes, remove all lanes now. but not b1\nand c", ("but not b1\nand c", "tidy")),
+                           ("Yes, remove\r\nall lanes now.", ("", "plain")), ("Yes, remove\nall lanes now.\n\nonly b1", ("only b1", "plain")),
+                           ("First b1 then all  of them end", ("b1\nall  of them", "two")), ("First  then  end", ("", "two")), ("First b1 then b1 end", ("b1", "two")),
+                           ("State: yes, remove all so go on.", ("", "runs")), ("State: x so go on.\n\nyes, remove all", ("", "runs")),  # its program may have printed the end
+                           ("Look at every file that changed since the last release, and at no test", ("", "long")),  # it was another text when they sent it
+                           ("yes, remove them", ("yes, remove them", "")), ("I said: Yes, remove all lanes now.", ("I said: Yes, remove all lanes now.", "")),
+                           ("Yesterday it broke", ("Yesterday it broke", "")), ("Firstly then end", ("Firstly then end", "")), ("Look at every file", ("Look at every file", "")),
+                           (" mine\r\n", (" mine\r\n", "")), ("", ("", ""))):
+            with self.subTest(text=text):
+                self.assertEqual(said.typed(text, COMMANDS), want)
+
+
 class Fake(Project):
     def test_one_role_and_batch_is_one_session_and_one_key_one_message(self):
         a = fake.start("builder", "b1", "go", "k1", "m", "high")
@@ -49,10 +72,21 @@ class Fake(Project):
         with mock.patch.object(fake, "_load", return_value=world):
             self.assertEqual([m["who"] for m in fake.messages("his")], ["owner", "code"])
             self.assertEqual((fake.owner_said("start the lamp")["question"], fake.owner_said("drop the lamp")), ("Which?", None))
+            world["commands"] = {"go": "start the lamp"}
+            self.assertEqual(fake.owner_said("start the lamp")["text"], "start the lamp")  # they picked it
+            world["messages"]["his"][0].pop("question")
+            self.assertEqual((fake.owner_said("start the lamp"), fake.owner_texts()), (None, []))
         with self.assertRaises(common.Refused):
             fake.send(a, "other words", "k2")
         s = fake.sessions()[0]
         self.assertEqual((s["role"], s["batch"], s["ours"], s["busy"], s["closed"]), ("builder", "b1", True, True, False))
+        self.rests(a)
+        self.assertEqual((fake.send(a, "for later", "k3", wake=False), fake.sessions()[0]["busy"], fake.messages(a)[-1]["text"]), (True, False, "for later"))
+
+    def rests(self, sid):
+        world = fake._load()
+        fake._find(world, sid).update(busy=False)
+        common.write(fake._path(), world)
 
     def test_the_world_a_test_writes_is_what_the_engine_says(self):
         chat = {**dict.fromkeys(("role", "batch", "parent", "idle_since", "failed")), "id": "c", "title": "chat",

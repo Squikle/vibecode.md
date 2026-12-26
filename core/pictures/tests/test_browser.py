@@ -129,6 +129,7 @@ ALL = {  # looked at whole, or what is left has a name: the page, the run, how i
     "what comes only under the mouse": (UNDER, ["jitter", "--paths", "hover"], 0, ["S1 jump x button.css", "S1 jump x button.js"]),
     "one of two that a style writes is shut": (SHUT, ["contrast"], 3, ["1 written by a style: ", "p.t::before", "1 out of view: 'Far down' p.far"]),
     "there at first, and shut by a press": (SHUT, ["overlap", "--paths", "rest,press"], 3, ["1 written by a style: ", "1 out of view: 'Far down' p.far"]),
+    "pale words under a clear veil": ("<p style='color:#ccc'>pale words</p><div style='position:fixed;inset:0;background:oklch(0 0 0 / 0.1)'></div>", ["contrast"], 0, ['"findings": 1', "S1 low contrast"]),
     "a scroll that shifts nothing": (lines(40, 99), ["jitter", "--paths", "scroll"], 0, ['"findings": 0'])}
 
 
@@ -236,6 +237,13 @@ class Browser(unittest.TestCase):
                     self.assertEqual(code, end, said.getvalue())
                     for word in words:
                         self.assertIn(word, said.getvalue())
+
+    def test_each_state_has_a_picture_of_its_own(self):
+        with folder() as box, Site(lambda path: (200, {}, "<p>Hello</p>")) as site, contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(run.main(["shot", "key:/", "key:?", "--url", site.url, "--browser", THERE], self.place(Path(box))), 0)
+            out = Path(json.loads(said.getvalue())["run"])
+            shots = json.loads((out / "look.json").read_text(encoding="utf-8"))["shots"]
+            self.assertEqual(([s["recipe"] for s in shots], len({s["png"] for s in shots}), all((out / s["png"]).is_file() for s in shots)), (["key:/", "key:?"], 2, True))
 
     def test_no_way_leads_to_the_owner_s_app(self):
         with Site(lambda path: (200, {}, "<p>The owner's own</p>")) as own:

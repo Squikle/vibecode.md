@@ -122,9 +122,10 @@ class Slots(Base):
         core.ALIVE = lambda pid: False
         slot = gate_slots.Slot(self.config, "cpu", 1, "gate-bbbb", "unit")
         self.assertIsNone(slot.take(time.monotonic() + 1))
-        self.assertTrue(lock.hold_text(slot.path).startswith("gate-bbbb"))
+        path = slot.path
+        self.assertTrue(lock.hold_text(path).startswith("gate-bbbb"))
         slot.release()
-        self.assertFalse(slot.path and slot.path.exists())
+        self.assertFalse(path.exists())
 
     def test_cpu_holds_back_only_beside_another_run(self):
         core.CPU = lambda: 97.0
@@ -1242,10 +1243,10 @@ class Run(unittest.TestCase):
             self.assertEqual((done.returncode, done.stderr), (-9, "timed out"))
             self.assertLess(time.monotonic() - started, 20)
             for _ in range(50):
-                if not core.alive(int(pid.read_text())):
+                if lock.gone(f"pid {pid.read_text()}", pid.stat().st_mtime):
                     break
                 time.sleep(0.1)
-            self.assertFalse(core.alive(int(pid.read_text())))
+            self.assertTrue(lock.gone(f"pid {pid.read_text()}", pid.stat().st_mtime))
 
     def test_a_git_call_is_bounded(self):
         """`git()` had no timeout: a test's local `git clone` hung 28 min, and kept every Git bash's `/tmp` pinned."""

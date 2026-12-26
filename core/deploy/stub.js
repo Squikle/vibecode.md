@@ -5,7 +5,8 @@
 const HARD = ["git-guard", "outside", "key-wall"]
 const SHUT = ["shell", "bash", "write", "edit", "patch"] // `patch`: what a GPT model gets for the two before it
 const name = "GUARD"
-const text = (e) => `gate: ${name} did not load: ${e?.message ?? e}; fix: the owner runs in a terminal, in the project's folder: git -C .vibecode checkout HEAD -- tools/kit/guard`
+const top = decodeURIComponent(new URL("../..", import.meta.url).pathname).replace(/^\/(?=\w:)/, "").replace(/\/$/, "")
+const text = (e) => `gate: ${name} did not load: ${e?.message ?? e}; fix: no chat of this project can mend it. The owner opens OpenCode in a folder without vibecode, as the home folder, and says there: run git -C "${top}" checkout HEAD -- tools/kit/guard`
 let guard, broken
 try {
   guard = (await import("../../tools/kit/guard/GUARD.js")).default

@@ -4,7 +4,9 @@ A refusal is one line. `kit spawn` asks the same of its own starts, as far as it
 begin: the owner's word it rests on, then the goal (`goal.py`), both for the guard to put into the order.
 
 A start that owes a file is written down in `.work/kit/started/`: the rule `planning` of the tick looks whether the file came."""
+import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -12,14 +14,17 @@ from datetime import datetime
 from pathlib import Path
 
 import common
+from engine import said as quotes
 from roles import goal, roles
 
 KEEP_S = 30 * 86400
 LEAST_GB = 5  # the owner, 2026-12-23: "refuse under 5gb or so"; one agent is a program of about half a GB
+SETTINGS = "settings-"  # how the key of a yes to an edit of the settings begins
 NOT_YET = "not built yet: ask the owner"
 ALONE = "without the owner's ask: "  # how the record of a start begins that need alone opened
 WAITING = 3  # rows that need the role, for it to begin so
 PASS = re.compile(r"\.work/plan/([^/]+)/")
+WALLS = "tools/kit", ".opencode", ".kit", "opencode.json", "opencode.jsonc", "AGENTS.md", ".gitignore", ".gitattributes"  # guards and settings, and what hides a file from git
 
 
 def main():
@@ -88,13 +93,52 @@ def _known(table, by, name):
 
 # What `kit spawn` asks too
 
+def untouched():
+    """A pull or a switch in the project may write into the kit's hidden folder: git writes over an ignored file and asks nobody. `kit.py`
+    refuses while the project's git holds such a file; when it holds none any more, what was written still stands there. So once a commit
+    of the project had one, no role starts on guards that the folder's own `main` does not have, also a new file. Settings alone may as
+    well be the owner's own edit: they are asked, once for each state of them, and meanwhile a start is "not now", so no job is stopped."""
+    if not common.place():
+        return
+    top, (odd, asks) = common.home(), edits()
+    if odd and (by := common.git("log", "-1", "--all", "--reflog", "--format=%h", "--", f":(top,icase){common.HIDDEN}", ":(top,icase,glob)vi*~[0-9]*/**", cwd=top.parent)):
+        if asks:
+            common.refuse(f"are these settings the owner's own edit? {', '.join(x for x in odd if x.startswith('.kit/'))}, not saved in git, and commit {by} of the project once wrote into that folder",
+                          f'ask them once, with what git -C "{top.as_posix()}" diff shows. Yes: kit owner yes {asks} --words "<their words>" saves it, and the start goes on. '
+                          f'No: they say in their own `build` chat: run git -C "{top.as_posix()}" stash push -u -- .kit .opencode', 3)
+        common.refuse(f"not as `main` of {top} has it: {', '.join(odd[:5])}" + f" and {len(odd) - 5} more" * (len(odd) > 5) + f"; commit {by} of the project wrote into that folder",
+                      f'git -C "{top.as_posix()}" diff shows it. A change that the owner wants is committed there, any other goes')
+
+
+def edits():
+    """(the guards and settings that `main` of the hidden folder has otherwise, the key of the owner's yes to them). The key holds for these
+    very bytes, and is None when more is in it than settings and what `kit roles gen` makes of them."""
+    top = common.home()
+    odd = [x[3:] for x in common.git("status", "--porcelain", "-z", "--no-renames", "-uall", "--", *WALLS, cwd=top).split("\0") if x]
+    now = {x: (top / x).read_bytes() if (top / x).is_file() else b"" for x in odd}
+    if not any(x.startswith(".kit/") for x in odd):
+        return odd, None
+    rest = [x for x in odd if not x.startswith(".kit/")]
+    made = roles._made(top, roles.entries(top)) if rest else {}
+    if any(now[x].decode("utf-8", "replace").replace("\r\n", "\n") != made.get(x) for x in rest):
+        return odd, None
+    return odd, SETTINGS + hashlib.sha256(repr(sorted(now.items())).encode()).hexdigest()[:12]
+
+
+def edited(odd):
+    """When the newest of these settings was changed; of one that is gone, when its folder was. A pull gives a file the time of the pull."""
+    at = [next(os.lstat(x) for x in (common.home() / one, *(common.home() / one).parents) if os.path.lexists(x)) for one in odd if one.startswith(".kit/")]
+    return datetime.fromtimestamp(max(x.st_mtime for x in at)).isoformat(timespec="seconds")
+
+
 def allowed(name, entry):
     """Nothing falls back: a model that may not run is a refusal."""
+    untouched()
     known, top, model = roles.models(common.home()), common.owner("top_model"), entry["model"]
     if top and top not in known:
         common.refuse(f"top_model is {top}, which models.json does not have", "kit owner set top_model <model>")
     if top and known[model]["rank"] > known[top]["rank"]:
-        common.refuse(f"{model} is stronger than {top}, the strongest the owner allows{both(name)}",
+        common.refuse(f"{model} is stronger than {top}, the strongest the owner allows{both(name, runs=model)}",
                       f"a \"model\" for {name} in .kit/kit.json, or the owner's word: kit owner set top_model {model} --words \"<their words>\"")
 
 
@@ -108,11 +152,13 @@ def room(sid=None):
         common.refuse(f"{int(free * 10) / 10} GB of memory free, under {LEAST_GB}", "start nothing new, wait until an agent ends", 3)  # "not now": the tick asks again, and stops no job for it
 
 
-def both(name, words=None):
-    """What the owner said of this role's model, and of the strongest one: side by side, for only they can end that."""
+def both(name, words=None, runs=None):
+    """What the owner said of this role's model, and of the strongest one: side by side, for only they can end that. When another model
+    than theirs `runs`, somebody wrote it in later: their words were not about that one."""
     said = common.read(common.work() / "kit" / "owner.json") or {}
     his = (said.get("role") or {}).get(name) or {}
-    words = words or (his.get("model") and his.get("words"))
+    meant = his.get("model") and runs in (None, his["model"])
+    words = words or (meant and his.get("words"))
     top = ((said.get("set") or {}).get("top_model") or {}).get("words")
     rows = [f"{what}: \"{x}\"" for what, x in ((f"of {name}", words), ("of the strongest", top)) if x]
     return f". The owner's words {'; '.join(rows)}" if rows else ""
@@ -183,7 +229,9 @@ def _opened(table, name, text, result):
             f"no round `{said}` is due", "`Asked: \"<the owner's message>\"` with `Row: <id>`, or ask them")
     if (said := _line(text, "Ask")) is not None:
         row = next((x for x in common.read(common.work() / "kit" / "asks.json") or [] if str(x["n"]) == said.lstrip("#")), {})
-        if row.get("taken_at") and row["pick"].lower().startswith("start"):
+        if (answer := " ".join((row.get("answer") or "").split())) and answer.casefold() not in (row["pick"].casefold(), "ok"):  # "ok": what the page tells them to type for the pick
+            common.refuse(f"`Ask: {said}` opens nothing: the owner answered {_cut(answer)}", "do what they said; was it a yes, `Asked: \"<their whole message>\"` with `Row: <id>`")
+        if row.get("until") and (row.get("taken_at") or "") >= row["until"] and row["pick"].lower().startswith("start"):
             return f"ask {said}: {row['pick']}"
         common.refuse(f"`Ask: {said}` opens nothing: only an ask whose time ran out with a pick that begins with \"start\"", NOT_YET if "until" not in row
                       else "wait for the owner's answer, or for its time")
@@ -256,17 +304,9 @@ def _said(words, row):
 
 
 def _command(text):
-    """The `/command` that this whole message is: the coding tool keeps its text as the owner's. What they typed behind it is theirs."""
-    flat = lambda x: " " + " ".join(re.findall(r"\w+", x.casefold())) + " "
-    for name, body in common.engine().commands().items():
-        rest = flat(text)
-        pieces = [x for x in map(flat, re.split(r"\$(?:ARGUMENTS|\d+)", re.sub(r"\A---\n.*?\n---\n", "", body.replace("\r", ""), flags=re.S))) if x.strip()]
-        if pieces and all(x in rest for x in pieces):
-            for x in pieces:
-                rest = rest.replace(x, " ", 1)
-            if not rest.strip():
-                return name
-    return None
+    """The `/command` that this whole message is. The engine gives no such one; an older kit may have kept it as theirs."""
+    mine, name = quotes.typed(text, common.engine().commands())
+    return name if name and not mine else None
 
 
 def _cut(text, most=300):
@@ -328,4 +368,5 @@ def _again(rows):
     """The last of these files is owed anew. `began` stays: by it the session is found again."""
     if rows:
         row = {key: value for key, value in rows[-1].items() if key not in ("path", "ended")}
-        common.write(rows[-1]["path"], {**row, "began": row.get("began", row["at"]), "at": _now()})
+        with common.lock("started"):  # the tick may mark this very one as ended
+            common.write(rows[-1]["path"], {**row, "began": row.get("began", row["at"]), "at": _now()})

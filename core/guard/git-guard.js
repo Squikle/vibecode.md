@@ -3,6 +3,7 @@
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { guarded, judge, LEFT_OUT, start } from "./git_guard.mjs"
+import { asked } from "./push.mjs"
 import { refused } from "./refused.mjs"
 import { root as rootOf } from "./root.mjs"
 
@@ -29,7 +30,7 @@ export async function ownerChat(ctx, sessionID) {  // no parent, not started by 
 }
 
 export const plugin = ({ root = rootOf(), roles = fileURLToPath(new URL("../roles/roles.json", import.meta.url)),
-  kit = join(root, ".kit", "kit.json"), begin = start } = {}) => ({
+  kit = join(root, ".kit", "kit.json"), begin = start, push = asked } = {}) => ({
   id: "git-guard",
   async setup(ctx) {
     const table = guarded(roles, kit)
@@ -46,10 +47,12 @@ export const plugin = ({ root = rootOf(), roles = fileURLToPath(new URL("../role
     await ctx.tool.hook("execute.before", async (e) => {
       if (e?.tool !== "shell" && e?.tool !== "bash") return
       again()
-      const why = await judge(table, root, { agent: agentName(e.agent), command: String(e.input?.command ?? ""),
+      const call = { agent: agentName(e.agent), command: String(e.input?.command ?? ""),
         workdir: e.input?.workdir, session: e.sessionID, dir: () => sessionDir(ctx, e.sessionID, root),
-        chat: () => ownerChat(ctx, e.sessionID) })
+        chat: () => ownerChat(ctx, e.sessionID), push: (one) => push(root, one) }
+      const why = await judge(table, root, call)
       if (why) throw new Error(refused(root, "git-guard", { tool: e.tool, role: agentName(e.agent), session: e.sessionID, input: e.input }, why))
+      if (call.runs) e.input.command = call.runs
     })
   },
 })

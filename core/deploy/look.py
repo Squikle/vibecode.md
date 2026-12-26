@@ -10,12 +10,15 @@ import shutil
 import sys
 import tarfile
 import tempfile
+import time
+from datetime import datetime
 from pathlib import Path
 
 import common
 
 KIT, CORE = "tools/kit/", "core/"  # the copy in a project, and where it comes from
 MANIFEST = KIT + "manifest.json"
+CLOCK_S = 15 * 60  # as `OLD` in `guard/alarm.js`
 TEMP = r"\.(.+)\.[0-9a-f]{8}\.tmp"  # what `common.write` leaves when it is killed
 CALL = f"{'python' if common.WIN else 'python3'} -I -X utf8 "
 MARK = b"// Written by `kit deploy`"  # how each stub begins
@@ -30,11 +33,12 @@ export default sign
 
 def status(project=None):
     top = enter(project or common.project())
+    own = next(releases(top), None) if is_kit(top) else None
     top = hidden(top) or top
     head = in_head(top)
     if man := on_disk(top) or committed(top):
         odd, paths = compare(top, man)
-        line = _against(_kit(), man)
+        line = _against(_kit(), man, own)
     elif is_kit(top):  # it runs `core/` as it stands
         odd, paths = [line[3:] for line in common.git("status", "--porcelain", "--", CORE, cwd=top).splitlines()], []
         line = f"KIT {common.read(top / CORE / 'VERSION').strip()} in sync"
@@ -45,8 +49,32 @@ def status(project=None):
         common.refuse(f"no kit in {top}", f"kit deploy {top}")
     late = [] if odd else unsaved(top, head, paths) + (extras(top, head) if man else [])
     print(f"KIT edited: {names(odd)}" if odd else f"KIT not committed: {names(late)}" if late else line)
-    dead = top == common.home() and unguarded()
+    for name, his in common.machines().items() if top == common.home() else ():
+        print(f"KIT the coordinator may set up {name}, by the owner's words of {his['at'][:10]}: \"{' '.join(his['words'].split())[:160]}\" (back: kit owner yes live.{name} --drop)", flush=True)
+    if man and top == common.home() and top.name == common.HIDDEN:
+        from deploy import changed
+        changed.show(top, odd)
+    dead = top == common.home() and _running()
     return 1 if odd or late or dead else 0
+
+
+def _running():
+    """What the open coding tool lacks, and since when the clock in it stands still. A look starts nothing, so a closed one is only named."""
+    try:
+        up = common.engine().runs()
+    except common.Refused as e:
+        print(f"kit: the guards were not looked at: {e}", file=sys.stderr)
+        return []
+    if not up:
+        print("KIT the coding tool is closed: its guards were not looked at, and the clock stands still until it is open again", flush=True)
+        return []
+    kit = common.work() / "kit"
+    with contextlib.suppress(OSError, ValueError, TypeError):
+        last = (common.read(kit / "state.json") or {}).get("last_ok")
+        since = datetime.fromisoformat(last).timestamp() if last else (kit / "source.json").stat().st_mtime  # that file: the last deploy here
+        if time.time() - since > CLOCK_S:
+            print(f"KIT clock {'stands still' if last else 'never ran'} since {datetime.fromtimestamp(since):%Y-%m-%d %H:%M}: kit tick once says what is wrong", flush=True)
+    return unguarded()
 
 
 def unguarded():
@@ -67,13 +95,13 @@ def unguarded():
     return gone
 
 
-def _against(kit, man):
-    """How a copy that equals its manifest stands to the kit. Only `in sync` and `behind` prove it to be a commit of the
-    kit's branch: whoever edits a file can write a manifest that fits."""
+def _against(kit, man, newest=None):
+    """How a copy that equals its manifest stands to the kit, or to its release `newest`. Only `in sync` and `behind` prove it to be a
+    commit of the kit's branch: whoever edits a file can write a manifest that fits."""
     version = man["version"]
     if why := _doubt(kit, man):
         return f"KIT {version} not proven: {why}"
-    tip = texts(kit, last := _last(kit, _branch(kit)))
+    tip = texts(kit, last := _last(kit, newest or _branch(kit)))
     if {path: hashed(text) for path, text in tip.items()} == man["files"]:
         return f"KIT {version} in sync"
     newest = tip["VERSION"].strip()
@@ -90,6 +118,18 @@ def _doubt(kit, man):
     if {path: hashed(text) for path, text in texts(kit, sha).items()} != man["files"]:
         return f"its files are not those of {sha[:7]}"
     return ""
+
+
+def foreign(top, commit, paths):
+    """Those of `paths` that are, at `commit`, not as a commit on the kit's branch has them. An update brings none."""
+    kit, man = _kit(), _manifest(ask(top, "show", f"{commit}:{MANIFEST}") or "")
+    if not man or _doubt(kit, man):
+        return paths
+    files, there = texts(kit, man["from"]), in_head(top, commit)
+    want = {**{KIT + path: text for path, text in files.items()}, **(loads := stubs(files, files.get("deploy/stub.js")))}
+    paths = [*paths, *(path for path in loads if MANIFEST in paths and path not in paths)]  # of a guard that is new, nothing stood there before
+    return [path for path in paths if path != MANIFEST and (
+        there.get(path) not in blobs(want[path].encode("utf-8")) if path in want else ask(top, "cat-file", "-e", f"{commit}:{path}") is not None)]
 
 
 def enter(project):
@@ -130,6 +170,23 @@ def mine(at, now=False):
 
 def is_kit(top):
     return (top / CORE / "deploy/stub.js").is_file()
+
+
+def releases(kit):
+    """The tags of its versions that hold `core/`, the newest first. A beta is none: those before 3.0.0 know no hidden folder. Nor is
+    a tag beside the kit's branch: nobody has merged that commit."""
+    for tag in common.git("tag", "--list", "v[0-9]*", "--merged", _branch(kit), "--sort=-v:refname", cwd=kit).split():
+        if re.fullmatch(r"v\d+(\.\d+)*", tag) and has(kit, f"refs/tags/{tag}", CORE + "kit.py"):
+            yield f"refs/tags/{tag}"
+
+
+def released(top, where):
+    """What `--from` may name for the kit's own repository: it works with a released copy, for its `core/` is what is being changed there."""
+    tags = list(releases(_kit() or top))
+    if (tag := f"refs/tags/{where}") in tags:
+        return tag
+    common.refuse(f"{top} is the kit itself: it takes a released copy only, not the core/ that is worked on there",
+                  f"--from {tags[0].rsplit('/', 1)[1]}" if tags else "name another project", 2)
 
 
 def ask(cwd, *args):
@@ -368,6 +425,11 @@ def _kit():
         return top
     path = Path((common.read(top / ".work/kit/source.json") or {}).get("path") or "/nowhere")
     return path if (path / ".git").exists() else None
+
+
+def own_kit(where):
+    """Is it the kit's clone of this machine, or a worktree of it? No folder named: a commit of that clone."""
+    return not where or not Path(where).is_dir() or bool(kit := _kit()) and common.main_tree(common.root(where)) == kit.resolve()
 
 
 def _branch(kit):

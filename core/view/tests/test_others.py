@@ -104,6 +104,46 @@ class Shapes(unittest.TestCase):
                            ({"pick": "not done", "choices": ["not done", "yes"]}, "It is **not done** until you say so. Or: yes.")):
             self.assertIn(says, now.page(facts.collect(**day.facts(asks=[{**one, **more}]))))
 
+    def test_a_question_stands_whole_on_the_page_and_in_its_pin(self):
+        """What each answer does, what waits for it, where more is to read and what to type: as `/whatsup` and `kit ask open` say it."""
+        one = {"n": 1, "batch": None, "by": "x", "ask": "Delete the old_logs?", "pick": "Keep", "done": False, "at": day.at("14:00"), "choices": ["Keep", "Delete"],
+               "effects": {"Keep": "nothing changes", "Delete": "2 GB are free."}, "holds": "the *look*", "open": "https://x.example/_(b)"}
+        for more, stands, by, first in (({}, "Went with **Keep**", "", " (our pick)"), ({"until": day.at("15:30")}, "Waits for you until 15:30, then goes on with **Keep**", " (until 15:30)", " (our pick)"),
+                                        ({"pick": "not done"}, "It is **not done** until you say so", "", "")):
+            with self.subTest(more):
+                f = facts.collect(**day.facts(asks=[{**one, **more}]))
+                typed = ['"1 ok"'] * bool(first) + ['"1 keep"'] * (not first) + ['"1 delete"']
+                self.assertIn("\n".join([r"- **Question 1: Delete the old\_logs?** Asked 14:00.", f"    - Keep{first} = nothing changes", "    - Delete = 2 GB are free.",
+                                         rf"    - {stands}. Waits for it: the \*look\*", "    - [More to read](<https://x.example/_(b)>)", f"    - Say {', '.join(typed)} or \"1 and your words\"\n"]), now.page(f))
+                self.assertEqual(pins.wanted(f)["question-1"][1], f"Question 1{by}: Delete the old_logs? Keep{first} = nothing changes. Delete = 2 GB are free. "
+                                 f"{'' if first else 'It is not done until you say so. '}Waits for it: the *look*. More to read: https://x.example/_(b)")
+        for long in ({"effects": {"Keep": "nothing changes " * 7, "Delete": "2 GB"}}, {"ask": "Delete the old logs " * 7 + "?", "until": day.at("15:30")}):       # half of it would hide what the last answer does
+            pin = pins.wanted(facts.collect(**day.facts(asks=[{**one, **long}])))["question-1"][1]
+            self.assertTrue(pin.startswith("Question 1") and pin.endswith("What each answer does: /whatsup or Now.md") and len(pin) <= pins.SHOWN and " = " not in pin, pin)
+
+    def test_what_waits_is_said_also_where_no_answers_are(self):
+        """A question that the kit asks by itself: the owner answers in their own words, and sees what stands still until then."""
+        one = {"n": 1, "batch": None, "by": None, "ask": "Do the settings hold?", "pick": "not done", "done": False, "at": day.at("14:00"), "holds": "Every *chat* here"}
+        for more, row, pin, told in (({}, r"It is **not done** until you say so. Waits for it: Every \*chat\* here.", "Question 1: Do the settings hold? Waits for it: Every *chat* here", "\n   not done\n   It is not done until the owner answers. Waits for it: Every *chat* here\n"),
+                                     ({"pick": "yes", "choices": ["yes", "no"], "holds": "none"}, "Went with **yes**. Or: no. Waits for it: nothing.", "Question 1: Do the settings hold? (yes / no) Waits for it: nothing", '\n   yes | no\n   The work goes on with "yes". Waits for it: nothing\n')):
+            with self.subTest(more):
+                f = facts.collect(**day.facts(asks=[{**one, **more}]))
+                self.assertIn(f"- **Question 1: Do the settings hold?** {row}\n", now.page(f))
+                self.assertEqual(pins.wanted(f)["question-1"][1], pin)
+                self.assertIn(told, data.told(data._plain(data.data(f))))
+        long = pins.wanted(facts.collect(**day.facts(asks=[{**one, "holds": "Every chat of this project " * 6}])))["question-1"][1]
+        self.assertTrue(long.startswith("Question 1") and long.endswith("… All of it: /whatsup or Now.md") and len(long) <= pins.SHOWN, long)
+
+    def test_in_words_nothing_is_there_to_try_before_it_is_merged(self):
+        for sessions, partial in (({}, False), ({"sessions": OSError("away")}, True)):
+            f = facts.collect(**day.facts(**sessions))
+            f["batches"] = [{**b, "try": b.get("try") or "Look at it"} for b in f["batches"]]
+            said = data.told(data._plain(data.data(f)))
+            self.assertIn("\nPut the finished jobs on the server? They are tested together, all green\n", said)      # what waits and is no question
+            self.assertEqual("\nmaybe more: a record cannot be read\n" in said, partial)
+            tries = said.partition("\nTO TRY (")[2].partition("\nAT WORK")[0]
+            self.assertEqual([b["title"] for b in f["batches"] if f"\n{b['title']}: " in tries], [b["title"] for b in f["batches"] if b.get("merged_at")])
+
     def test_a_role_that_need_alone_started_is_shown_with_its_cost(self):
         why = "`share-link`, `print-2`, `new-look` wait for it; about $4.10, the middle of its last 8 here"
         one = {"role": "architect", "title": "Look", "by_role": "coordinator", "at": day.at("14:00"), "result": ".work/plan/p/a.md", "at_work": True, "newer": None}
@@ -231,6 +271,11 @@ class Gathered(shop.Shop):
                 self.assertEqual(others.estimates(kept, [job(state)], eta, day.NOW), want)
         for clock, there in ((20, True), (18, False)):
             self.assertEqual(bool(others.estimates(first, [job("closed", merged={"at": day.at("12:00", clock)}, closed={})], None, day.NOW)), there)
+
+    def test_what_was_stopped_stands_under_stuck_alone(self):
+        self.put(".work/kit/watch.json", [{"key": key, "what": f"Seen: {key}", "since": None, "quiet_until": None, "why": None} for key in ("stopped-a", "main-red", "held-a-drop", "disk")])
+        self.view()
+        self.assertEqual([x in self.page() for x in ("Seen: stopped-a", "Seen: main-red", "Seen: held-a-drop", "Seen: disk")], [False, False, True, True])
 
     def test_kit_view_writes_them(self):
         self.batch("herbs", "Herb bed")

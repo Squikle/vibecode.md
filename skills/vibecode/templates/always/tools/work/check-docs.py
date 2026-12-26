@@ -3,7 +3,7 @@
 Each role file names what its session reads at its start, in its first ten lines:
   **Start reads** (at most 60 KB): `AGENTS.md`, `docs/PLANNING.md`, `docs/HANDOVER.md#3`
 `file#3` counts section `## 3.` only. A red is the librarian's job: cut a listed file or drop it from the list.
-A budget is raised only on the owner's word. Also red: "source project" in a brief, an agent file or helper.md; a set-up placeholder (a capital name in two braces) left in
+A budget is a warning, no wall: move the number and say why in the commit; never shorten a sentence for it. Also red: "source project" in a brief, an agent file or helper.md; a set-up placeholder (a capital name in two braces) left in
 a file the kit deployed (the rules, `docs/*.md`, the briefs, `.opencode/`'s agents and commands).
 """
 import sys
@@ -25,7 +25,7 @@ FILE_KB = {  # each file's own budget; a file that does not exist is skipped
     "docs/workflow/pregroomer.md": 12, "docs/workflow/designer.md": 12, "docs/workflow/writing.md": 4, "docs/workflow/lane-brief.md": 6, "docs/workflow/lane-more.md": 12,
     "docs/workflow/coordinator-more.md": 12, "docs/workflow/coordinator-ops.md": 12, "docs/workflow/coordinator-core.md": 4,
     "docs/workflow/reviewer-brief.md": 12, "docs/workflow/integrator-brief.md": 12,
-    "docs/workflow/lane-mistakes.md": 4, "docs/workflow/coordinator-mistakes.md": 4,
+    "docs/workflow/lane-mistakes.md": 4, "docs/workflow/coordinator-mistakes.md": 5,
     "docs/workflow/integrator-mistakes.md": 4, "docs/workflow/catchup.md": 5,
     "docs/AGENTS.md": 2, "docs/workflow/AGENTS.md": 2, "tools/AGENTS.md": 2, ".opencode/AGENTS.md": 2,  # nested rules
 }

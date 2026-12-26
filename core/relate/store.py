@@ -169,15 +169,15 @@ def place():
 
 
 def docs_folder(root):
-    """(`docs/`, its files when git does not see them: under `.work/`)"""
-    at = common.docs(top=root)
-    hidden = at.is_relative_to(common.work())
-    top = common.home() if hidden else root
-    return at.relative_to(top).as_posix() + "/", [p.relative_to(top).as_posix() for p in at.rglob("*.md")] if hidden else []
+    """(`docs/`, its files when the git of `root` does not see them: under `.work/`, or in the hidden folder beside the project's code)"""
+    at, own = common.docs(top=root), common.desk(root) == root
+    under = at.is_relative_to(common.work())
+    top = common.home() if under else root if own else common.place()
+    return at.relative_to(top).as_posix() + "/", [] if own and not under else [p.relative_to(top).as_posix() for p in at.rglob("*.md")]
 
 
 def graph_at(root, rev, kept):
-    """The graph of an old commit, not kept."""
+    """The graph of an old commit, not kept. Docs that the git of `root` does not see are those of today: `cli.TODAY` says so."""
     docs, hidden = docs_folder(root)
     return build(Tree(root, git_at(root), rev, hidden), kept, docs)
 

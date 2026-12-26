@@ -8,6 +8,7 @@ from datetime import datetime
 
 import common
 from branch import state
+from find.mask import mask
 from roles import roles
 from view import ask
 
@@ -15,6 +16,9 @@ ENDED_S = 60  # a turn ended this long ago, and the step it owed is not done: no
 QUIET_S = 15 * 60  # the same where that is not so sure: no session, a failed turn, the owner talks with it
 WAITS_S = 70 * 60  # a command of its own that runs this long, as a server that was left running, is no work
 HELD_S = 15 * 60  # "not now" is told after this long
+GAP_S = 15 * 60  # no look for this long: the machine slept, or the tick was dead
+REPEAT_S = 2 * 3600  # what still stands is told again after so long
+QUIET = f'What still stands comes again every {REPEAT_S // 3600} hours. Seen to: kit watch quiet <key> --until <date> --why "<reason>"'
 SETTLE_S = 60  # a gate or a ship started again shows in the records after a moment
 PASS = ("GREEN", "KNOWN-RED")
 
@@ -30,6 +34,7 @@ class Batches(list):
         self.acts, self.stopped = record["acts"], record["stopped"]
         self.engine, self.sessions, self.roles, self.trouble, self.away = None, {}, {}, {}, None
         self.main, self.main_head, self.asks = {}, None, []
+        self.chat = False  # not looked up yet (`coordinator`)
 
 
 def look(record, now, gap=False):
@@ -85,11 +90,18 @@ def free_gb():
     return shutil.disk_usage(common.home()).free / 1e9
 
 
-def coordinator(b):
-    """The newest open session of the default role that the owner started, or None."""
+def talks(b):
+    """The open sessions of the default role that the owner started, of the last day."""
     names = [name for name, role in b.roles.items() if role.get("default")]
-    found = [s for s in b.sessions.values() if s["role"] in names and not s["ours"] and not s["closed"]]
-    return max(found, key=lambda s: s["updated"])["id"] if found else None
+    return [s for s in b.sessions.values() if s["role"] in names and not s["ours"] and not s["closed"]]
+
+
+def coordinator(b):
+    """The open session of the default role that the owner started and wrote to last, or None. Looked up once a tick."""
+    if b.chat is not False:
+        return b.chat
+    b.chat = (ask.talks_in(b.engine, talks(b)) or {}).get("id")
+    return b.chat
 
 
 def waited(b, x):
@@ -119,14 +131,13 @@ def there(b, sid):
 def quiet_since(b, x):
     """Since when the role that owes batch `x` its next step stands still; None while it works, or waits on a command of
     its own or for the owner's answer. A step it owes only since a moment ago counts from then, and so do a message the tick
-    sent it and the end of such a wait."""
+    sent it, not one to another role, and the end of such a wait."""
     if not x["owes"]:
         return None
     wait = waited(b, x)
     if wait and wait[0] > b.now:
         return None
-    woken = [act["at"] for key, act in b.acts.items() if act["done"] and key.split(":")[0] in ("route", "start", "idle")
-             and key.split(":")[1:3] == [x["id"], x["mark"]]]
+    woken = [act["at"] for key, act in b.acts.items() if act["done"] and key.split(":")[1:3] == [x["id"], x["mark"]] and woke(key) == x["owes"][0]]
     since = max([*map(seconds, [x["since"], *woken]), wait[0] if wait else 0])
     session = b.sessions.get(b.engine.session_id(x["owes"][0], x["id"]))
     if not session or session["closed"]:
@@ -136,6 +147,12 @@ def quiet_since(b, x):
             or any(s["parent"] == session["id"] and s["busy"] for s in b.sessions.values()):
         return None
     return max(since, seconds(idle))
+
+
+def woke(key):
+    """The role that the act of this key set to work, or None."""
+    rule, _, _, what, *_ = [*key.split(":"), ""]
+    return {"route": "builder", "start": what, "idle": state.OWES.get(what, (None,))[0]}.get(rule)
 
 
 def stands_still(b, x):
@@ -256,9 +273,9 @@ def held(b):
         rule, name, mark = key.split(":")[:3]
         x = by_id.get(name)
         if act["done"] or not act["not_now"] or (b.main["running"] if name == "main" else not x or
-                x["state"] != act["state"] or not at_mark(x, rule, mark) or rule == "merge" and not may_merge(b, x)):
+                x["state"] != act["state"] or not at_mark(x, rule, mark) or rule == "merge" and x["state"] != "merged" and not may_merge(b, x)):
             continue
-        if rule == "merge":
+        if rule == "merge" and x["state"] != "merged":
             merges.append((act["not_now"], act["what"]))
         else:
             out[f"breaker:{name}:{mark}:not-now-{rule}"] = act["not_now"], (
@@ -271,6 +288,11 @@ def held(b):
             f"main cannot take {len(merges)} batch{'es' * (len(merges) > 1)} since {clock(since, b.now)}: {why}. "
             f"{'Have its session commit it; discard nothing. ' * commit}The merge then goes through by itself")
     return out
+
+
+def plain(text):
+    """Words that are not the kit's, as a file's name or the last line of a log, for a message: on one line, without what looks like a password."""
+    return " ".join("".join(x if x.isprintable() else " " for x in mask(text)).split())
 
 
 def some(names, most=5):

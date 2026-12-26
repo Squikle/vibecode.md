@@ -14,6 +14,7 @@ LISTS = ".kit/known-reds.json", ".kit/blind-ok.json"  # what the gate lets pass
 BESIDE = "prove", "pack", "walk"  # in this order: the pack holds what `prove` found
 PARTS = {"prove": "pack"}  # the part that brings a command, when it has another name
 BESIDE_S = 2 * 3600
+LESS = r"less\s*:\s*\S"  # behind the arrow of a test that is still there
 
 
 def ready(batch: str) -> int:
@@ -24,7 +25,6 @@ def ready(batch: str) -> int:
         common.refuse(f"{batch} is {b['below']}", f"kit batch {batch}")
     with common.lock(f"ready-{batch}"):
         tree = Path(b["tree"])
-        _lessons(batch)
         base, head = _commits(batch, tree)
         report = _report(batch, tree)
         if wrong := to_try.fault(report, tree):
@@ -52,7 +52,7 @@ def ready(batch: str) -> int:
         level = _level(batch, head)
         if covers(report) and level["level"] == "quick":  # that other rows are done is a claim, and nobody would look at it
             level = _level(batch, head, "--raise", "read", "--why", "its report says that more rows are done with it")
-        if lost := unsaid(level, report):
+        if lost := unsaid(level, report) or thinner(base, head, report):
             common.refuse(*lost)
         notes(batch)
         sizes(tree)
@@ -62,12 +62,12 @@ def ready(batch: str) -> int:
         line = f"READY FOR REVIEW {batch} base={base[:12]} head={head[:12]}"
         old = common.read(shared.folder(batch) / "ready.json")
         said = records.report(shared.folder(batch))
-        new = {"id": batch, "base": base, "head": head, "round": 1 + len(verdicts(batch, "changes")), "at": shared.now(),
+        new = {"id": batch, "base": base, "head": head, "round": 1 + len(records.verdicts(batch, "changes")), **records.stamp(),
                "report": said}
         if again := bool(old) and (old["base"], old["head"]) == (base, head):  # the report may say something else now: it is in no commit
             answers = _again(batch, said != old.get("report"))
             if not answers:
-                new |= {key: old[key] for key in ("round", "at", "answers") if key in old}
+                new |= {key: old[key] for key in ("round", "at", "zone", "answers") if key in old}
             else:
                 new["answers"] = answers
             if new == old and b["below"] != "conflict":
@@ -105,6 +105,29 @@ def unsaid(level: dict, report: str) -> tuple[str, str] | None:
     return None
 
 
+def thinner(base: str, head: str, report: str) -> tuple[str, str] | None:
+    """(why, fix): a test that is still there and checks less, and the report says nothing of it."""
+    lines = {x for x, why in removed(report).items() if re.match(LESS, why, re.I)}
+    if lost := [f"{x}{f' ({said})' * bool(said)}" for x, said in less(base, head).items() if not lines & {x, x.partition("::")[2], x.rpartition("/")[2], x.rpartition("::")[2].rpartition(".")[2]}]:
+        return (f"checks less than before and not named: {shared.names(lost)}",
+                'put it back; or under "## Removed tests", for each: - <that test or file> -> less: <why>. The owner reads the why after the merge')
+    return None
+
+
+def less(base: str, head: str) -> dict[str, str]:
+    """{a test with fewer checks, or a test file with fewer cases in its tables: how many}. The cases of all changed test files are added up
+    first: one that only moved to another file is not gone. One out here and a new one there is seen by the reviewer alone."""
+    if not (common.HERE / "pack/reading.py").is_file():
+        return {}
+    from pack import change, reading
+    tests = [x for x in change.files(base, head) if reading.CODE.search(x) and reading.is_test(x)]
+    before, after = ({x: change.text(at, x) for x in tests} for at in (base, head))
+    was, now = ({x: reading.table_rows(text, x.endswith(".py")) for x, text in some.items()} for some in (before, after))
+    names = {y for text in after.values() for y in reading.test_names(text)}
+    fewer = [x for x in tests if now[x] < was[x] and (after[x] or names & {*reading.test_names(before[x])})] if sum(now.values()) < sum(was.values()) else []  # a file whose tests are all gone: they are asked for
+    return {**dict.fromkeys(reading.weakened(before, after), ""), **{x: f"{was[x]} cases before, {now[x] or 'none'} now" for x in fewer}}
+
+
 def _lists(head: str) -> list[str]:
     return shared.told("diff", "--name-only", f"{land.MAIN}...{head}", "--", *LISTS).splitlines()
 
@@ -140,7 +163,8 @@ def covers(report: str) -> list[str]:
 def allowed(level: dict, report: str) -> dict:
     """What stands in the record of the merge: why a test may be skipped, why code has none, and why the gate lets more pass."""
     lines, lists, bare = removed(report), said(report, "Gate lists"), said(report, "No test")
-    return {"skipped": [f"{x}: {lines[x].partition(':')[2].strip()}" for x in level.get("tests_skipped") or [] if x in lines],
+    return {"skipped": [f"{x}: {lines[x].partition(':')[2].strip()}" for x in level.get("tests_skipped") or [] if x in lines]
+            + [f"{x} checks less: {y.partition(':')[2].strip()}" for x, y in lines.items() if re.match(LESS, y, re.I)],
             "no_test": bare if bare and level.get("no_test") else None, "gate_lists": lists if lists and _lists(level["head"]) else None}
 
 
@@ -158,23 +182,9 @@ def notes(batch: str) -> None:
 
 def sizes(tree: Path) -> None:
     """Docs of this job over their limit: said to who may trim them, and no reason to stop."""
-    if shared.part("docs") and (tree / ".kit/docs.json").is_file():
+    if shared.part("docs") and (common.desk(tree) / ".kit/docs.json").is_file():
         if over := [x[4:].strip() for x in shared.kit("docs", "check", cwd=tree).stdout.splitlines() if x.startswith("over ")]:
             print(f"kit: over a limit, which stops nothing; the librarian's round trims it: {'; '.join(over)}", file=sys.stderr)
-
-
-def _lessons(batch: str) -> None:
-    """What went wrong at merges before and fits this job, told once to the one who can still act on it: code merges, and code reads
-    no lessons."""
-    if not shared.part("lesson") or (told := shared.folder(batch) / "lessons.txt").exists():
-        return
-    done = shared.kit("lesson", "for", "merge", "--job", batch)
-    if done.returncode:
-        print(f"kit: kit lesson for merge: {shared.said(done)}", file=sys.stderr)
-        return
-    common.write(told, done.stdout)
-    if (text := done.stdout.strip()) and not text.startswith("No lesson"):
-        print(f"What went wrong at merges before, look at it once for {batch}:\n{text}\n")
 
 
 def beside(batch: str, head: str) -> None:
@@ -188,7 +198,7 @@ def run_beside(batch: str, head: str) -> int:
         b = shared.need(batch)
         todo = to_try.steps(common.read(shared.folder(batch) / "report.md") or "")
         for name in BESIDE:
-            if name == "walk" and todo and to_try.NOTHING.match(todo[0]) or not shared.part(PARTS.get(name, name)):
+            if name == "walk" and (common.OF or todo and to_try.NOTHING.match(todo[0])) or not shared.part(PARTS.get(name, name)):
                 continue
             if shared.tip(b) != head:
                 return 0
@@ -215,12 +225,6 @@ def _again(batch: str, reworded: bool) -> int | None:
                       f"commit the fix. Is a finding wrong or the owner's choice: write why, and your pick, into "
                       f"{folder / 'report.md'}. Then kit ready {batch}")
     return n
-
-
-def verdicts(batch: str, verdict: str | None = None) -> list[dict]:
-    """The reviews on record, the oldest first."""
-    found = [common.read(p) for p in shared.folder(batch).glob("review-*.json") if re.fullmatch(r"review-\d+", p.stem)]
-    return sorted((x for x in found if verdict in (None, x["verdict"])), key=lambda x: x["n"])
 
 
 def gone(batch: str, head: str) -> dict[str, str]:
@@ -292,7 +296,7 @@ def _picks(batch: str) -> None:
     for a in common.read(common.work() / "kit" / "asks.json") or []:
         if a["batch"] == batch and not a["done"] and a["by"] == os.environ.get("OPENCODE_SESSION_ID"):
             print(f'kit: the page says of "{a["ask"]}" that you went with "{a["pick"]}"; no longer so: '
-                  f'kit ask {batch} "<the same question>" --pick "<what holds now>"')
+                  f'kit ask {batch} "<the same question>" --choice "<what holds now> = <what happens then>" --choice "<the other way> = <what happens then>" --holds "<what waits for the answer, or none>"')
 
 
 def _level(batch: str, head: str, *more) -> dict:

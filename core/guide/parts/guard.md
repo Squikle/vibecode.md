@@ -12,10 +12,11 @@ trouble: An agent is refused something harmless
 
 ## What it does for you
 
-- **Work is safe:** no wiping of edits, no forced push, no deleting outside the agent's own copy.
+- **Work is safe:** no wiping of edits, no forced push, a plain one only when your last word in the chat is exactly `push it` and the work is tested and reviewed, no deleting outside the agent's own copy.
 - **`main` is safe:** code gets in only through a tested and reviewed job.
-- **Secrets are hidden:** a key that a command prints does not show when the kit knows it or it looks like one, and no known login file is opened. A key typed in by hand or a renewed login can still show.
-- **Nothing leaves your machine:** no message, no upload, no comment.
+- **Secrets are hidden:** a key that a command prints does not show when the kit knows it or it looks like one, and no known login file is opened. It knows the keys you typed into OpenCode's own sign-in and the logins it renewed too. A password without a telling name beside it can still show.
+- **Nothing leaves your machine by the ways it knows:** no message, no upload, no comment. Not held: a file sent with `scp` or by a script ([Known faults](../known-faults.md), number 7).
+- **Nothing starts by itself behind your back:** no agent writes a start-up entry, a scheduled task or a shell profile, and the usual ways to fetch a program and run it at once are closed (`npx <tool>`, `uvx`, `pnpm dlx`, `npm create`). A tool that the project has runs with `npx --no <tool>`. In your own chat all of it goes.
 - **It says what needs a review.** Every change of yours does, a text too. Only an update of the kit itself goes in without a second one.
 
 ## When it goes wrong
@@ -24,7 +25,12 @@ trouble: An agent is refused something harmless
 |---|---|
 | An agent is refused | a line `gate: <why>; fix: <what to do>` in its chat. It takes the other way by itself |
 | Something harmless is refused | it happens now and then. The agent finds another way. Tell the coordinator if it keeps coming |
+| With `mails` on `noreply` a push from your fork is refused for commits of others | the fork is behind the project it came from. Bring it level on the server first ("Sync fork" on GitHub), then push again. Do not write their commits anew |
+| `mails` is on `noreply`, and git's hooks lie among the project's files, as with husky | no push is held back; `Now.md` says so under **Stuck**. Before a push look yourself: `git log --format="%h %an %ae %cn %ce" HEAD --not --remotes` |
+| `mails` is on `noreply`, and your git has a global `core.hooksPath` | no push is held back; `Now.md` says so under **Stuck**: that folder is for all your projects, so nothing goes in. For this project alone: `git -C "<project>" config core.hooksPath "<project>/.git/hooks"`, then restart the coding tool. The hooks in your global folder no longer run in this project |
+| `mails` is on `noreply`, and another tool wrote `.git/hooks/pre-push` anew | no push is held back; `Now.md` says so under **Stuck**. If `.git/hooks/pre-push.main-chained` is that tool's older hook, delete it, then restart the coding tool: the check is back, and the tool's new hook runs first |
 | A guard does not load | `Now.md` names it under **Stuck**, and no new work starts. Restart OpenCode |
+| OpenCode or vibecode is new, and `Now.md` says "walls not checked yet" | type `/audit security`: first a free check of about 5 minutes, then it asks whether the security role looks closer, for about $1. Until then work goes on |
 | You want to do it yourself | use your own terminal: [what is refused there](../daily-use.md#in-your-own-terminal). OpenCode's own `build` chat is freer too |
 
 **What it is not:** a wall against someone who wants to get past it. It stops slips, not intent. A script can still delete files, and in rare cases an agent can still commit on `main` by accident: [Known faults](../known-faults.md), number 4.

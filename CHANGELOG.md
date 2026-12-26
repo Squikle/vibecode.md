@@ -1,5 +1,9 @@
 # Changelog
 
+**From v3.0.0 to [v3.1.0](#v310)? Tell the owner before it starts: run nothing heavy on this computer until the update is in.** v3.0.0 cuts the
+update's tests at 120 minutes, begins once more by itself without a word, and tells its coordinator only when they are lost a second time. In
+our try, on a busy computer, they were cut at 125 of 135 files. The tests can take an hour or more.
+
 **Asked to update a project? [UPDATE.md](UPDATE.md) is the way:** from the older kit to the new one, `core/`. What follows renews the older kit only.
 
 Versions are git tags on this repository. To upgrade a project: `deploy.py upgrade` and `status` ([README, Upgrade](README.md#upgrade)).
@@ -1408,6 +1412,172 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## v3.1.0
+
+For the owner in plain words: [What changed](core/guide/what-changed.md). The entries are about the new kit, `core/`, and the
+`vibecode` command. In the older kit only a few texts changed, how its git hook reads a push and how its
+tools ask OpenCode.
+
+### New in it
+
+- **The owner's open messages come back whole after a chat was shortened,** as many as fit into 40,000 characters;
+  the rest stands in `.work/kit/open-words.md`. v3.0.0 kept 8,000 characters, 400 of each message.
+- **A chat that the owner opens on the coordinator, or on another role, holds the goal and the core values from its first message on.** In v3.0.0
+  each order had them, and such a chat only once it was shortened.
+- **A copy of the notes every 30 minutes** (`kit backup`), into `~/.vibecode-notes/` in the owner's home, on the same disk, with
+  known keys blanked. On by default. Off: `kit owner set backup no`. A private repository on top: `kit owner set backup <address>`.
+- **No agent opens a pop-up any more** (the tool `question`): one that waits for a click held the whole chat. A question comes as a message.
+- **"push it", typed by the owner and nothing else in that message,** lets the coordinator make one plain `git push` of what is
+  tested, reviewed and without a key. Where OpenCode does not show what waits in a chat, or who wrote it (`opencode mini`),
+  that does not count, and the refusal gives the owner the line to push it themselves.
+- **No new job goes in without a review unless the owner says so:** `kit merge --unreviewed` needs the owner's words for that job. Taking
+  back one whole merge of the last 50, when it does harm and nothing changed its files since, needs none, unless it brought a test or a rule
+  for agents, changed the kit's core with the owner's yes, deleted, moved or emptied a file, or had put one back to what it once was.
+- **A change of vibecode's own files in a project waits for the owner's yes,** and `kit status` lists it (`CORE`). A yes counts for the
+  jobs that the message right before it named, and only when it is a clear one: "no", "wait" or "yes, but" lets nothing in. Once
+  they were asked about a job, `let <job> in`, alone in a message, counts at any time; for a role's model `put the <role> on <model>` does. A role file in `.opencode/mode/`, `modes/` or `agent/` counts as such a change: OpenCode reads it too.
+- **Changed: a core value of the project's own no longer wins over one of the kit's.** What stands under `## Core values` in
+  `.work/goal.md` adds to them. In v3.0.0 it won where the two clashed, and roles can write that page. The owner's words in the
+  chat still win.
+- **An open pull request can be told to the coordinator within the hour,** by its number and author: until now it stood unseen until somebody
+  typed `kit pulls`. Off until the owner says so (`kit pulls hourly on`): then their own `gh`, where it is signed in, asks GitHub once an hour for the open
+  ones of `origin`. Nothing is taken by it.
+  When GitHub stops to answer for a day, that is said once.
+- **The role `security`,** called for a changed guard, by a release and by `/audit security`. `Now.md` says when the guards were not
+  tried yet on this OpenCode.
+- **`kit restart`:** on the owner's word OpenCode is restarted from outside, and everybody goes on where they stood.
+- **A question to the owner says what each answer does** and what waits for it. Five questions tell an agent what waits for a
+  yes, what goes on after an hour and what it just does.
+- **The first box of the README** puts the `vibecode` command in place, and with it the new kit. Until now it led to the older one.
+- **A clear wish that one builder can do** skips the long planning.
+- **An agent without a sign of life is told to the coordinator after 12 minutes,** not only shown on the page after 70.
+- **What still stands is told to the coordinator again every two hours,** stopped jobs with it, all in one message, until it is over or
+  marked: `kit watch quiet <key> --until <date> --why "<reason>"`. Not what the owner stopped. v3.0.0 told each once, so it could stand unseen.
+- **A problem of the kit itself comes again every two hours too:** a rule that broke, the page that is not made, the copy of the notes that comes to nothing.
+- **A start of the owner's app that failed after a merge is told to the coordinator,** with why, and again every two hours. v3.0.0 told nobody.
+- **A password in what your app, a deploy or a test prints no longer goes on into a chat** with the last line of its log: `kit app status`, a test run, a
+  walk, a ship and the messages show `<masked>` for what looks like one. The log files themselves stay as they are.
+- **An open edit in `.vibecode`, where the docs lie, is told as one in the project's folder is.** v3.0.0 looked at the project's folder alone.
+- **A model that is gone no longer stops a role:** the nearest older one of the same provider stands in, never a stronger
+  one, and the chat says so. At a subscription it may count up to 25 % more.
+- **The add-ons `/todo`, `/pacer` and `/polish` work in a project's chats.** New is `now`, the pop-up `/whatsup`:
+  `vibecode addons install now`.
+- **`vibecode` opens the coordinator's last chat;** `vibecode --new` begins a new one.
+
+### Guards
+
+- **Keys typed into OpenCode's own sign-in, keys in its settings and renewed logins** are hidden from a chat by their value.
+- **Of a plug-in that the owner's settings name by a web address, only the host is shown.** v3.0.0 printed the address when it came into a
+  project, and a key in its path could stand in the chat.
+- **The ways to fetch a program and run it in one step are closed to agents:** `npx <tool>`, `npm exec`, `bunx`, `uvx`, `pipx run`,
+  `uv tool run`, `uv run --with`, `dlx` and `create` of `npm`, `pnpm`, `yarn` and `bun`, and their like of `deno`, `go` and `dotnet`.
+  An installed one runs with `npx --no <tool>`, and so do the project's own commands (`npm run`, `uv run`). So no agent begins a
+  project with `npm create` any more; the owner's own chat may.
+- **No agent writes what starts by itself:** a start-up entry, a scheduled task, a shell profile.
+- **On Windows a path written as `/c/...` is read as `C:/...` by each guard,** in a command, in a file tool and as the folder of a shell call.
+  In v3.0.0 an agent could commit on `main` that way, write over a guard's own file and print a `.env`, for OpenCode takes such a path
+  in every shell. In Git Bash a commit or merge in any other folder that begins with `/` is refused. On every system the plain forms of
+  the same way past by `env -C <folder> git ...`, `CDPATH` and bash's `$'...'` are closed.
+- **A project's own settings run nothing unasked:** where its `opencode.json` sets more than a few harmless things, `vibecode`
+  shows them and asks once before it opens the project.
+- **The timer starts none of the kit's own files that a pull changed,** and the next message says which.
+- **One machine that the owner names** (`kit owner yes live.<machine>`): there the coordinator may set things up.
+- **Where vibecode itself is built, a reviewer mends nothing small by itself any more** in its code or in a text that agents work by: that
+  goes back to the builder, for nobody would read it. In other projects this holds only for a job on `.vibecode` itself.
+- **A project may hold back private mail addresses in a push** (`"mails": "noreply"`). Off until set.
+- **Where the owner gets a line to push finished work by hand,** it says first in which files a password or key may stand.
+- **`kit gate ship`, and publishing by itself, stop** at a file such as `prod.env` or a key in a line, as `kit send` and "push it" do; one that
+  holds no secret the owner pushes by hand. A new or changed `.env.example` stops a publish too: when its values are made up, the owner
+  pushes it by hand, and the same `kit gate ship` once more does the rest, such as the deploy.
+
+### Mended
+
+- **A project's own timed job, such as a backup, is no longer called carried over at the move from the older kit.** v3.0.0 had it written into
+  `.kit/jobs.json`, which nothing runs, so it stopped without a word. The look names it now under what you lose, with its times and its
+  script, and you are asked whether it gets a timer of its own. Moved with v3.0.0? Look for that file: [UPDATE.md](UPDATE.md), at the top.
+- **The vault shows what a preview runs.** Its table "Merged + preview" held only what is on `main`: it looked for the jobs under names that
+  the kit's preview does not write.
+- **A chore that agents do by hand again and again is told by itself again.** The older kit did that once a day; v3.0.0 showed it only to who typed
+  `kit habits routines`. Your coordinator hears of the three dearest now, each once until it happens twice as often.
+- **A case taken out of a test's table, or a check out of a test that keeps its name, is named in the job's report again.** The older kit refused
+  a job that did not say so, v3.0.0 showed it to the reviewer alone. After the merge your coordinator tells you which, and why.
+- **Git hooks stay out of a folder that several projects share.** v3.0.0 wrote its own there, and git then refused merges on
+  `main` in all of them. They are taken out at the next start in a project that has v3.1.0.
+- **A job that changes `.vibecode/tools/kit` can be merged:** 14 of the kit's own tests were always red there.
+- **A slow OpenCode is left alone.** v3.0.0 asked through `opencode api`, which ends a server that gives no answer for about 6 seconds and
+  starts another: every chat and command at work was cut. The kit asks the server itself now, and `vibecode addons` and the older kit's
+  tools name its address.
+- **The clock runs with Git's bash as the shell in OpenCode's settings too.** Its line was an error there every 5 minutes, so no work
+  went on by itself and nobody was told why. With `cmd` there it still does not run. The next update writes the line anew. The one of
+  `vibecode addons install metrics` had the same fault: type that once more.
+- **`vibecode light --grow` tells the new coordinator of the card.** It ended with an error at that last step, and left two files uncommitted.
+- **The guards hold OpenCode up far less:** at each edit and at some git commands all of it waited until git had answered them.
+- **A test file of the kit started by hand inside a project** (`selftest.py <file>`, or python on the file) no longer puts the tests' made-up
+  settings over the project's `.kit/kit.json`: by `selftest.py` it runs in a copy, and another start that would write into the project is
+  refused with the line to use. `kit selftest` started from a git hook no longer commits its copy into the owner's repository.
+- **The end of a job loses no commit without a word.** A commit that its builder had taken back, or had made beside the work, went with the
+  job's folder: it is kept now, and the coordinator is told. What is kept of a job lies in `.work/kit/kept/`, where no agent may delete; what
+  v3.0.0 kept in `.work/<job>/` moves there at the next `kit drop`. `kit drop --dead` goes on past a folder that git cannot read.
+- **No agent is told any more to save a rule after a mistake,** and none gets old lessons at its start. The record stays.
+- **No agent deletes in the vault** (`.work/vault/`): the owner's notes and their history lie there. v3.0.0 let each role do it.
+- **With two coordinator chats open, news and questions go to the one the owner wrote to last,** and `vibecode` opens that one. In v3.0.0
+  they went to the chat that moved last, so an old one that moved once got all that followed. Does the other one still have work running,
+  both chats are told once, and `Now.md` says under "Waits on you" which one gets the news. An old chat that only stands open is no conflict.
+- **What the owner is told to try can be pasted into any terminal:** `kit ready` refuses a command with a relative path that names no folder
+  in full. The older kit did so too; v3.0.0 let it through.
+- **The number:** `kit status` and `kit deploy` say the release's. v3.0.0 said 0.1.0.
+
+### To take it
+
+- **The license changes with this version:** from MIT to PolyForm Shield 1.0.0 with one more permission. Using it stays free, also at
+  work, and so does changing your copy. New: nobody may offer a product that competes with vibecode.md, made out of it or with it, not
+  even for free. Releases that were published with the MIT License stay under it, version 3.0.0 among them, so who does not want this
+  stays on v3.0.0. The terms: [LICENSE](LICENSE).
+- **By the owner's sentence "upgrade vibecode"** ([UPDATE.md](UPDATE.md)), from the older kit and from v3.0.0. From v3.0.0 it is one job, tested and
+  merged like any other. How long its tests may take stands at the [top](#changelog).
+- **The next `vibecode` in the project may ask once in the terminal** whether the owner set it up there themselves. Where the
+  project's `opencode.json` sets more than a few harmless things, no chat of the kit starts before that.
+- **A project's own role called `security`** needs another name first, in `.kit/kit.json` and as `.kit/briefs/<name>.md`. Else the update stops and
+  says so.
+- **v3.0.0's own code writes the report of that job.** The reviewer may ask for more in it than stands there. Nobody else has
+  the job in hand, so the coordinator is told after some minutes and mends the report.
+
+### Known
+
+All of them: [Known faults](core/guide/known-faults.md). For who works on the kit or wants to know what the guards do not hold:
+
+- **A script gets past the guards:** it can commit on `main`, send a file away, write over a settings file, or post into a chat
+  in the form of what the owner types. As in v3.0.0.
+- **A commit behind `cd` into a pattern** (`cd ../lan*`) passes the guard of `main` unread. As in v3.0.0.
+- **The yes to a change of vibecode's own files** leans on the reviewer, who says whether the change is one. In a project it counts
+  for the file, not for its very text. A line in a project's own `AGENTS.md` or `goal.md` is not held by it, nor where vibecode is
+  built the texts outside `core/`. After a yes the merge stops at whatever the
+  owner wrote later and shows it; whether that is a "no", the coordinator reads, not code. A "no" in other words beside an "ok" or a "yes"
+  ("ok, that is a mess") still counts as a yes when an agent quotes it as one. So does a yes to one number of several ("yes to 1"), for each
+  job that this question named. The kit prints the whole message.
+- **What a job took out can come back unread** when that job is taken back as harm. The kit sees it only where the file stood again just as it
+  did before that line came, not where the line was there from the start, was moved in from another file, or
+  other lines had changed too. A rule file for agents and a job
+  with the owner's yes to a change of the core always wait. The coordinator is told to tell the owner.
+- **Not every "the owner said yes" between agents is checked.** A command that wants the owner's words looks them up in their chats; what
+  one agent writes to another is not looked up, and the other may believe it.
+- **A project whose files of vibecode were changed cannot take an update yet,** also where the change went in by a job and the owner's yes:
+  `kit deploy` refuses with `changed by hand`. Take the change back first.
+- **`kit pull` is only for `ship` on `request`.** On the default, `hand`, it refuses to run and names `git pull --ff-only`, which does not
+  look whether a commit touches `.vibecode`.
+- **An agent may offer a way that the project had ruled out.** The question does not always say so.
+- **A plain `build` chat of OpenCode** can wait in OpenCode's own window for a permission. The kit does not see that.
+- **Ways to fetch a program that stay open:** a download that goes into a shell (`curl .. | sh`), fetching first and running in a second
+  step, installing (`npm install -g`, `pip install`, `cargo install`, `winget`, `brew`), `docker run`, `nix run`, and a script that does it.
+- **A guard's file in `.opencode/plugins/` that is broken by hand** leaves that guard out after the next start of OpenCode.
+  `kit status` says so, no chat does. As in v3.0.0.
+- **One login of over 400 letters,** printed in pieces of 12 to 28 letters, shows more of itself than in v3.0.0.
+- **With the add-on `/polish` on,** what the owner types in a project's chat goes to its small cloud model first, where the chat
+  runs on a provider that the add-on names. v3.0.0 kept it out of a project's chats.
+- **With the add-on `/pacer` installed,** the plan's usage is read every 5 minutes, also while pacing is off.
+- **A question of the owner that was answered in the chat** can stay among their open messages until two agents say it is done.
+- **How fast it is and what a job costs** was not measured against v3.0.0.
+
 ## v3.0.0
 
 **The new kit, `core/`, is the one to take.** For the owner in plain words: [What changed](core/guide/what-changed.md).
@@ -1415,11 +1585,11 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
 - **A project of the older kit moves by one sentence to its coordinator, "upgrade vibecode"** ([UPDATE.md](UPDATE.md),
   [move.md](core/guide/move.md)): it looks, asks one question, puts the new kit in and cleans up in one commit.
 - **The kit lies in one hidden folder, `.vibecode`,** with a git of its own; the project's git passes over it. Plans and
-  lessons lie there too, on this one disk: a copy of them on a server comes with the first update.
+  lessons lie there too, on this one disk: a copy of them in the home folder came with v3.1.0.
 - **Plain code starts, tests, reviews and lands the jobs,** reminds an agent that stopped too early, and ends a job that
   stands still. `Now.md` shows how things stand.
 - **A key that a command prints is hidden** (`core/guard/key-wall.js`), when the kit knows it or it looks like one. One
-  typed in by hand or a renewed login can still show; that comes with the first update. The read tool and a search open
+  typed in by hand or a renewed login could still show; both are hidden since v3.1.0. The read tool and a search open
   no known login file; a script still can.
 - **A hidden folder that came with somebody else's project** opens only after the owner's yes at the keyboard.
 - **The kit's git hooks read paths their own way:** each commit of docs that the kit made itself in the hidden folder was

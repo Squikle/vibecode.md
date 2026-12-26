@@ -24,6 +24,19 @@ def keep(n, **what):
         common.write(_path(), {**have, str(n): {**(have.get(str(n)) or {}), **what}})
 
 
+def _hourly():
+    return common.work() / "kit" / "pulls-hourly.json"
+
+
+def hourly():
+    """Does the watch ask GitHub once an hour? Only where the owner turned it on, on this computer."""
+    return bool((common.read(_hourly()) or {}).get("on"))
+
+
+def turn(on, words=""):
+    common.write(_hourly(), {"on": on, "words": words, "at": shared.now()})
+
+
 def job(n, kept=None):
     """The job it was taken as, the last one. Not taken yet: the name of the first."""
     return ((of(n) if kept is None else kept).get("taken") or {}).get("job") or f"pull-{n}"

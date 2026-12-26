@@ -65,6 +65,23 @@ class Ship(unittest.TestCase):
                                   {"main": str(self.repo.root), "docs_only": ["docs/*"], "ship": ship})
         return line, gate_ship.exit_of_ship(line)
 
+    def test_an_app_on_this_machine_is_asked_past_the_proxy(self):
+        class Fine(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200), self.end_headers()
+
+            def log_message(self, *_):
+                pass
+        app, proxy = (http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fine) for _ in range(2))
+        for one in app, proxy:
+            threading.Thread(target=one.serve_forever, daemon=True).start()
+            self.addCleanup(one.server_close), self.addCleanup(one.shutdown)
+        dead = {"http_proxy": "http://127.0.0.1:9", "no_proxy": ""}
+        with mock.patch.dict(os.environ, dead), mock.patch.object(gate_ship.time, "sleep"):
+            gate_ship.healthy(f"http://127.0.0.1:{app.server_port}/health")
+        with mock.patch.dict(os.environ, {**dead, "http_proxy": f"http://127.0.0.1:{proxy.server_port}"}):
+            gate_ship.healthy("http://shop.example/health")  # another machine's address: the user's proxy knows the way
+
     @staticmethod
     def word(line: str) -> str:
         """`MOVED`, or `FAIL <step>`: the line up to its first colon, without `SHIP <sha8>`."""
@@ -211,7 +228,7 @@ class Ship(unittest.TestCase):
                                     [{"name": "unit"}])
                 path = self.json(self.m1)
                 path.write_text(text if isinstance(text, str) else json.dumps(text), encoding="utf-8")
-                os.utime(folder / "gate.pid", (path.stat().st_mtime - 9,) * 2)
+                os.utime(path, (path.stat().st_mtime + 9,) * 2)  # the later file; not the mark set back: this very process may be younger than 9 s
                 before = path.read_bytes()
                 config = {**core.DEFAULTS, "main": str(self.repo.root)}
                 said, shown = gate_ship.status(config, self.m1) if code else ("", 1)
@@ -445,6 +462,35 @@ class Ship(unittest.TestCase):
                 break
             time.sleep(0.1)
         self.assertEqual((kit / "walked").read_text(), "walk main")
+
+    def test_a_deploy_that_leaves_a_server_running(self):
+        """The ship waits for the command, not for what that started, which holds its output and lives on."""
+        server, start, went, gave_up, bad = (self.root / x for x in ("server.py", "start.py", "went", "gave-up", "bad"))
+        server.write_text(f"import os, time\nfor _ in range(600):\n    if os.path.exists({str(self.root / 'go')!r}):\n        open({str(went)!r}, 'w').close()\n        break\n"
+                          f"    time.sleep(0.1)\nelse:\n    open({str(gave_up)!r}, 'w').close()\n", encoding="utf-8")
+        start.write_text(f"import os, subprocess, sys\nif os.path.exists({str(bad)!r}):\n    print('step 1: building')\n    print('no room', file=sys.stderr if open({str(bad)!r}).read() else sys.stdout)\n    sys.exit(1)\n"
+                         f"subprocess.Popen([sys.executable, {str(server)!r}], stdout=sys.stdout, stderr=sys.stderr)\n", encoding="utf-8")
+        self.repo.git("checkout", "-q", "--detach", self.m1)
+        self.gated(self.m1, since=self.m0)
+        for said_as in "an error", "":  # what it prints else lands behind its error, as it holds that back; and one that prints all alike
+            bad.write_text(said_as)
+            with self.subTest(said_as):
+                line = self.ship(self.m1, deploy=f'"{sys.executable}" "{start}"')[0]
+                self.assertRegex(line, r"FAIL deploy: no room; it is in origin/main.*; all it said: .*deploy\.log, .*deploy\.err\.log$")
+                self.assertIn("step 1", Path(line.split("all it said: ")[1].split(", ")[0]).read_text())
+        away, key = self.root / "key.py", "postgres://shop:%s@db/shop" % "Zebr1aGnu4"
+        away.write_text(f"raise SystemExit('no room at {key}')", encoding="utf-8")
+        line = self.ship(self.m1, deploy=f'"{sys.executable}" "{away}"')[0]
+        self.assertRegex(line, "FAIL deploy: no room at postgres://shop:<masked>@db/shop")
+        bad.unlink()
+        line, code = self.ship(self.m1, deploy=f'"{sys.executable}" "{start}"')
+        self.assertEqual((code, gave_up.exists()), (0, False), line)
+        (self.root / "go").touch()
+        for _ in range(300):
+            if went.exists():
+                break
+            time.sleep(0.1)
+        self.assertTrue(went.exists(), "the ship ended what the deploy had started")
 
     def test_an_owed_deploy_goes_with_the_next_commit(self):
         """m2 changes documents only; without the deploy of m1 the site would stay without it."""

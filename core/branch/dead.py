@@ -111,7 +111,13 @@ class World:
         return self.trees + [{"path": None, "head": head, "branch": name, "locked": False} for name, (head, _) in self.tips.items() if name not in have]
 
     def kind(self, tree: dict) -> tuple[str, str]:
-        """(goes, look or stays, why)"""
+        """(goes, look or stays, why). One that git cannot read ends no list: it is a row of it."""
+        try:
+            return self._kind(tree)
+        except (common.Refused, OSError) as e:
+            return LOOK, f"it cannot be looked into: {getattr(e, 'why', e)}"
+
+    def _kind(self, tree: dict) -> tuple[str, str]:
         path, branch, head = Path(tree["path"]).resolve() if tree["path"] else None, tree["branch"], tree["head"]
         if why := self._kept(path, branch, tree["locked"]):
             return STAYS, why
@@ -202,14 +208,15 @@ def _sessions() -> list[tuple] | None:
         return None
 
 
-def alone(path: Path | None, branch: str | None) -> list[str]:
+def alone(path: Path | None, branch: str | None, held=()) -> list[str]:
     """Commits that only the log of this worktree's head or of this branch names, and these logs go with them: made off every
     branch, or taken back. One made anew is not meant: the log's next entry says that an amend or a rebase put another in its
-    place, or `main` has the very same patch. A time proves nothing. A merge has no patch to compare, so it is named."""
+    place, or `main` has the very same patch. A time proves nothing. A merge has no patch to compare, so it is named.
+    `held`: commits that are kept elsewhere, with all below them."""
     log, amended, rebased = {}, set(), set()
-    for ref, at in ([("HEAD", path)] if path else []) + [(f"refs/heads/{branch}", None)] * bool(branch):
+    for ref in [x for x in (path and _log_of(path), branch and f"refs/heads/{branch}") if x]:
         newer, seen = "", set()
-        for row in shared.told("log", "-g", "--format=%H %gs", ref, "--", cwd=at).splitlines():  # the newest first
+        for row in filter(None, shared.told("log", "-z", "-g", "--format=%H %gs", ref, "--").split("\0")):  # the newest first
             name, _, how = row.partition(" ")
             if name not in seen and (how_anew := ANEW.match(newer)):
                 (rebased if how_anew[1] else amended).add(name)
@@ -217,10 +224,25 @@ def alone(path: Path | None, branch: str | None) -> list[str]:
             log[name], newer = None, how
 
     def lost(names) -> list[str]:  # not by the head of this very worktree: it would hold itself
-        return [x for some in half._parts(names) for x in shared.told("rev-list", "--single-worktree", "--topo-order", *some, "--not", "--all").split()]
+        return [x for some in half._parts(names) for x in shared.told("rev-list", "--single-worktree", "--topo-order", *some, "--not", "--all", *held).split()]
     old = amended | set(lost(rebased))  # with those below it: a rebase replays them all, an amend none
     return [x[:12] for x in dict.fromkeys(lost(log)) if x in log and x not in old
-            and x in shared.told("rev-list", "--right-only", "--cherry-pick", f"{land.MAIN}...{x}").split()]
+            and all(x in shared.told("rev-list", "--right-only", "--cherry-pick", f"{y}...{x}").split() for y in (land.MAIN, *held))]
+
+
+def _log_of(path: Path) -> str | None:
+    """The name of the log of this worktree's head, in git's own record of it: that is there also when the folder is gone, or lost
+    its `.git`. None: git does not know the worktree, so there is no log either."""
+    for file in Path(shared.told("rev-parse", "--path-format=absolute", "--git-common-dir").strip()).glob("worktrees/*/gitdir"):
+        try:
+            where = file.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:  # that one went just now
+            continue
+        if (file.parent / where).parent.resolve() == path.resolve():
+            return f"worktrees/{file.parent.name}/HEAD"
+    if drop._registered(path):
+        common.refuse(f"git knows {path}, but not where its log is", "look at it: git worktree list")
+    return None
 
 
 def _holds(path: Path | None, branch: str | None, head: str) -> str:

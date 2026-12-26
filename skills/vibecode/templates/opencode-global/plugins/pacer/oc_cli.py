@@ -10,11 +10,14 @@ kit script that runs `opencode` to `which()`, and the pacer's copy (beside pacer
 project) equal to this file.
 """
 import functools
+import json
 import os
 import pathlib
 import re
 import shutil
+import socket
 import subprocess
+from urllib.parse import urlsplit
 
 NAMES = ("opencode", "opencode.cmd", "opencode.exe", "opencode.bat") if os.name == "nt" else ("opencode",)
 NOT_SERVER = ("opencode-pty",)  # a session's shell host: the server is above it
@@ -125,6 +128,37 @@ def opencode() -> str | None:
         real = pathlib.Path(exe).parent / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe"
         exe = str(real) if real.is_file() else exe
     return exe
+
+
+def api(exe, table=None) -> tuple[list[str], dict | None]:
+    """How a tool starts `opencode api`: its first words and its environment (None: this one's). Without an address it
+    ENDS a server that gives no answer three times in 2 s each, with every session there, and starts another. So one
+    whose process lives is named by its address, and a slow one is only a call that failed. None lives: as before, it
+    starts one. The password goes by the environment, and only to an address of this machine."""
+    plain, state = ([exe, "api"], None), os.environ.get("XDG_STATE_HOME") or ""
+    if table is None and os.environ.get(SERVER_ENV) == "":
+        return plain
+    home = pathlib.Path(state) if os.path.isabs(state) else pathlib.Path.home() / ".local/state"
+    try:
+        there = json.loads((home / "opencode/service.json").read_text(encoding="utf-8"))
+        pid, at, word = int(there["pid"]), urlsplit(there["url"]), str(there.get("password") or "")
+        host, port = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(at.hostname, at.hostname) or "?", int(at.port)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):  # no background server was started here
+        return plain
+    table = processes() if table is None else table
+    if not table:
+        raise SystemExit("refused: the processes of this machine cannot be read now, and `opencode api` ends a server"
+                         " that is slow: try again")
+    if not re.split(r"[\\/]", table.get(pid, (0, ""))[1])[-1].lower().startswith("opencode"):  # the file outlived it
+        return plain
+    try:
+        with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as s:
+            s.bind((host, 0))
+    except OSError:
+        raise SystemExit(f"refused: OpenCode's service.json names an address of another machine ({host})") from None
+    env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")}
+    url = f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
+    return [exe, "api", "--server", url], {**env, "OPENCODE_PASSWORD": word}
 
 
 def lines() -> list[str]:

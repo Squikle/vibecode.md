@@ -34,20 +34,20 @@ def _alive(top):
     return git.is_dir() or (top / git.read_text(encoding="utf-8").split("gitdir:", 1)[1].strip()).exists()
 
 
-def _place(folder, main):
+def _place(folder, main, lanes):
     """Whose a folder is: "own", "other", of "none", "gone", or "broken" when its record or its `.git` is.
 
-    What stands under `<repository>-wt/` is a worktree, also when it was removed, unless another repository has it."""
+    What stands in one of the folders `lanes` is a worktree, also when it was removed, unless another repository has it."""
     if not folder or not isinstance(folder, str):
         return "broken"
-    lanes, lane = main / "jobs" if main.name == common.HIDDEN else Path(f"{main}-wt"), False
+    lane = False
     try:
         at = Path(folder).resolve()
-        lane = lanes in at.parents
+        lane = bool(lanes & {*at.parents})
         if common.main_tree(at) in (main, common.main_tree(common.place())):
             return "own"
         top = common.root(at)
-        return "own" if lane and not (lanes in top.parents and _alive(top)) else "other"
+        return "own" if lane and not (lanes & {*top.parents} and _alive(top)) else "other"
     except common.Refused:
         return "own" if lane else "none" if at.is_dir() else "gone"
     except (OSError, ValueError, IndexError):
@@ -58,7 +58,8 @@ def _own(rows, main):
     """The rows of this project's sessions, how many children were left out as nobody can tell whose they are, and the
     ids whose folder cannot be judged. A child that worked in a folder of no repository belongs to its parent; one in
     another repository never comes in."""
-    place = {folder: _place(folder, main) for folder in {r["directory"] for r in rows}}
+    lanes = common.engine().lanes()
+    place = {folder: _place(folder, main, lanes) for folder in {r["directory"] for r in rows}}
     by, verdict = {r["id"]: r for r in rows}, {}
 
     def of(sid, depth=0):

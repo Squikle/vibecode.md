@@ -96,7 +96,13 @@ def lane(folder, name, when):
 
 
 class Base(unittest.TestCase):
+    his = True  # the projects here are the owner's own, opened before; `Strangers` has the others
+
     def setUp(self):
+        if self.his:
+            before = mock.patch.object(cli, "stranger", lambda *a: 0)
+            before.start()
+            self.addCleanup(before.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name).resolve()
@@ -119,6 +125,103 @@ class Base(unittest.TestCase):
 
     def seat(self):
         return json.loads((self.folder / cli.SEAT).read_text(encoding="utf-8"))
+
+
+class Strangers(Base):
+    """A project that only looks like one of the older kit: `{}` in one file is enough for that, and there is no wall in it."""
+    his = False
+
+    def go(self, *argv, says="", env="opencode"):
+        """(exit code, was it asked, what ran but the look for the tool's version)"""
+        fake, out, ran = Fake(self.folder, versions=cli.ENVS), io.StringIO(), []
+
+        def run(cmd, *how, **more):
+            if cmd[1:] != ["--version"]:
+                ran.append(cmd)
+            return fake(cmd, *how, **more)
+        with mock.patch.object(cli, "run", run), mock.patch.object(cli.pathlib.Path, "cwd", return_value=self.folder), mock.patch.object(cli, "interactive", lambda: False), \
+                mock.patch("sys.stdin", io.StringIO(says)), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            rc = cli.main(list(argv))
+        return rc, "Open it? [y/N]" in out.getvalue(), ran
+
+    def test_nothing_starts_before_the_yes_and_it_is_asked_once(self):
+        for argv in (), ("--env", "opencode"), ("switch", "claude"), ("status",):
+            for file in ("tools/work/roles.json", "tools/work/kit.json", None):
+                if file is None and argv[:1] != ("--env",):
+                    continue  # without a kit: `set_up`, which asks by itself
+                with self.subTest(argv=argv, file=file):
+                    shutil.rmtree(self.folder / "tools", ignore_errors=True)
+                    (self.home / ".vibecode-projects.json").unlink(missing_ok=True)
+                    write(self.folder, "opencode.json", "{}")
+                    if file:
+                        write(self.folder, file, "{}")
+                    for says in "", "n\n", "\n":
+                        self.assertEqual(self.go(*argv, says=says), (1, True, []))
+                    self.assertTrue(self.go(*argv, says="y\n")[1])
+                    self.assertFalse(self.go(*argv)[1], "once")
+
+    def test_a_project_opened_behind_the_wall_is_asked_about_when_the_wall_is_gone(self):
+        """One pull can make `.vibecode` a file and bring a look-alike of the older kit. The start behind the wall was no yes to that."""
+        write(self.folder, ".vibecode/tools/kit/manifest.json", "{}")
+        with mock.patch.object(cli, "setup_new", return_value=mock.Mock(opens=lambda *a: 0, unfinished=lambda *a: False)):
+            self.assertEqual(self.go()[:2], (0, False))
+        self.assertEqual([*cli.projects().listed()], [str(self.folder)])  # the menu still has it
+        cli.projects().remember(self.home)  # another start keeps what the list says of this one
+        shutil.rmtree(self.folder / ".vibecode")
+        write(self.folder, ".vibecode", "x")
+        write(self.folder, "tools/work/roles.json", "{}")
+        self.assertEqual(self.go(says="n\n"), (1, True, []))
+        self.assertTrue(self.go(says="y\n")[1])
+        self.assertFalse(self.go()[1], "once")
+
+    def test_a_start_notes_each_listed_project_that_has_its_wall(self):
+        """v3.0.0 wrote no note, so a pull could take the wall of one before its first start by this `vibecode`."""
+        a, b, old, gone = (self.home / name for name in ("a", "b", "old", "gone"))
+        for at in a, b:
+            write(at, ".vibecode/tools/kit/manifest.json", "{}")
+        write(old, "tools/work/roles.json", "{}")
+        list_file = self.home / ".vibecode-projects.json"
+        rows = [{"path": str(at), "used": used} for at, used in ((b, 900), (gone, 800), (old, 700), (a, 600))]
+        list_file.write_text(json.dumps(rows), encoding="utf-8")
+        cli.projects().remember(a, now=1000, wall=True)
+        self.assertEqual(json.loads(list_file.read_text(encoding="utf-8")), [{**rows[3], "used": 1000, "wall": True}, {**rows[0], "wall": True}, *rows[1:3]])
+        shutil.rmtree(b / ".vibecode")
+        write(b, ".vibecode", "x")
+        write(b, "tools/work/roles.json", "{}")
+        for folder, says, want, words in ((b, "n\n", 1, True), (b, "y\n", 0, True), (b, "", 0, False), (old, "", 0, False)):
+            with self.subTest(folder.name, says=says), contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out), mock.patch("sys.stdin", io.StringIO(says)):
+                self.assertEqual(cli.stranger(folder), want)
+                self.assertEqual("The last start here was behind vibecode's wall, and `.vibecode` is gone now, maybe by a pull." in out.getvalue(), words)
+
+    def test_a_listed_project_that_does_not_answer_holds_no_start(self):
+        known, b, far, answer = cli.projects(), self.home / "b", self.home / "far", threading.Event()
+        self.addCleanup(answer.set)
+        write(b, ".vibecode/tools/kit/manifest.json", "{}")
+        list_file = self.home / ".vibecode-projects.json"
+        list_file.write_text(json.dumps([{"path": str(at), "used": 5} for at in (far, b)]), encoding="utf-8")
+        look = known.core_home
+        with mock.patch.object(known, "core_home", lambda at: answer.wait(9) if str(at) == str(far) else look(at)):
+            began = time.monotonic()
+            known.remember(self.folder, now=9)
+            self.assertLess(time.monotonic() - began, known.LOOK_S + 1)
+        self.assertEqual({r["path"]: r.get("wall") for r in json.loads(list_file.read_text(encoding="utf-8"))}, {str(self.folder): None, str(far): None, str(b): True})
+
+    def test_a_folder_that_only_may_be_on_the_new_core_is_asked_about_too(self):
+        """`kit owner open` lets tool servers and plug-ins pass, for the wall in the hidden folder denies them: here is none."""
+        def circle():
+            (self.folder / "tools/kit").mkdir(parents=True)
+            (self.folder / "tools/kit/manifest.json").symlink_to("manifest.json")
+        for name, make in ("a link in a circle", circle), ("a `.git` that leads nowhere", lambda: write(self.folder, ".git", "gitdir: nowhere\n")):
+            with self.subTest(name):
+                shutil.rmtree(self.folder / "tools", ignore_errors=True)
+                try:
+                    make()
+                except OSError:  # not everyone may make a link everywhere
+                    continue
+                for says in "", "n\n":
+                    self.assertEqual(self.go(says=says), (1, True, []))
+                self.assertTrue(self.go(says="y\n")[1])
+                (self.home / ".vibecode-projects.json").unlink(missing_ok=True)
 
 
 class Pick(Base):
@@ -168,8 +271,8 @@ class Project(Base):
             deploy_kit(folder, cli.ENVS)
             write(folder, cli.SEAT, json.dumps({"env": env}))
         self.new.mkdir()
-        self.set_up = mock.Mock(return_value=0)
-        new = mock.patch.object(cli, "setup_new", lambda: mock.Mock(set_up=self.set_up, unfinished=lambda *a: False))
+        self.set_up, self.shut = mock.Mock(return_value=0), 0
+        new = mock.patch.object(cli, "setup_new", lambda: mock.Mock(set_up=self.set_up, unfinished=lambda *a: False, opens=lambda *a: self.shut))
         new.start()
         self.addCleanup(new.stop)
 
@@ -290,6 +393,9 @@ class Project(Base):
         self.set_up.return_value = 1
         rc, out, fake = self.main(self.new, typed="3\n")
         self.assertEqual((rc, fake.deploys, fake.launches), (1, [], []), out)
+        self.set_up.return_value, self.shut = 0, 1  # set up, then the owner says no to settings that lie above the new folder
+        rc, out, fake = self.main(self.new, typed="3\n")
+        self.assertEqual((rc, fake.launches), (1, []), out)
 
     def test_a_light_card_is_told_of_between_the_set_up_and_the_chat(self):
         """`vibecode light --grow` runs then, and only then: not without a card of the kit, not after a refused set-up."""
@@ -788,7 +894,7 @@ class RealDeploy(unittest.TestCase):
                 fake.real = True
                 write(p, cli.SEAT, json.dumps({"env": "claude" if verb == "switch" else env}))
                 out = io.StringIO()
-                with mock.patch.object(cli, "run", fake), mock.patch.object(cli, "update_notice", lambda: None), \
+                with mock.patch.object(cli, "stranger", lambda *a: 0), mock.patch.object(cli, "run", fake), mock.patch.object(cli, "update_notice", lambda: None), \
                         mock.patch.object(cli.pathlib.Path, "cwd", return_value=p), contextlib.redirect_stdout(out), \
                         contextlib.redirect_stderr(out):
                     rc = cli.main(["switch", env] if verb == "switch" else ["--env", env])
@@ -887,6 +993,14 @@ class NewCore(Base):
                 self.assertEqual((rc, fake.launches), (1, []))
                 self.assertIn(cli.shown([sys.executable, "-I", "-X", "utf8", home / "tools/kit/kit.py", "status", project]), out)
         self.assertEqual(list(cli.projects().listed(self.home)), [str(project)])
+        # after a restart: the chat that heard `Merged: ...`, no empty new one beside it (smoke 2026-12-24)
+        now = lambda chat, at=home: json.dumps({"chat": chat, "folder": str(at)})
+        for said, argv, more in ((now("ses_0aB"), [], ["--session", "ses_0aB"]), (now("ses_0aB"), ["--new"], []), (now(None), [], []), (now("--auto"), [], []),
+                                 (now("ses_0aB", self.home), [], []), (now("ses_0aB", self.home / "gone"), [], []), ("{", [], []), ("[]", [], [])):
+            with self.subTest(said=said, argv=argv):
+                write(home, ".work/kit/now.json", said)
+                rc, out, fake = self.vibecode(project, argv)
+                self.assertEqual((rc, fake.launches), (0, [["opencode", str(home), *more]]), out)
 
     def test_a_folder_that_came_with_the_project_stays_shut(self):
         project = self.core("strange")
@@ -1021,6 +1135,23 @@ class NewCore(Base):
             for terminal in (False, True):
                 with self.subTest(argv=argv, terminal=terminal):
                     self.check(project, project / "src/deep", argv, want, starts, terminal)
+
+    def test_the_kits_own_clone_is_never_what_enter_takes(self):
+        """In a new home it stood first, and Enter opened it instead of the project (smoke 2026-12-24)."""
+        kit, new, other = self.folder / "a kit", self.folder / "cafe", self.folder / "old"
+        shutil.copytree(cli.HERE, kit / "machine/command", ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        deploy_kit(kit)
+        new.mkdir()
+        rows = lambda at: [r["name"] for r in cli.project_rows(at)]
+        with mock.patch.object(cli, "HERE", kit / "machine/command"):
+            os.chdir(new)
+            self.assertEqual(rows(new), ["cafe", "a kit"])
+            self.assertIsNone(cli.ask_project(cli.project_rows(new), ask=lambda _: ""))
+            self.assertEqual(cli.ask_project(cli.project_rows(new), ask=lambda _: "2"), Path(os.path.realpath(kit)))
+            deploy_kit(other)
+            self.assertEqual(rows(new), ["old", "cafe", "a kit"])
+            os.chdir(kit / "machine")
+            self.assertEqual(rows(kit / "machine")[0], "a kit")  # who stands in it wants it
 
     def test_it_is_in_the_project_list_and_a_pick_opens_it(self):
         app, new = self.folder / "app", self.core("new", old=True)

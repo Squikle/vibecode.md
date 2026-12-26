@@ -1,0 +1,64 @@
+# The tests of `core/` on GitHub's machines. Starts only for a branch `core-tests/...`, which `.github/core-tests/send.py` pushes: who may not
+# push here cannot start it, and a pull request does not. No secrets, nothing is written. `core-tests/macos-...` runs on macOS too.
+name: core tests
+on:
+  push:
+    branches: ["core-tests/**"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      parts: ${{ steps.plan.outputs.parts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.14"}
+      - run: python -I -X utf8 .github/core-tests/test_parts.py
+      - id: plan
+        run: python -I -X utf8 .github/core-tests/parts.py plan ${{ startsWith(github.ref_name, 'core-tests/macos-') && 'macos' || '' }} >> "$GITHUB_OUTPUT"
+  part:
+    needs: plan
+    name: ${{ matrix.system }}-${{ matrix.part }}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.14"}
+      - run: python -I -X utf8 .github/core-tests/parts.py run ${{ matrix.system }} ${{ matrix.part }} "$env:TEMP/done"
+        shell: pwsh # from Git Bash (MSYSTEM set, mingw64/bin first) git finds no `sh` once a test shortens the path
+        env: # Windows' own has a short name in it (RUNNER~1)
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TMPDIR: ${{ runner.temp }}
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.system }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/done/
+          if-no-files-found: error
+          retention-days: 1
+  result:
+    needs: [plan, part]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.14"}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {path: done, merge-multiple: true}
+      - run: python -I -X utf8 .github/core-tests/parts.py end done ${{ startsWith(github.ref_name, 'core-tests/macos-') && 'macos' || '' }}

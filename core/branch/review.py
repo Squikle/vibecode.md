@@ -5,8 +5,9 @@ import sys
 from pathlib import Path
 
 import common
-from branch import mend, shared
-from branch.ready import verdicts
+from branch import core_change, mend, records, shared
+from branch.records import verdicts
+from find.mask import mask
 from view import ask
 
 
@@ -22,6 +23,7 @@ def review(a) -> int:
     if not (text or "").strip():
         common.refuse(f"no text in {a.file}", "write the review there first")
     saw, unseen = (_said(text, name, a.file) for name in ("Looked at", "Not looked at"))
+    core = core_change.told([x for x in _lines(text, "Core") if x], a.file) if core_change.on_vibecode() else None
     here, me = shared.folder(a.id), os.environ.get("OPENCODE_SESSION_ID")
     with common.lock(f"review-{a.id}"):
         old = verdicts(a.id)
@@ -36,12 +38,12 @@ def review(a) -> int:
             if not file.exists():
                 common.write(file, text)
             level = common.read(here / "level.json")
-            at = shared.now()
+            when = records.stamp()
             common.write(here / f"review-{n}.json", {
                 "id": a.id, "n": n, "head": tip, "level": level["level"] if level and level["head"] == tip else None,
-                "verdict": a.verdict, "file": file.name, "at": at,
-                "by": me} | ({"base": b["ready"]["base"]} if b["ready"] and b["ready"]["head"] == tip else {}))
-            if lost := common.event("look", [f"look:{a.id}#{n}", f"job:{a.id}"], time=at, by=me and f"chat:{me}", to=a.verdict, commit=tip, saw=saw, unseen=unseen):
+                "verdict": a.verdict, "file": file.name, **when,
+                "by": me, **({"core": core} if core else {})} | ({"base": b["ready"]["base"]} if b["ready"] and b["ready"]["head"] == tip else {}))
+            if lost := common.event("look", [f"look:{a.id}#{n}", f"job:{a.id}"], time=when["at"], by=me and f"chat:{me}", to=a.verdict, commit=tip, saw=saw, unseen=unseen):
                 print(f"kit: {lost}", file=sys.stderr)
     ask.went_on(me)
     print(f"REVIEWED {a.id} {n} {a.verdict} head={tip[:12]}")
@@ -55,10 +57,21 @@ def review(a) -> int:
     return 0
 
 
+def _lines(text: str, name: str) -> list[str]:
+    """What the review says behind each `name:`, up to the end of that paragraph."""
+    found = re.findall(rf"^[ \t>*_#-]*{name}[*_ ]*:[*_]*(.*(?:\n(?![\W_]*(?:(?:not )?looked at|core[*_ ]*:))(?![ \t]*(?:[-*#>|]|\d+[.)])).*\S.*)*)", text, re.M | re.I)
+    return [" ".join(x.replace("`", "").split()) for x in found]
+
+
 def _said(text: str, name: str, file: str) -> list[str]:
-    """The parts that the review names after `Looked at:` or `Not looked at:`, up to the end of that paragraph."""
-    found = re.search(rf"^[ \t>*_#-]*{name}[*_ ]*:[*_]*(.*(?:\n(?![\W_]*(?:not )?looked at)(?![ \t]*(?:[-*#>|]|\d+[.)])).*\S.*)*)", text, re.M | re.I)
-    parts = [part for x in found[1].split(";") if (part := " ".join(x.replace("`", "").split()))] if found else []
+    """The parts that the review names after `Looked at:` or `Not looked at:`."""
+    parts = []
+    for x in next(iter(_lines(text, name)), "").split(";"):
+        if parts and x[:1].strip() and mask(whole := f"{parts[-1]};{x}") != whole:  # `password: a;b` is one password: the mask has to see it whole
+            parts[-1] = whole
+        else:
+            parts.append(x)
+    parts = [part for x in parts if (part := x.strip())]
     if not parts:
         common.refuse(f'no line "{name}:" in {file}', f'add it, parts with ";" between{", each with why" * name.startswith("Not")}: "{name}: nothing" is an answer')
     return [] if [x.lower().rstrip(".") for x in parts] == ["nothing"] else parts

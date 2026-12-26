@@ -114,13 +114,14 @@ class Real:
 
     @staticmethod
     def _api(*args: str, timeout: int) -> tuple[int, str]:
-        from oc_cli import opencode  # the binary, not npm's shim: a JSON body keeps its quotes
+        from oc_cli import api, opencode  # the binary, not npm's shim: a JSON body keeps its quotes
         exe = opencode()
         if not exe:
             return 1, "no `opencode` on PATH"
+        cmd, env = api(exe)  # a slow server is left alone
         try:
-            r = subprocess.run([exe, "api", *args], capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", timeout=timeout)
+            r = subprocess.run([*cmd, *args], capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=timeout, env=env)
             return r.returncode, r.stdout + r.stderr
         except (OSError, subprocess.SubprocessError) as e:
             return 1, str(e)

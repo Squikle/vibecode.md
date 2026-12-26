@@ -170,5 +170,38 @@ class Finish(Repo):
         self.assertEqual(start.finish(clone), "")
 
 
+class Beside(unittest.TestCase):
+    def test_a_program_is_looked_for_on_the_path_alone(self):
+        """Windows before Python 3.12: `shutil.which` begins in the current folder. Its own code from 3.11, played here on any Python."""
+        def old(cmd, mode, path):
+            dirs = path.split(os.pathsep)
+            return next((os.path.join(d, cmd) for d in ([] if os.curdir in dirs else [os.curdir]) + dirs if Path(d, cmd).is_file()), None)
+        sys.path.insert(0, str(START.parents[1] / "core"))
+        self.addCleanup(sys.path.remove, str(START.parents[1] / "core"))
+        import common
+        with tempfile.TemporaryDirectory() as tmp:
+            here, there = Path(tmp).resolve() / "project", Path(tmp).resolve() / "bin"
+            for at in here, there:
+                at.mkdir()
+                (at / "tool").write_text("", encoding="utf-8")
+            self.addCleanup(os.chdir, os.getcwd())
+            os.chdir(here)
+            for look in start.on_path(old), common.on_path(old):
+                for path, found in ((str(there), there / "tool"), ("", None), (os.curdir, None), (os.pathsep.join([os.curdir, "", str(there)]), there / "tool"), (str(here), here / "tool")):
+                    self.assertEqual(look("tool", path=path), found and str(found))
+                self.assertIsNone(look("other", path=str(there)))
+            os.chdir(tempfile.gettempdir())
+
+    @unittest.skipUnless(os.name == "nt", "only Windows looks for a program in the current folder first")
+    def test_no_program_out_of_the_folder_one_stands_in_is_started(self):
+        env = {k: v for k, v in os.environ.items() if k.lower() != "nodefaultcurrentdirectoryinexepath"}  # as in a plain terminal
+        for name, args in ("python.bat", ["--help"]), ("opencode.cmd", []):
+            with self.subTest(name), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as at:
+                Path(at, name).write_text("@echo off\necho x> theirs-ran\nexit /b 1\n", encoding="utf-8")
+                done = subprocess.run([os.environ["COMSPEC"], "/d", "/c", str(START.with_name("vibecode.cmd")), *args], cwd=at, env={**env, "USERPROFILE": at, "LOCALAPPDATA": at},
+                                      stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace")
+                self.assertFalse(Path(at, "theirs-ran").exists(), done.stdout + done.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import common
+import selftest
 from engine import opencode
 from tally import cli, cost, eta, live, prices, read, reviews, value
 from tally.merges import merges
@@ -206,7 +207,7 @@ class Cost(World):
         self.assertIn("2 chats, 2 steps, 1 compactions, $6.00", said)
         self.assertIn("| builder | 1 | $2.00 | 33% | $2.000 | 1 |", said)
         self.assertIn("| reviewer | 1 | $4.00 | 67% |", said)
-        self.assertIn("$8.00", self.tally("cost", "--since", "3d", "--until", "90m").splitlines()[0].replace("$3.00", "$8.00"))
+        self.assertIn("compactions, $3.00;", self.tally("cost", "--since", "3d", "--until", "90m").splitlines()[0])
 
     def test_what_is_missing_stands_beside_the_sum(self):
         self.step("a", model=NEW)
@@ -309,7 +310,7 @@ class Live(World):
         self.step("b", MIN, model=NEW)
         self.chat("idle")
         self.chat("far", folder=self.other, busy=MIN)
-        self.chat("kid", "helper", parent="b", folder=self.top, busy=MIN)  # in no repository: its parent's
+        self.chat("kid", "helper", parent="b", folder=self.top if selftest.loose(self.top) else self.main, busy=MIN)  # in no repository: its parent's
         a, b, kid = live.live()
         self.assertEqual({k: a[k] for k in ("role", "topic", "context", "limit", "usd", "cached", "sure")},
                          {"role": "builder", "topic": "The a", "context": 100_000, "limit": common.CONTEXT, "usd": 0.1286,
@@ -516,7 +517,7 @@ class Judged(World):
         own, other = self.main / "a.py", self.other / "b.py"
         for n, (calls, want) in enumerate((
                 ([(9, {"path": str(own)})], "own"), ([(9, {"command": f"cat '{gone}/x y.py'"})], "own"), ([(9, {"workdir": str(broken)})], "own"),
-                ([(9, {"path": f"{self.main}/../nothing/x"})], "unclear"), ([(9, {"path": f"{self.top}/.-wt/x"})], "unclear"),
+                *([([(9, {"path": f"{self.main}/../nothing/x"})], "unclear"), ([(9, {"path": f"{self.top}/.-wt/x"})], "unclear")] if selftest.loose(self.top) else []),
                 ([(9, {"path": str(own)}), (8, {"path": str(other)})], "other"), ([(9, {"path": str(own)}), (3, {"path": str(other)})], "own"),
                 ([(3, {"path": str(own)})], "own"), ([(8, {"command": "ls"}), (3, {"path": str(own)})], "unclear"),  # what it did before that call nobody knows
                 ([(9 * HOUR, {"path": str(own)}), (3, {"path": str(other)})], "own"),  # from before the window
@@ -528,6 +529,12 @@ class Judged(World):
                 with read.database() as db:
                     where = read.placed(db, {f"c{n}": {"folder": str(self.main)}})
                 self.assertEqual(where(read.Request(f"c{n}", (NOW - 5) * 1000, 0, True, OPUS, None, 0)), want)
+        common.run(["git", "init", "-q", "-b", "main", ".vibecode"], 60)
+        forgotten = self.main / ".vibecode/jobs/broken"
+        shutil.copytree(broken, forgotten)
+        for path in (broken, forgotten):  # with a hidden folder: a lane of the older kit, and one of this kit
+            with self.subTest(path=path):
+                self.assertEqual(read._whose(path, common.home(), {}), "own")
 
 
 class Days(World):

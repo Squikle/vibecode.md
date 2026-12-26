@@ -16,7 +16,8 @@ from engine import fake
 from tick import cli, facts, run
 from roles import roles
 from tick.rules import close
-from world import HERE, World, ago
+from watch import cli as watch_cli, noted
+from world import HERE, World, age, ago
 
 CASES = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
 
@@ -91,6 +92,61 @@ class Cases(World):
 
 
 class Ticks(World):
+    def test_what_was_sent_to_the_builder_wakes_it(self):
+        """It was told a moment ago and has not begun yet: no second word before its quarter of an hour is over."""
+        self.batch("a", state="red", since=20)
+        self.sessions({"builder a": {"idle": 40}})
+        self.assertIn("GATE RED", self.tick()[0][0])
+        for later, said in (3, []), (13, ["kit spawn builder a --note Batch a is still red"]):
+            self.sessions({"builder a": {"idle": 60}})
+            self.age(later)
+            self.assertEqual([x.partition(". ")[0] for x in self.tick()[0]], said)
+
+    def test_only_who_owes_the_step_was_woken_for_it(self):
+        """The builder corrected its report after the hand-in and ended its turn. The start of the reviewer, or its reminder, counted as
+        a waking of the builder, and the reviewed job stood still for a quarter of an hour (a real run, 2026-12-25)."""
+        for reminded in (False, True):
+            with self.subTest(reminded=reminded):
+                self.doCleanups()
+                self.setUp()
+                self.batch("a", state="checking", since=20)
+                self.assertEqual(self.tick()[0], ["kit spawn reviewer a"])
+                self.sessions({"builder a": {"idle": 40}, "reviewer a": {"idle": 16}})
+                if reminded:
+                    self.age(16)
+                    self.assertIn("still checking", self.tick()[0][0])
+                self.batch("a", state="mergeable", since=40, ready={"report": "as it was handed in"})
+                self.put("a/report.md", "one number corrected")
+                os.utime(self.work / "a/report.md", (time.time() - 40 * 60,) * 2)
+                self.age(3)
+                calls = self.tick()[0]
+                self.assertEqual([x.partition(". ")[0] for x in calls], ["kit spawn builder a --note Batch a is still building"])
+
+    def test_the_first_tick_says_from_when_the_owners_words_count(self):
+        """A project's first shortening may come weeks later: what was open by then is not too old for it."""
+        path = common.work() / "kit/kinds.json"
+        path.unlink(missing_ok=True)
+        self.tick()
+        since = common.read(path)["since"]
+        self.assertLess(abs((time.time() - facts.seconds(since)) / 86400 - 7), .1)
+        older = {**common.read(path), "since": "2026-01-02T10:00:00"}
+        common.write(path, older)
+        self.tick()
+        self.assertEqual(common.read(path), older)
+
+    def test_settings_that_keep_the_chats_shut_ask_once_on_the_page(self):
+        world, asks = self.read("kit/fake.json"), lambda: [(a["done"], a["pick"], a["batch"]) for a in common.read(self.work / "kit/asks.json") or []]
+        self.tick()
+        self.assertEqual(asks(), [])
+        self.put("kit/fake.json", {**world, "away": True, "unasked": [["a/opencode.json", [["shell", "x", "1"]]]]})
+        for _ in range(3):
+            self.assertEqual(self.tick()[0], [])  # nothing starts, and no chat is written to
+            self.assertEqual(asks(), [(False, "not done", None)])
+            self.assertEqual([a.get("holds") for a in common.read(self.work / "kit/asks.json")], ["Every chat of this project"])
+        self.put("kit/fake.json", world)
+        self.tick(), self.tick()
+        self.assertEqual(asks(), [(True, "not done", None)])
+
     def state(self, **more):
         self.put("kit/state.json", {**self.read("kit/state.json"), **more})
 
@@ -226,6 +282,47 @@ class Ticks(World):
         state = self.read("kit/state.json")
         self.assertIn("rule route: ZeroDivisionError", state["last_error"])
         self.assertGreaterEqual(state["last_ok"], ago(0.5))
+
+    def test_a_problem_of_the_kit_is_told_again_until_it_is_over_or_quiet(self):
+        """By the tick itself, for the rule that broke may be the watch. All that still stand are in one message."""
+        self.sessions({"coordinator": {}})
+        copy, follow = "the copy of the notes came to nothing 3 times in a row", []
+
+        def said(minutes):
+            got = []
+            for step in [20] * (minutes // 20) + [minutes % 20]:  # an error is a new one after an hour in which no tick saw it
+                age(self.work, step)
+                got += self.tick()[0]
+            return [x.removeprefix("to coordinator: ") for x in got]
+        broken = types.SimpleNamespace(look=mock.Mock(side_effect=ZeroDivisionError("DB_PASSWORD=Zebr1aGnu4")))
+        due = mock.Mock(return_value=copy)
+        with mock.patch.object(run.backup, "due", due), mock.patch.object(run.follow, "due", lambda: follow), mock.patch.dict(sys.modules, {"tick.rules.watch": broken}):
+            self.state(mode={"all": "live"})
+            first = said(0)
+            self.assertEqual(sorted(x.split("[")[0] + x.split("] ")[1].split(":")[0].split("\n")[0] for x in first), [f"The kit has a problem: {x}" for x in ("rule watch", copy)])
+            self.assertNotIn("Zebr", str(first) + "".join(x.read_text(encoding="utf-8") for x in (self.work / "kit").iterdir() if x.is_file()))
+            key, = {x.split("[")[1].split("]")[0] for x in first if copy in x}
+            self.assertEqual([said(60), said(50)], [[], []])
+            again, = said(20)
+            self.assertRegex(again, rf"^The kit still has a problem:\n- \[kit-.*\n- \[kit-.*\nWhat still stands comes again every 2 hours. Seen to: kit watch quiet <key>")
+            follow.append(("notes", "no room"))
+            self.assertEqual([len(said(60)), said(40)], [1, []])
+            with contextlib.redirect_stdout(io.StringIO()):
+                watch_cli.main(["watch", "quiet", key, "--until", "+5d", "--why", "the disk of the copies is away"])
+            again, = said(20)
+            self.assertEqual((again.count("- [kit-"), key in again), (2, False))  # the new one with it, though it was told an hour ago
+            follow.clear()
+            with mock.patch.dict(sys.modules, {"tick.rules.watch": types.SimpleNamespace(look=lambda *_: [])}):
+                self.assertEqual([said(140), said(140)], [[], []])
+                age(self.work, 600), self.state(last_ok=ago(600))  # the machine slept, and a mark holds all the same
+                self.assertEqual([self.tick()[0], said(130)], [[], []])
+                due.return_value = None
+                self.assertEqual(said(80), [])
+                noted.change(lambda s: s["quiet"][0].update(at="2026-01-01T00:00"))  # it was marked long before this one began
+                due.return_value = copy
+                self.assertIn(copy, *said(0))
+                due.return_value = None
+                self.assertEqual([said(140), self.read("kit/state.json")["last_error"]], [[], None])
 
     def test_a_message_that_never_arrives_is_tried_twice_and_then_stands_on_the_page(self):
         self.batch("a", "mergeable")
@@ -368,6 +465,18 @@ class Days(unittest.TestCase):
         b.append({"id": "a", "mark": "x", "state": "merged"})
         self.assertIn("since 2026-12-21 23:10:", next(iter(facts.held(b).values()))[1])
 
+    def test_the_end_of_a_merge_that_waits_is_named_and_holds_its_close_while_a_tick_comes_back_for_it(self):
+        begun = {"at": self.SENT, "done": False, "tries": 0, "not_now": self.SENT, "what": "a git is at work", "state": "merged"}
+        for name, mode, act, owed, closes, named in (
+                ("it said not now", "live", begun, "after_merge has not ended", False, True), ("the tick died in it", "live", {**begun, "not_now": None}, "after_merge has not ended", False, False),
+                ("done, its hook failed", "live", {**begun, "done": True, "not_now": None}, "after_merge: OSError: x", True, False), ("nothing is owed", "live", begun, None, True, True),
+                ("given up", "live", {**begun, "tries": 2, "not_now": None}, "after_merge has not ended", True, False), ("the owner's own", "live", None, "after_merge has not ended", True, False),
+                ("the rule is off", "off", begun, "after_merge has not ended", True, True)):
+            with self.subTest(name), mock.patch.object(run, "mode", lambda rule: mode):
+                b = facts.Batches({"acts": {"merge:a:x": act} if act else {}, "stopped": {}}, facts.seconds("2026-12-22T00:05:00"))
+                b.append({"id": "a", "mark": "x", "state": "merged", "head": "x", "merged": {"at": self.SENT, "after_error": owed}})
+                self.assertEqual([[x["key"] for x in close._due(b, b.now)], [*facts.held(b)]], [["close:a:x"] * closes, ["breaker:a:x:not-now-merge"] * named])
+
     def test_commit_it_is_said_only_where_there_is_something_to_commit(self):
         for why, said in (("open edits in m: x", True), ("open edits in m: x. Only line ends differ in y", True),
                           ("only line ends differ in y", False), ("git is at work in m", False)):
@@ -457,6 +566,7 @@ class RealCommand(unittest.TestCase):
                 ("print('NOT NOW a: y'); print('noise', file=sys.stderr); sys.exit(3)", (3, "NOT NOW a: y")),
                 ("print('gate: no; fix: z', file=sys.stderr); sys.exit(1)", (1, "gate: no; fix: z")),
                 ("print('QUEUED a: y'); print('noise', file=sys.stderr)", (0, "QUEUED a: y")),
+                ("print('KIT edited: x'); print('KIT the coding tool is closed: y'); print('KIT clock never ran since z: y'); sys.exit(1)", (1, "KIT edited: x")),
                 ("sys.exit(2)", (2, "exit 2"))):
             with self.subTest(body), mock.patch.object(common, "kit_cmd", lambda: [
                     sys.executable, "-I", "-c", f"import os, sys\n{body}"]), \

@@ -378,7 +378,7 @@ class InstallLines(unittest.TestCase):
         lines = (DEPLOY.parents[3] / "README.md").read_text(encoding="utf-8").splitlines()
         sorts = [re.search(r"git (?:-C \S+ )?((?:-c \S+ )*tag --sort=[^\s),]+)", l) for l in lines if "tag --sort" in l]
         fetches = [l for l in lines if "fetch --tags" in l]
-        self.assertEqual((len(sorts), len(fetches)), (3, 3))  # the paste block and Install's two shells
+        self.assertEqual((len(sorts), len(fetches)), (2, 2))  # the older kit's two shells; the first box leaves it to `vibecode install`
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(["git", "init", "-q", d], check=True)
             subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q",

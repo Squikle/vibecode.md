@@ -13,6 +13,7 @@ from pathlib import Path
 CORE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CORE))
 import common  # noqa: E402
+import selftest  # noqa: E402
 from preview import preview  # noqa: E402
 import walk_copy  # noqa: E402
 
@@ -20,7 +21,7 @@ NEVER = {4096, 5173, 5273, 8787, 8887}
 ALONE = {"creationflags": 0x08000200} if walk_copy.WIN else {"start_new_session": True}
 PY = f'"{sys.executable}" -I'
 # The app: its page is all that is in `pages/`, then what is in the linked folder. It notes each start. `slow` and `broken` say how it starts.
-SERVE = """import http.server, os, sys, time
+SERVE = selftest.ENDS + """import http.server, os, sys, time
 from pathlib import Path
 notes, port, data = Path(sys.argv[1]), int(sys.argv[2]), Path(sys.argv[3])
 open(notes / "seen", "a").write(f"{port} up\\n")
@@ -37,11 +38,11 @@ class S(http.server.ThreadingHTTPServer): allow_reuse_address = sys.platform != 
 S(("127.0.0.1", port), H).serve_forever()
 """
 # An `up` that ends, and the `down` for it: as `docker compose` does it. `stuck`: its engine does not answer.
-AWAY = """import os, signal, subprocess, sys
+AWAY = selftest.END + """import os, signal, subprocess, sys
 from pathlib import Path
 if sys.argv[1] == "down":
     if (Path(sys.argv[2]) / "stuck").exists(): sys.exit("the engine does not answer")
-    try: os.kill(int((Path(sys.argv[4]) / "pid").read_text()), signal.SIGTERM)
+    try: end(Path(sys.argv[4]) / "pid")
     except OSError: pass
 else:
     new = {"creationflags": 0x08000200} if sys.platform == "win32" else {"start_new_session": True}
@@ -83,9 +84,9 @@ class Project(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout.strip()
 
-    def commit(self, job, files):
-        """A commit in the job's folder, which is made at the first one; None: on main."""
-        at = self.dir / "lanes" / job if job else self.top
+    def commit(self, job, files, home=None):
+        """A commit in the job's folder, which is made at the first one; None: on main, of the repository `home` or the project's."""
+        at = self.dir / "lanes" / job if job else home or self.top
         if not at.exists():
             self.git("worktree", "add", "-q", "-b", job, str(at))
         if job and not files:
@@ -140,7 +141,8 @@ class Opened(Project):
         super().setUp()
         self.own, self.port, self.pids = free_port(), free_port(), []
         self.copies = self.temp / f"kit-app{getattr(os, 'getuid', str)()}" / "copies"
-        self.out = self.top / ".work" / "preview"
+        self.home = self.top  # where the kit lies
+        self.out = self.home / ".work" / "preview"
         self.stays = {"up": f'{PY} serve.py "{self.notes}" {{port}} {{work}}', "port": self.port}
         self.ends = {**{x: f'{PY} away.py {x} "{self.notes}" {{port}} {{work}}' for x in ("up", "down")}, "port": self.port}
         (self.top / "modules").mkdir()
@@ -156,11 +158,12 @@ class Opened(Project):
         self.assertEqual(said.returncode, 0, said.stdout + said.stderr)
 
     def app(self, second):
-        self.commit(None, {KIT_AT: KIT, "serve.py": SERVE, "away.py": AWAY, ".kit/kit.json": '{"links": ["modules"]}', ".kit/app.json": json.dumps({"url": f"http://127.0.0.1:{self.own}", "second": second})})
+        self.commit(None, {"serve.py": SERVE, "away.py": AWAY})
+        self.commit(None, {KIT_AT: KIT, ".kit/kit.json": '{"links": ["modules"]}', ".kit/app.json": json.dumps({"url": f"http://127.0.0.1:{self.own}", "second": second})}, self.home)
 
     def job(self, name, files, **more):
         self.commit(name, files)
-        at = self.top / ".work" / name / "batch.json"
+        at = self.home / ".work" / name / "batch.json"
         new = not at.exists()
         rec = {"id": name, "kind": "build", "plan": None, "title": name, "branch": name, "base": self.git("rev-parse", "main"), "tree": (self.dir / "lanes" / name).as_posix(), "touch": [f"{name}/"], "at": f"2026-01-01T20:00:{ord(name) - 97:02}", **more}
         walk_copy.write(at, rec) if new or more else None
@@ -173,7 +176,7 @@ class Opened(Project):
 
     def begin(self, *more):
         env = {**os.environ, **dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(self.temp))}
-        return subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(self.top / KIT_AT), "preview", *more], cwd=self.top, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
+        return subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(self.home / KIT_AT), "preview", *more], cwd=self.top, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
 
     def kit(self, *more):
         proc = self.begin(*more)
@@ -187,10 +190,14 @@ class Opened(Project):
 
     def until(self, state, code=0, **has):
         end = time.monotonic() + 300  # a busy machine needs over 90 s for three starts: the keeper goes behind all else
-        while (got := json.loads(self.kit("status", "--json").stdout))["state"] != state or any(got.get(k) != v for k, v in has.items()):
+        while True:
+            said = self.kit("status", "--json")
+            self.assertTrue(said.stdout.strip(), f"status gave no state, exit {said.returncode}:\n{said.stderr}\n{self.logs()}")
+            got = json.loads(said.stdout)
+            if got["state"] == state and all(got.get(k) == v for k, v in has.items()):
+                return got
             self.assertLess(time.monotonic(), end, f"{got}\n{self.logs()}")
             time.sleep(0.3)
-        return got
 
     def logs(self):
         return "\n".join(f"{p.name}: {p.read_text(errors='replace')[-1500:]}" for p in (self.out / "logs").glob("*"))
@@ -252,6 +259,27 @@ class Opened(Project):
         self.nothing_left()
         self.assertIsNone(self.pids[0].poll())
         self.assertEqual(self.ask("status"), {"state": "off"})
+
+    def test_the_kit_lies_in_the_hidden_folder(self):
+        """A repository of its own: the app and the jobs are not in it, and a job on the kit itself is no work on the app."""
+        self.commit(None, {KIT_AT: None, ".kit/kit.json": None, ".kit/app.json": None})
+        (self.top / ".git/info/exclude").write_text(f"/{common.HIDDEN}/\n", encoding="utf-8")
+        self.home = self.top / common.HIDDEN
+        self.git("init", "-q", "-b", "main", str(self.home))
+        self.out = self.home / ".work" / "preview"
+        self.commit(None, {".gitignore": "/.work/\n"}, self.home)
+        self.app(self.stays)
+        self.job("a", {"pages/a.txt": "a pear\n", ".kit/app.json": '{"second": "of a stranger"}'})
+        own = self.dir / "lanes" / "k"
+        self.git("worktree", "add", "-q", "-b", "k", str(own), at=self.home), self.git("commit", "-q", "--allow-empty", "-m", "x", at=own)
+        walk_copy.write(self.home / ".work/k/batch.json", {**walk_copy.read(self.home / ".work/a/batch.json"), "id": "k", "of": "vibecode", "branch": "k", "base": self.git("rev-parse", "main", at=self.home), "tree": own.as_posix()})
+        for what in ("on", "a"):
+            self.ask(what)
+            got = self.until("on", job=None if what == "on" else what)
+            self.assertEqual((page(got["url"]), [x["id"] for x in got["in"]], got["left_out"]), ("a pear\n3 apples\nlinked\n", ["a"], []))
+        self.assertIn("k changes vibecode", self.kit("k").stderr)
+        self.ask("off")
+        self.nothing_left()
 
     def test_a_job_the_app_does_not_start_with_is_left_out(self):
         self.job("a", {"pages/a.txt": "a pear\n"})

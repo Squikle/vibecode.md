@@ -1,23 +1,31 @@
 """The tick with the real commands: each act once, whatever fails, waits or gets killed. The rules: test_tick.py."""
 import contextlib
 import os
+import re
 import subprocess
 import time
 import unittest
 from unittest import mock
 
 import common
+import selftest
 from project import GATES, MERGES, REPORT, Project, commit
 from tick import limit
+from world import ago
 
 KILLS = ((0, False), (1, True), (3, False))  # how many acts had begun; the tick alone
 WAITS = (0, 0.6, 1.3)  # seconds after a merge had begun
 
-WAIT = ": > 'WORK/landing'; while [ -f 'WORK/slow' ]; do sleep 0.1; done"
+WAIT = ": > 'WORK/landing'; " + selftest.waits("WORK/slow")
 HOLDS = {  # where the git of a merge stands still: (the state of a change of refs, that change), or while it writes files
     "it writes the ref": ("prepared", "[1-9a-f][0-9a-f]* refs/kit/merging"), "landing": ("committed", "[1-9a-f][0-9a-f]* refs/kit/merging"),
     "files": None, "the old place": ("prepared", " ORIG_HEAD"), "main": ("prepared", " refs/heads/main"),
     "main has moved": ("committed", " refs/heads/main"), "it deletes the ref": ("prepared", " 00* refs/kit/merging")}
+
+
+def so(pick):
+    """The rest of a whole question to the owner."""
+    return "--choice", f"{pick} = it stays so", "--choice", "the other = it is built anew", "--holds", "none"
 
 
 class Real(Project):
@@ -45,6 +53,18 @@ class Real(Project):
         self.assertEqual([self.tick(), self.tick()], [[], []])
         self.assertEqual([self.stopped(), self.said(), self.news()], [{}, [], ["Merged: x (x)"]])
 
+    def test_the_close_of_a_merged_job_tells_of_a_commit_that_only_its_folder_knew(self):
+        self.start("x")
+        self.built("x")
+        lone = commit(self.wt / "x", "alone", {"x/alone.txt": "hours of work"})
+        common.git("reset", "-q", "--hard", "HEAD~", cwd=self.wt / "x")
+        self.session("builder", "x", busy=False)
+        self.merged("x")
+        self.mode(ship="off")
+        self.assertEqual(self.tick(), ["close:x", "close:-:x"])
+        said = [x for x in self._sent("ses_his") if x.startswith("Merged: x")]
+        self.assertEqual((len(said), lone[:12] in said[0], "/.work/kit/kept/x.bundle" in said[0], (self.wt / "x").exists()), (1, True, True, False), said)
+
     def test_a_finding_that_is_the_owner_s_choice_holds_nothing_up(self):
         """2026-12-22: the review's one finding was a choice of the owner's. The builder asked with a pick, wrote it into its
         report and ran `kit ready` with no new commit. That said READY and nothing came of it: the batch stood for 37 minutes
@@ -62,7 +82,7 @@ class Real(Project):
         says("changes", "1. must fix: 500 looks like 400 here")
         self.assertEqual(self.tick(), ["route:x:changes:1"])
         self.assertIn("review 1 asks for changes", self.kit("ready", "x", code=1))  # nothing new: no READY
-        self.kit("ask", "x", "Keep 500, which looks like 400 here?", "--pick", "keep 500")
+        self.kit("ask", "x", "Keep 500, which looks like 400 here?", *so("keep 500"))
         self.put("x/report.md", REPORT + "Finding 1 is the owner's choice: question 1, my pick is 500\n")
         self.assertIn("READY FOR REVIEW x", self.kit("ready", "x"))
         self.session("builder", "x", busy=False)
@@ -76,12 +96,12 @@ class Real(Project):
         self.start("x")
         with mock.patch.dict(os.environ, {"OPENCODE_SESSION_ID": ""}):          # asked in no chat: nobody to send the answer to
             for _ in range(2):
-                self.assertIn("ASKED 1", self.kit("ask", "x", "Red or blue?", "--pick", "red"))
+                self.assertIn("ASKED 1", self.kit("ask", "x", "Red or blue?", *so("red")))
             self.assertEqual(self.tick(), [])
             self.assertIn("NOT DELIVERED 1", self.kit("ask", "done", "1", "--words", "blue", code=1))
         self.assertIn("ANSWERED 1", self.kit("ask", "done", "1", "--job", "x"))
         with mock.patch.dict(os.environ, {"OPENCODE_SESSION_ID": self.session("builder", "x")["id"]}):
-            self.assertIn("ASKED 2", self.kit("ask", "x", "Big or small?", "--pick", "big"))
+            self.assertIn("ASKED 2", self.kit("ask", "x", "Big or small?", *so("big")))
         self.assertIn("ANSWERED 2", self.kit("ask", "done", "2", "--words", "small"))
         self.assertIn('"small"', self.said(self.session("builder", "x")["id"])[-1])
         self.assertEqual([self.tick(), self.stopped()], [[], {}])
@@ -135,7 +155,8 @@ class Real(Project):
                 before = self.everything()
                 for minutes in (5, 60):
                     self.age(minutes)
-                    self.put("kit/fake.json", self.read("kit/fake.json"))
+                    world = self.read("kit/fake.json")
+                    self.put("kit/fake.json", {**world, "sessions": [{**s, "last": s["last"] and ago(0)} for s in world["sessions"]]})  # an agent that is silent for so long is told of
                     self.assertEqual(self.tick(), [])
                 told, = self.said()
                 self.assertIn(why, told)
@@ -188,7 +209,9 @@ class Real(Project):
                 self.assertEqual([self.tick() for _ in range(4)], [["error:-:roles"], [], [], []])
                 told, = self.said()
                 self.assertIn(f"{name}: a project cannot set", told)
-                self.assertIn(told.split("problem: ")[1], self.read("kit/state.json")["last_error"])
+                what, seen_to = re.search(r"problem: \[kit-roles-\w+\] (.+)\n(What still stands comes again every 2 hours\. .+)", told).groups()
+                self.assertIn(what, self.read("kit/state.json")["last_error"])
+                self.assertIn("kit watch quiet <key>", seen_to)
                 self.assertEqual([self.stopped(), self.state("x")], [{}, "checking"])
                 common.write(self.top / ".kit" / "kit.json", {"engine": "fake"})
                 self.assertEqual([self.tick(), self.tick()], [["start:x:reviewer"], []])
@@ -396,6 +419,8 @@ class Killed(Project):
         self.until(lambda: self.read("x/merged.json"))
         self.kill(one)
         self.put("slow", None)
+        with common.lock("merge"):  # its merge has to say "not now", and `kit drop` needs none of this: it was closed, and nobody came back for the rest
+            self.assertEqual([self.tick(), self.tick(), self.state("x"), self.read("hook.txt")], [["merge:x not now"]] * 2 + ["merged", None])
         self.assertEqual(self.tick(), ["merge:x", "close:x", "close:-:x"])
         self.assertEqual([self.read("hook.txt"), self.read("x/merged.json")["after_error"]], ["x", None])
 
@@ -441,7 +466,9 @@ class Killed(Project):
         there, other = self.locks(), subprocess.Popen(["git", "hash-object", "--stdin"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
         try:
             did = self.tick()  # `kit merge` may still have its own end to come to, and waits for the same git
-            self.assertEqual([did[-1], "close:x" in did, self.locks(), self.state("x")], ["close:x not now", False, there, "merged"])
+            self.assertEqual([did[-1], "close:x" in did, self.locks(), self.state("x")], ["merge:x not now", False, there, "merged"])
+            self.kit("drop", "x", code=3)  # the tick asks for no close yet: that one refuses beside the lock too, whoever asks
+            self.assertEqual([self.locks(), self.state("x")], [there, "merged"])
         finally:
             other.communicate(b"")
         self.assertEqual([self.tick()[-2:], self.locks()], [["close:x", "close:-:x"], []])

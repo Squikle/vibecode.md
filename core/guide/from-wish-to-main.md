@@ -48,9 +48,14 @@ Two wishes that touch the same files wait for each other. `Now.md` says behind w
 ## When you are asked
 
 - **A question about your wish.** The builder takes a safe choice, tells you which, and goes on. No answer means the choice stays.
-- **Something nobody can undo, or that costs money.** It is not done until you say so.
+- **Something you will notice, or that takes over half a day.** You are asked, and an hour later it goes on with the choice that was named.
+- **Something nobody can undo, that costs money, leaves your machine, or touches a key, something live or somebody else's.** It is not done until you say so.
+- **Something you have would go, or what you wait for would come later.** The same: it waits for your yes.
+- **A rule, a role or the goal would change.** The same.
 - **Publishing.** Finished work stays on your machine until you say `ship it`. You can set this to go by itself.
 - **Your own open edit is in the way.** Commit it or move it; the finished job waits.
+
+Only that one step waits, the rest goes on. Do you want to be asked more or less in this project? Tell the coordinator.
 
 You are **not** asked about red tests, old tests that go, review findings, conflicts or the order of work.
 

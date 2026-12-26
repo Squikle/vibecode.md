@@ -394,12 +394,11 @@ function createCore() {
     return tgCache
   }
   const saveToggles = (tg) => { writeAtomic(TOGGLES, tg); tgCache = tg; try { tgMtime = statSync(TOGGLES).mtimeMs } catch {} }
-  const anyPace = (tg) => tg.global || pacedSids(tg).length > 0
 
   // runtime (survives a restart so a held batch still flushes and the reset wake still fires)
   const R = {}
   const reload = () => { for (const k of Object.keys(R)) delete R[k]; Object.assign(R, { rt: {}, counters: {}, pace: null, prevPace: null, ...readJson(RUNTIME, {}) }) }
-  let dirty = false
+  let dirty = false, paceNew = false, refused = false // paceNew: only the usage changed; refused: the last save was
   // OpenCode restarted (another process saved this state): none of its turns still runs. A `busy` saved mid-turn
   // would keep a held batch waiting for a run end that never comes, so clear it; the tick then flushes what is
   // due. The same process (a hot reload of this file) keeps it. A state with no pid yet (older builds): kept.
@@ -420,10 +419,21 @@ function createCore() {
       if (!waiting) { waiting = true; log("standby", { build: BUILD }) }
       return true
     }
-    if (waiting) { waiting = false; dirty = false; reload(); adopt(); log("active", { build: BUILD }) }
+    if (waiting) { waiting = false; dirty = paceNew = false; reload(); adopt(); log("active", { build: BUILD }) }
     return false
   }
-  const save = () => { if (!dirty || standby()) return; dirty = false; try { writeAtomic(RUNTIME, R) } catch (e) { log("ERR save", { e: String(e) }) } }
+  // every OpenCode of this user has this one file and now writes its usage: the rest of it may be another one's, with
+  // the wake-ups that one holds, so a reading alone goes into the file as it stands. Two that write in one moment: Windows
+  // refuses one of them (EPERM), which tries again at its next tick
+  const save = () => {
+    if (!(dirty || paceNew) || standby()) return
+    try {
+      let was = R
+      if (!dirty) try { was = JSON.parse(readFileSync(RUNTIME, "utf8")) } catch (e) { if (e.code && e.code !== "ENOENT") throw e } // no file, or no JSON: ours
+      writeAtomic(RUNTIME, { ...was, pace: R.pace, prevPace: R.prevPace })
+      dirty = paceNew = refused = false
+    } catch (e) { if (!refused) log("ERR save", { e: String(e) }); refused = true }
+  }
   // ran = a run passed the batcher and has not ended yet; its end (not a pacer hold's interrupt) sets lastRunEnd
   const rt = (sid) => (R.rt[sid] ??= { lastRunStart: 0, lastRunEnd: 0, ran: false, held: null, due: null, lastRun: 0, lastSend: 0, idleSince: Date.now(), busy: false, pending: null })
   const count = (sid, k, n = 1) => { const c = (R.counters[sid] ??= {}); c[k] = (c[k] ?? 0) + n; dirty = true }
@@ -449,7 +459,8 @@ function createCore() {
     return r?.interrupted ?? r?.data?.interrupted ?? r
   }
 
-  // ---- pacer.py every 5 min (only while a slot is paced or global is on)
+  // ---- pacer.py every 5 min, whatever is switched on: the charts and who watches the limits read `pace` in
+  // plugin-state.json. Only a paced slot is told, only `global` holds. One request for the usage, none to a model
   let paceBusy = null
   const runPacer = () => (paceBusy ??= new Promise((resolve) => {
     execFile(PYTHON, ["-I", PY, "status", "--json"], { timeout: 30e3, windowsHide: true, env: { ...process.env, PACER_DATA: DATA, PACER_TOGGLES: TOGGLES } }, (err, stdout) => {
@@ -458,7 +469,7 @@ function createCore() {
       try { res = JSON.parse(String(stdout).trim().split("\n").pop()) } catch { res = { ok: false, err: err ? `pacer.py ${err.code ?? err.message}`.slice(0, 120) : "bad pacer.py output" } }
       res.atMs = Date.now()
       R.prevPace = R.pace?.ok ? R.pace : R.prevPace
-      R.pace = res; dirty = true
+      R.pace = res; paceNew = true
       log("pace", { ok: res.ok, mode: res.mode, lanes: res.lanes, err: res.err })
       try { onPace() } catch (e) { log("ERR onPace", { e: String(e) }) }
       resolve(res)
@@ -484,7 +495,7 @@ function createCore() {
     ticking = true
     try {
       const tg = toggles(), now = Date.now()
-      if (anyPace(tg) && now - lastPaceRun >= PACE_MS) { lastPaceRun = now; runPacer() }
+      if (now - lastPaceRun >= PACE_MS) { lastPaceRun = now; runPacer() }
       for (const sid of Object.keys(R.rt)) {
         const s = R.rt[sid], cfg = cfgOf(tg, sid)
         if (!s) continue

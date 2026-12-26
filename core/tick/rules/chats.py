@@ -1,5 +1,8 @@
 """The builder of a job at its gate or in review is kept warm while that costs less than its cold start; a role's chat over the
-owner's `context` is told once to write down what is open and to end. The numbers and the sum: `warm/look.py`."""
+owner's `context` is told once to write down what is open and to end. The numbers and the sum: `warm/look.py`.
+Of two coordinator chats at work each is told once of the other one."""
+import common
+from branch import records
 from tick import facts
 from warm import look as warm
 
@@ -13,7 +16,7 @@ def look(batches, engine, now):
     waiting = {engine.session_id("builder", x["id"]): x for x in batches if x["state"] == "checking"}
     roles = [s for s in batches.sessions.values() if warm.is_role(batches, s) and (warm.told_key(s["id"]) in batches.acts or _in_use(s, now))]
     seen = warm.last(engine, {*waiting, *(s["id"] for s in roles)})
-    return [*_pings(batches, waiting, seen), *_long(batches, roles, seen)]
+    return [*_pings(batches, waiting, seen), *_long(batches, roles, seen), *_two(batches)]
 
 
 def _pings(b, waiting, seen):
@@ -24,6 +27,44 @@ def _pings(b, waiting, seen):
             out.append({"key": f"{RULE}:{x['id']}:{x['mark']}:ping-{n}", "what": f"kept {x['id']}'s builder warm",
                         "act": ("send", sid, f"{warm.PING}: {x['id']} is at its gate or in review, and a fix may come. Do nothing, call no tool, answer only: ok")})
     return out
+
+
+def _two(b):
+    """The news goes to one chat, where the owner wrote last. Another one that has work of its own running would wait for it in vain, and
+    news to both would start the same work twice: so each hears once of the other, and the owner's page says it for as long as it holds."""
+    to, out = facts.coordinator(b), []
+    for s in facts.talks(b):
+        # A full chat that was told to end goes over to the new one: that is no accident, but where the owner let it go on it is one more.
+        if s["id"] == to or not (work := _work(b, s)) or warm.refusal(s["id"]).startswith("FULL"):
+            continue
+        new, old = (f'"{x["title"]}" (since {facts.clock(x["began"], b.now)})' for x in (b.sessions[to], s))
+        way = "The chat they write in gets the news; they go on in one of the two and close the other"
+        head, pair = "The owner has two coordinator chats at work in this project: this one, and", sorted((to, s["id"]))
+        for sid, other, text in ((s["id"], to, f"{head} {new}. They wrote there last, so the news and the questions of the kit go there, also about what this one has running ({work}). "
+                                               "Start nothing new until they say which one goes on."),
+                                 (to, s["id"], f"{head} {old}, which has work running: {work}. They wrote here last, so the news and the questions of the kit come to you, also about that. "
+                                               "Do not start that work again; `kit batch` shows every open job.")):
+            out.append({"key": f"{RULE}:{sid}:{other}:two", "what": f"told of the other coordinator chat, {new if sid == s['id'] else old}", "act": ("send", sid, f"{text} Say it to the owner now, as \"you\": {way}.")})
+        out.append({"key": f"{RULE}:{pair[0]}:{pair[1]}:two:page", "act": None,
+                    "what": f"Two coordinator chats are at work. The news goes to {new}, where you wrote last; {old} hears nothing of what it has running: {work}. Go on in one of the two and close the other: the one you write in gets the news"})
+    return out
+
+
+def _work(b, s):
+    """What this chat has running, in words, or "": an old one that only stands open has nothing. A record of before v3.1.0 does not say
+    which chat started the job: it may be each that was there then."""
+    kept = {x["id"]: records.whole(common.work() / x["id"] / "batch.json", "batch") or {} for x in b if x["state"] not in ("merged", "closed", "stopped")}
+    jobs = [name for name, job in kept.items() if job.get("chat") and _above(b, job["chat"]) == s["id"]]
+    perhaps = [name for name, job in kept.items() if "chat" not in job and job.get("at", "") >= s["began"]]
+    busy = s["busy"] or s["waits"] or any(x["parent"] and x["busy"] and _above(b, x["id"]) == s["id"] for x in b.sessions.values())
+    return f"{facts.some(jobs)}, still open" if jobs else "its own turn" if busy else f"perhaps {facts.some(perhaps)}, still open (no record says which chat started it)" if perhaps else ""
+
+
+def _above(b, sid):
+    """The chat that a session began in."""
+    while (at := b.sessions.get(sid)) and at["parent"]:
+        sid = at["parent"]
+    return sid
 
 
 def _in_use(s, now):

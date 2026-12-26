@@ -1,4 +1,4 @@
-"""What failed twice is stopped and told once: a batch by a stop, `main` by a message."""
+"""What failed twice is stopped and told at once: a batch by a stop, `main` by a message. While it stands, `watch` tells it again."""
 import common
 from branch import state
 from tick import facts
@@ -41,7 +41,8 @@ def _reasons(b, x, now):
     for key, act in b.acts.items():
         rule, name, mark = key.split(":")[:3]
         if name == x["id"] and facts.at_mark(x, rule, mark) and rule not in ("breaker", "chats") and not act["done"] \
-                and act["tries"] >= 2 and act["state"] == x["state"]:  # else the batch moved on
+                and act["tries"] >= 2 and act["state"] == x["state"] \
+                and (rule, x["state"]) != ("merge", "merged"):  # else the batch moved on, or `main` has it: `close` ends it and tells what is owed
             yield rule, f"{rule} failed twice: {act['what']}"
     if x["state"] == "gate-lost" and facts.settled(b, f"regate:{x['id']}:{x['mark']}"):
         yield "lost", f"its gate was lost twice: {(x['gate'] or {}).get('line') or 'no result'}"

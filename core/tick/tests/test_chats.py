@@ -19,6 +19,7 @@ class Chats(World):
         super().setUp()
         self.put("kit/state.json", {"last_ok": ago(1), "mode": {"all": "off", "chats": "live"}})
         self.sizes, self.full, self.cold = {}, None, False
+        self.old_began, self.new_began = ago(120), ago(6)
         self.limit = SimpleNamespace(pacer=lambda: True, known=lambda now: self.full is not None, stops=lambda now: "95 % of the weekly usage limit is gone" if self.full else None)
         self.full = False
         for patch in (mock.patch.object(tick, "limit", self.limit, create=True), mock.patch.object(look, "last", self.last)):
@@ -169,6 +170,69 @@ class Chats(World):
         for size, want in ((351_000, 1), (None, 0), (351_000, 1)):  # small again by a compaction, then long anew
             self.sizes = {"coordinator": (size, 1)}
             self.assertEqual(len(told()), want)
+
+    def two(self, old=None, new=None, job=None, **more):
+        """Two open coordinator chats: the owner wrote in `old` 60 minutes ago, and by accident in `new` 5 minutes ago.
+        `job`: the chat that started `a`; "terminal": none did; None: its record is an older one, which says nothing of it."""
+        self.sessions({"old": {"role": "coordinator", "idle": 55, "began": self.old_began, "messages": [["owner", 60, "go"]], **(old or {})},
+                       "new": {"role": "coordinator", "idle": 4, "began": self.new_began, "messages": [["owner", 5, "go"]], **(new or {})}, **more})
+        if job:
+            self.put("a/batch.json", {**self.read("a/batch.json"), "chat": None if job == "terminal" else self.session(job)["id"]})
+
+    def lines(self):
+        """What `Now.md` has to say of it."""
+        return [act["what"] for key, act in self.read("kit/state.json")["acts"].items() if key.endswith(":two:page")]
+
+    def test_two_coordinator_chats_at_work_are_told_of_each_other_once(self):
+        """The owner's words: "what if i accidentally run another one? it means old one gets news and new ones what executes the work don't?\""""
+        self.batch("a", "building")
+        self.two(job="old")
+        said = self.tick()[0]
+        self.assertEqual([x.split(":")[0] for x in said], ["to old", "to new"])
+        for text, words in zip(said, (["this one", '"new"', "go there", "a, still open", "Start nothing new"], ["this one", '"old"', "come to you", "a, still open", "Do not start that work again"])):
+            for word in (*words, "Say it to the owner now", "close the other"):
+                self.assertIn(word, text)
+        (line,) = self.lines()
+        for word in ('"new"', '"old"', "a, still open", "close the other"):
+            self.assertIn(word, line)
+        self.assertEqual((self.tick()[0], self.lines()), ([], [line]))
+        self.two(old={"messages": [["owner", 60, "go"], ["owner", 1, "here, please"]]}, job="old")  # back in the old one, and the new one has no work
+        self.assertEqual((self.tick()[0], self.lines()), ([], []))
+        self.two(job="old")
+        self.assertEqual((self.tick()[0], self.lines()), ([], [line]), "the page says it again, no chat is woken again")
+        self.two(old={"closed": True}, job="old")
+        self.assertEqual((self.tick()[0], self.lines()), ([], []))
+
+    def test_when_two_open_coordinator_chats_are_no_conflict(self):
+        kid = {"hand": {"role": "hand", "parent": "old", "busy": True}}
+        for name, state, how, want in (
+                ("the old one only stands open", "building", {"job": "terminal"}, 0), ("it works", "building", {"old": {"busy": True}, "job": "terminal"}, 2), ("a child of it works", "building", {**kid, "job": "terminal"}, 2),
+                ("its command runs", "building", {"old": {"waits": True}, "job": "terminal"}, 2), ("its job", "building", {"job": "old"}, 2), ("the job of the one with the news", "building", {"job": "new"}, 0),
+                ("a job that its child started", "building", {"hand": {"role": "hand", "parent": "old"}, "job": "hand"}, 2),
+                ("its job is in", "merged", {"job": "old"}, 0), ("its job was closed", "closed", {"job": "old"}, 0),
+                ("the old one is closed", "building", {"old": {"closed": True}, "job": "old"}, 0),
+                ("the new one works, and they wrote last in the old one", "building", {"old": {"messages": [["owner", 1, "go"]]}, "new": {"busy": True}, "job": "terminal"}, 2),
+                ("an older record: nobody knows who started it", "building", {}, 2), ("the same, from before the old chat began", "building", {"since": 130}, 0)):
+            with self.subTest(name):
+                self.anew()
+                self.batch("a", state, since=how.pop("since", 60))
+                self.two(**how)
+                said = self.tick()[0]
+                self.assertEqual((len(said), len(self.lines())), (want, want // 2), said)
+                self.assertEqual(["perhaps a, still open (no record says which chat started it)" in x for x in said], [name.startswith("an older")] * want)
+
+    def test_a_full_chat_that_goes_over_to_a_new_one_is_no_conflict(self):
+        for name, messages, want in (("told to end", [], 0), ("the owner lets it go on", [["owner", 1.5, "go"], ["agent", 1, 'Owner yes: "go on here please"']], 2)):
+            with self.subTest(name):
+                self.anew()
+                self.batch("a", "building")
+                self.sizes = {"old": (351_000, 1)}
+                self.sessions({"old": {"role": "coordinator", "busy": True}})
+                self.assertEqual(len(self.tick()[0]), 1)  # told that it is full
+                self.age(3)
+                with mock.patch.object(common.engine(), "owner_said", lambda words: {"at": ago(1.2)}):
+                    self.two(old={"busy": True, "messages": [["owner", 60, "go"], *messages]}, new={"messages": [["owner", 0.5, "go"]]}, job="old")
+                    self.assertEqual((len(self.tick()[0]), len(self.lines())), (want, want // 2))
 
     def test_what_the_guard_is_answered(self):
         chat, late = "ses_coordinator", "2099-01-01T00:00:00"

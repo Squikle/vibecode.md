@@ -86,11 +86,13 @@ class Note(Shop):
 
     def test_what_an_ok_means_and_an_answer_that_reached_nobody(self):
         one = {"n": 1, "batch": "both", "by": "ses_kit1", "ask": "How far?", "pick": "25%", "at": ago(minutes=3), "answer": None, "done": False}
-        for more, there, gone in (({}, "out of date: kit ask done 1", "they say"), ({"until": ago(minutes=-30)}, "they say fine so: kit ask done 1", "out of date"),
+        for more, there, gone in (({}, "if they say fine so, or it is out of date: kit ask done 1", "fine so: kit"), ({"until": ago(minutes=-30)}, "; if they say fine so: kit ask done 1", "out of date"),
                                   ({"answer": "10%", "reached": False, "why": "its job was already merged"}, 'NOT DELIVERED, their answer "10%" to question 1, "How far?": its job was already merged', "waits on them")):
             self.put(".work/kit/asks.json", [{**one, **more}])
             self.assertIn(there, self.after("batch"))
             self.assertNotIn(gone, self.after("batch"))
+            # the owner was handed "Answer with `kit ask done 1 ...`", which they do not have (smoke 2026-12-24)
+            self.assertEqual("If the owner answers it, you run: kit ask done 1" in self.after("batch"), "answer" not in more)
 
     def test_a_question_with_no_safe_choice_stands_still(self):
         self.put(".work/kit/asks.json", [{"n": 1, "batch": "both", "by": "ses_kit1", "ask": "Delete it?", "pick": "not done", "at": ago(minutes=3), "answer": None, "done": False}])

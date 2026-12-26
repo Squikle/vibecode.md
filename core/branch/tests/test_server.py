@@ -11,8 +11,11 @@ import unittest
 from unittest import mock
 
 import common
+import selftest
 from branch import server, shared, state
 from test_merge import Merging
+from tick.rules import close
+from view import now
 
 LINES = "".join(f"{n}\n" for n in range(1, 30))
 WAYS = "merge", "squash", "rebase"
@@ -158,6 +161,29 @@ class Server(Served):
         self.assertFalse(state.main()["behind"])
         self.assertEqual((self.kit("pull")[0], self.line(2), state.main()["behind"]), (0, "theirs and b", False))
 
+    def test_nothing_comes_into_the_kits_own_folder(self):
+        """Neither by a pull nor by a merge: git writes over ignored files and asks nobody."""
+        for name, there in ((".vibecode/tools/kit/guard/a.js", True), (".VibeCode/new.js", True), (".vibecode", False), (".vibecode2/x.js", None)):
+            with self.subTest(name):
+                self.setUp()
+                own = self.tree / ".vibecode/tools/kit/guard/a.js"
+                if there:
+                    common.write(own, "ours")
+                before = self.tip()
+                hides = self.tree / ".git/info/exclude"
+                kept = hides.read_text("utf-8")
+                common.write(hides, "")  # their git does not hide it
+                ours = self.judged("a", {name: "theirs"})
+                common.write(hides, kept)
+                if there is None:
+                    self.merged("a")
+                    continue
+                at = self.commit("a colleague's", {name: "theirs"}, cwd=self.there)
+                for argv, by in (("pull",), at), (("merge", "a"), ours):
+                    code, said = self.kit(*argv)
+                    self.assertEqual((code, f"git holds {name}, which commit {by[:7]}" in said, self.tip()), (1, True, before), said)
+                self.assertEqual(there and own.read_text("utf-8"), there and "ours")
+
     def test_pull_moves_main_or_says_why_not(self):
         def edit():
             (self.main / "web/page.txt").write_text("mine\n", "utf-8")
@@ -181,7 +207,7 @@ class Server(Served):
     def killed(self, state_, ref) -> list:
         """A real `kit pull`, dead with its git at that place: the locks it leaves."""
         self.put("slow", "")
-        wait = f": > '{self.work.as_posix()}/landing'; while [ -f '{self.work.as_posix()}/slow' ]; do sleep 0.1; done"
+        wait = f": > '{self.work.as_posix()}/landing'; {selftest.waits(self.work.as_posix() + '/slow')}"
         if ref:
             hook = self.tree / ".git/hooks/reference-transaction"
             common.write(hook, f"#!/bin/sh\nif [ \"$1\" = {state_} ] && grep -q ' {ref}$'; then\n{wait}\nfi\n")
@@ -390,6 +416,63 @@ class Server(Served):
                 self.assertTrue((self.wt / "a/.git").is_file())
         with self.assertRaises(common.Refused):  # a git that cannot look is no "the server has all of it"
             server.has_all("0" * 40)
+
+    def test_what_was_taken_out_stays_out_where_the_kit_did_not_merge(self):
+        """The record of such a merge names a commit that holds more than the job: a colleague's, or what went in beside it by hand."""
+        def out(cwd):
+            self.commit("the harm goes out", {"pay.py": "right\n"}, cwd=cwd)
+        for name in "a squash on the server, then a colleague's commit", "a merge by hand with more in it":
+            with self.subTest(name):
+                self.setUp()
+                for text in "right\n", "wrong\n":
+                    self.commit(text, {"pay.py": text}, cwd=self.main)
+                git("push", "-q", "origin", "main:up"), git("merge", "-q", "--ff-only", "up", cwd=self.there), git("fetch", "-q", "origin")
+                if "server" in name:
+                    self.mode("off")
+                    self.job("a", "2", "two")
+                    git("push", "-q", "origin", f"{self.at()}:refs/heads/a")
+                    self.takes("a", "squash"), out(self.there)
+                else:
+                    self.ship("hand")
+                    self.job("a", "2", "two")
+                    git("merge", "-q", "--no-ff", "--no-commit", self.at(), cwd=self.main), out(self.main)
+                code, said = self.kit("merge", "a")
+                self.assertEqual(code, 0, said)
+                rec = self.record("a/merged.json")
+                self.mode("live")
+                files = git("diff", "--name-only", "--no-renames", f"{rec['merge']}^1", rec["merge"]).split()
+                self.assertEqual((rec["by"], "pay.py" in files), ("hand", True))
+                old = lambda x: shared.git("show", f"{rec['merge']}^1:{x}")
+                self.judged("back", {x: None if old(x).returncode else old(x).stdout for x in files}, review=None)
+                code, said = self.kit("merge", "back", "--unreviewed", "it does harm")
+                self.assertEqual((code, "only the owner lets it in" in said, git("show", "main:pay.py")), (1, True, "right"), said)
+
+    def test_a_line_to_push_by_hand_says_first_where_a_secret_may_stand(self):
+        """`kit send` looks for one by itself. Where the owner pushes, they got the line and no word of it."""
+        def lines(head):
+            job = {"id": "a", "title": "a", "mark": "1", "state": "mergeable", "branch": "a", "ready": {"head": head}}
+            jobs = type("Jobs", (list,), {"main": {"shipped": "x", "red": None}})([job])
+            return {"the page": now.send_it(job), "the tick": close._ready(jobs)[0]["what"]}
+        key = "gh" + "p_" + "b2" * 36
+        for name, files, says in (("a key in a line", {"a/new.js": f"let a = '{key}'\n"}, "may stand in a/new.js ("), ("a file with such a name", {"prod.env": "X=1\n"}, "may stand in prod.env ("),
+                                  ("a clean job", {"a/z.txt": "z\n"}, None)):
+            self.setUp()
+            head = self.sent("", files=files, push=False)
+            for where, text in {"the refusal": self.kit("merge", "a")[1], **lines(head)}.items():
+                with self.subTest(name, where=where):
+                    before, line, _ = text.partition(f"git push origin {head[:12]}:refs/heads/a")
+                    self.assertTrue(line, text)
+                    self.assertEqual(("LOOK FIRST" in before, (says or "") in before, key in text), (bool(says), True, False), text)
+        here = self.tree.parent / "new project"  # its first commit, where a setting keeps that one out of git's log
+        common.run(["git", "init", "-q", "-b", "main", here], 60)
+        git("config", "log.showRoot", "false", cwd=here)
+        first = self.commit("first", {"prod.env": "X=1\n", "a.js": f"let a = '{key}'\n"}, cwd=here)
+        with self.subTest("the first commit"), mock.patch.object(common, "main_checkout", return_value=here):
+            said = server.look_first(first)
+            self.assertEqual(("prod.env (" in said, "a.js (" in said, key in said), (True, True, False), said)
+        for where, text in lines("0" * 40).items():
+            with self.subTest("git gives no answer", where=where):
+                self.assertIn("could not be read here", text.partition("git push origin ")[0])
 
     def test_a_branch_goes_only_while_main_holds_what_was_taken(self):
         def put_back():

@@ -13,7 +13,11 @@ TOP = HERE.parents[1]
 NEW_ONLY = {"machine/command/addons.py", "machine/command/copies.py", "machine/command/home.py"}
 CHANGED = {  # its text or its paths follow the new place
     "machine/README.md", "machine/command/kit_install.py", "machine/command/kit_update.py",
-    "machine/command/projects.py", "machine/command/setup_new.py", "machine/command/start_art.py", "machine/command/vibecode_cli.py"}
+    "machine/command/projects.py", "machine/command/setup_new.py", "machine/command/start_art.py", "machine/command/vibecode_cli.py",
+    # newer than the older kit: only machine/ is installed, the copy there stays as it was
+    "machine/pacer.md", "machine/reply-style.md", "machine/plugins/news/news-core.js", "machine/plugins/news/panel.jsx", "machine/plugins/pacer/footer.jsx",
+    "machine/plugins/pacer/index.js", "machine/plugins/pacer/tui-core.js", "machine/plugins/pacer/tui.js", "machine/tests/news/core.test.js",
+    "machine/tests/news/tui.test.js", "machine/tests/pacer/core.test.mjs", "machine/tests/pacer/tui.test.mjs"}
 TOOLS = {"oc_cli.py", "row_ledger.py"}  # a project's copy of them lies here in the older kit
 
 

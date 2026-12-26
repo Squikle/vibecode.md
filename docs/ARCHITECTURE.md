@@ -21,6 +21,7 @@ The product lead writes the first cut, the architect owns it from then on; every
 | `skills/vibecode/setups.json` | the setups, and the classes: `owned` files (the kit's) and `state` files (the project's) |
 | `commands/vibecode.md` | the `/vibecode` command |
 | `AGENTS.md`, `.opencode/`, `docs/workflow/`, `docs/PLANNING.md`, `docs/PROMPTS.md`, `docs/AGENTS.md`, `tools/` | **the root copy:** this repository deployed by its own templates (record `tools/work/kit.json`; answers: scale `team`, reviewers `all`, vault off). Generated: never edit here |
+| `.github/` | this repository only, no project gets it: `workflows/core-tests.yml` runs the tests of `core/` in parts on GitHub; `core-tests/send.py <commit>` hands one over, only with the owner's yes |
 | `docs/` (the rest) | the kit's own planning state: `BACKLOG.md`, `VISION.md`, this map, `DECISIONS.md`, `QUESTIONS.md` |
 | `docs/archive/` | old reports, kept for history |
 

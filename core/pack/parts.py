@@ -1,10 +1,11 @@
 """What stands in the pack beside the diffs, a function for each part: lines out. A part whose record is missing says so and stops
 nothing."""
+import contextlib
 import re
 from pathlib import Path
 
 import common
-from branch import ready, records, shared
+from branch import books, ready, records, shared
 from pack import change, reading
 
 REPORT_CHARS = 4_000
@@ -109,7 +110,7 @@ def docs():
 def named(head, batch):
     """The files that the `Spec` cell of the batch's own row in the backlog names; a row that only waits for the batch is not its own."""
     heads = []
-    for line in change.text(head, f"{docs()}/BACKLOG.md").splitlines():
+    for line in _doc(head, f"{docs()}/BACKLOG.md").splitlines():
         if not line.startswith("|"):
             heads = []
             continue
@@ -130,27 +131,30 @@ def spec(head, batch, brief):
     paths = [own, *(p for x in names for p in ([x] if x.startswith((f"{docs()}/", ".work/")) else [x, f"{docs()}/{x}"]))]
     paths = list(dict.fromkeys(p for x in paths for p in (x, re.sub(r"(?<!done)/([^/]+)$", r"/done/\1", x))))
     for path in paths:
-        if text := _work(path) if path.startswith(".work/") else change.text(head, path):
+        if text := _doc(head, path):
             m = re.search(r"(?ms)^(#{2,4}) [^\n]*What must be true[^\n]*\n(.*?)(?=^#{1,4} |\Z)", text)
             return path, [cut(m[2].strip(), SPEC_CHARS)] if m else ['(it has no "What must be true")']
     return "not found", [f"looked for: {', '.join(paths)}" + ("" if names else f"; no row of {docs()}/BACKLOG.md names one"),
                          f"what was asked is {brief.as_posix()}" if brief.is_file() else "(and no brief.md)"]
 
 
-def _work(path):
-    """A file of `.work/`: git does not hold it."""
-    at = (common.home() / path).resolve()
-    try:
-        return at.read_text(encoding="utf-8") if (common.home() / ".work").resolve() in at.parents else ""
-    except (OSError, ValueError):
-        return ""
+def _doc(head, path):
+    """A text as the commit has it. `.work/` and the docs of a hidden folder, which no commit of the project holds, as they are now; a doc
+    that is not there may be one of the project's own."""
+    ours = next((x for x in (".work", docs()) if path.startswith(f"{x}/")), None)
+    if ours and (ours == ".work" or not books.within(head)):
+        at = (common.home() / path).resolve()
+        with contextlib.suppress(OSError, ValueError):
+            if (common.home() / ours).resolve() in at.parents:
+                return at.read_text(encoding="utf-8")
+    return change.text(head, path)
 
 
 def rows(head, batch):
     out = []
     for name in ("ROADMAP.md", "roadmap-themes.md", "BACKLOG.md"):
         path = f"{docs()}/{name}"
-        out += [f"{path}:{n}: {cut(line, ROW_CHARS)}" for n, line in enumerate(change.text(head, path).splitlines(), 1) if line.startswith("|") and f"`{batch}`" in line]
+        out += [f"{path}:{n}: {cut(line, ROW_CHARS)}" for n, line in enumerate(_doc(head, path).splitlines(), 1) if line.startswith("|") and f"`{batch}`" in line]
     return out
 
 

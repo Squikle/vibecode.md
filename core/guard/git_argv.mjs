@@ -10,7 +10,7 @@
 // pwsh `-EncodedCommand`, another program's own git call (`python -c "subprocess.run(['git', ...])"`).
 import { existsSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { isAbsolute, resolve } from "node:path"
+import { isAbsolute, posix, resolve, win32 } from "node:path"
 import { isMain } from "./root.mjs"
 
 const SEP = { sep: true }
@@ -29,7 +29,8 @@ const KNOWN = new Set(("add am annotate apply archive bisect blame branch bundle
   "reset restore rev-list rev-parse revert rm shortlog show show-branch show-ref sparse-checkout stash status " +
   "submodule switch symbolic-ref tag update-index update-ref var verify-commit verify-tag version whatchanged " +
   "worktree write-tree").split(" "))
-const GLOBAL_VALUE = new Set(["-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--attr-source"])
+const GLOBAL_VALUE = new Set(["-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--attr-source", "--shallow-file"])
+export const TAKES_NEXT = new Set([...GLOBAL_VALUE, "-c", "--config-env"])  // git's options before the command whose value may be the next word
 const GLOBAL_FLAG = new Set(["-p", "--paginate", "-P", "--no-pager", "--bare", "--no-replace-objects", "--no-lazy-fetch",
   "--no-optional-locks", "--no-advice", "--literal-pathspecs", "--glob-pathspecs", "--noglob-pathspecs",
   "--icase-pathspecs", "-v", "--version", "-h", "--help", "--html-path", "--man-path", "--info-path"])
@@ -95,7 +96,7 @@ export function hooksOff(typed) {  // "" unless `typed` can turn git's hooks off
       "words that are not about git's hooks go into a file (a script, `git commit -F <file>`); a change is the owner's"
   return offHooks(text) ? "git-guard: git's hooks stay on: no hooksPath, no GIT_CONFIG* " +
     "variable, no HOME, USERPROFILE, HOMEDRIVE, HOMEPATH or XDG_CONFIG_HOME set, no edit under .git/hooks, no " +
-    "`precommit.py remove` or `main_hook.mjs remove`; fix: let the hooks run, or the owner changes them in a terminal" : ""
+    "`precommit.py remove` or `main_hook.mjs remove`; fix: let the hooks run; is one in the way, say in your answer which one and what it says" : ""
 }
 
 function onlyReads(text, ws) {  // is each program of `text` known to read, those in a `( )` or a `"$( )"` too
@@ -467,7 +468,7 @@ const RULES = {
     if (sub === "push") {
       return s.short.has("f") || s.short.has("d") || ["--force", "--force-with-lease", "--delete", "--mirror", "--prune"].some((n) => has(s, n))
         || s.pos.some((p) => /^\+|^:./.test(p)) ? "a forced push, or one that deletes a branch or tag, loses what the remote holds; fix: " +
-          "push without it, or the owner runs it in a terminal" : ""
+          "push without it, or to a new branch; no chat forces one, so say in your answer what stands in the way" : ""
     }
     if (sub === "stash") return ["drop", "clear"].includes(s.pos[0]) ? "`stash drop` or `clear` deletes stashed work" : ""
     if (sub === "clean" && (s.short.has("n") || has(s, "--dry-run"))) return ""
@@ -517,7 +518,8 @@ const RULES = {
     // a `git -C <dir> push` entry: only in a folder under `<dir>` (pushedAt)
     if (sub !== "push" || (!opts?.moved && (opts?.pushAllow ?? []).some((p) => p.every((w, k) => args[k] === w)))) return ""
     if (pushedAt(s, opts)) return ""
-    return "`push` publishes: the owner runs it; on their ask print the exact command" +
+    return "`push` publishes; fix: on the owner's ask the coordinator runs a plain `git push origin <commit>:refs/heads/<branch>`, " +
+      "alone in its call, in the chat where they asked; another role says in its report what is ready to go out" +
       (/roles\.json$/.test(opts?.table ?? "") ? ` (the kit's own sends: \`outward_allow\` in \`${opts.table}\`)` : "")
   },
   history(sub, s) {
@@ -585,12 +587,27 @@ function pushedAt(s, opts) {
   })
 }
 
+// the coordinator's push on the owner's word (his yes, 2026-12-24): nothing but `git [-C <dir>] push origin <what>[:<branch>]`, word for
+// word, alone in its call. {at: its `-C` or "", from, to}, or null: any other form is refused as ever. Whether it may go is
+// `branch/asked.py`'s to say
+export function plainPush(command) {
+  const [ws] = words(String(command ?? "").trim())
+  if (ws.to || ws.some((w) => w === SEP || w.brace || w.vars || w.inner || w.here || w.to)) return null
+  const [git, ...rest] = ws.map((w) => w.v)
+  const at = rest[0] === "-C" ? rest.splice(0, 2)[1] : ""
+  const [push, origin, spec, ...more] = rest, two = String(spec ?? "").split(":")
+  if (!/^git(\.exe)?$/.test(git) || at === undefined || push !== "push" || origin !== "origin" || more.length || two.length > 2) return null
+  const from = two[0], to = (two[1] ?? from).replace(/^refs\/heads\//, "")
+  const named = (b) => BRANCH.test(b) && (b === "main" || !NOT_PUSHED.has(b.split("/")[0].toLowerCase()))
+  return named(from) && named(to) ? { at, from, to } : null
+}
+
 function spread(argv) {
   // the words git gets: a quoted word with spaces or commas is a list (`Start-Process git '-C x reset --hard'`, `saps git
   // -ArgumentList 'reset','--hard'`); when git is another program's word, that program's options before git's
   // command are dropped (`x git --bogus=1 reset --hard`)
   // split up to the word that holds git's command: a commit message after it stays one word
-  const takes = (v) => { const n = flat(v).split("=")[0]; return !flat(v).includes("=") && (n === "-c" || n === "--config-env" || GLOBAL_VALUE.has(n)) }
+  const takes = (v) => { const n = flat(v).split("=")[0]; return !flat(v).includes("=") && TAKES_NEXT.has(n) }
   const parts = []
   let sub = false
   for (const w of argv) {
@@ -606,7 +623,7 @@ function spread(argv) {
   let i = 0
   for (; !argv.first && i < parts.length && flat(parts[i].v).startsWith("-"); i++) {
     const [name, ...rest] = flat(parts[i].v).split("=")
-    if (name === "-c" || name === "--config-env" || GLOBAL_VALUE.has(name)) {
+    if (TAKES_NEXT.has(name)) {
       out.push(parts[i])
       if (!rest.length && parts[i + 1]) out.push(parts[++i])
     } else if (GLOBAL_FLAG.has(name) || name === "--exec-path" || name === "--list-cmds") out.push(parts[i])
@@ -654,10 +671,11 @@ function check(whole, sets, opts) {  // why this one call is refused, or ""
   if (RISKY.has(sub) && !adds && argv.slice(i + 1).some((w, k) => w.vars && !isMsg(argv[i + k]) && !/^--(me|fi)/.test(flat(w.v))))
     return `\`git ${sub}\` with a variable or a \`( )\`: write the value out, this check cannot read it`
   if (sub === "config" && configWrites(s) && !(opts?.chat && chatWrites(s)))
-    return "`git config` that writes: an alias or a hook path set there hides what runs; fix: `-c <key>=<value>` on one call, or the owner sets it"
+    return "`git config` that writes: an alias or a hook path set there hides what runs; fix: `-c <key>=<value>` on one call, or " +
+      (!opts?.chat && chatWrites(s) ? "the owner asks for it in their own `build` chat" : "leave it as it is: no chat may set this one, so say in your answer what needs it")
   // round 7: a remote retargeted at a clone of a lane, then `git pull --ff-only`, fast-forwarded `main` to the lane
   if (sub === "remote" && !opts?.chat && ["add", "set-url", "rename", "set-branches"].includes(s.pos[0]))
-    return `\`git remote ${s.pos[0]}\` writes a remote: one aimed at a lane's copy fast-forwards \`main\` to it; fix: the owner sets it`
+    return `\`git remote ${s.pos[0]}\` writes a remote: one aimed at a lane's copy fast-forwards \`main\` to it; fix: the owner asks for it in their own \`build\` chat`
   for (const set of sets) {
     const why = RULES[set]?.(sub, s, raw.slice(i + 1), { ...opts, moved, at })
     if (why) return set === "push" || why.includes("; fix: ") ? why : `${why}; fix: ${WAY[set]}`
@@ -667,8 +685,8 @@ function check(whole, sets, opts) {  // why this one call is refused, or ""
 
 const WAY = {  // the way past each set, in one line
   lose: "keep the work first (`git stash` and a commit pass), change branch with `git switch <branch>`, drop a merged one " +
-    "with `git branch -d`; else the owner runs it in a terminal",
-  discard: "do it in your own lane, or in a scratch clone in the temp folder; in main the owner does it",
+    "with `git branch -d`; what is left stays, and you name it in your answer",
+  discard: "do it in your own lane, or in a scratch clone in the temp folder; in main it stays, and you name it in your answer",
   delete: "a builder deletes in its own lane; anyone in a scratch clone in the temp folder; a lane goes by `kit drop <id>`",
   hooks: "let the hook run and fix what it names",
   history: "rewrite only on your own lane's branch; `main` moves by `kit merge`, a lane goes by `kit drop <id>`",
@@ -686,8 +704,8 @@ const TEMP = /^(\$env:(temp|tmp|localappdata[\\/]+temp)|%(temp|tmp|localappdata%
 const SCRATCH = new RegExp("^((\\.[\\\\/])?\\.work[\\\\/]+[^\\\\/]|/tmp[\\\\/]" +
   `|${TEMP.source.slice(1)})` +
   "|^([a-z]:)?[\\\\/].*[\\\\/](\\.work[\\\\/]+[^\\\\/]|(temp|tmp)[\\\\/])", "i")
-// `.work/kit` itself, or a wildcard that takes it along
-const KIT = /(^|\/)\.work\/(kit(\/|$)|(k(it?)?)?[*?[])/i
+// `.work/kit` or `.work/vault` itself (the owner types notes there, and its own git lies in it), or a wildcard that takes one along
+const KIT = /(^|\/)\.work\/((kit|vault)(\/|$)|(k(it?)?|v(a(u(lt?)?)?)?)?[*?[])/i
 // a word that runs the next one on its own words or on piped paths: `bash -c rm x`, `xargs rm`, `% { ri $_ }`
 const WRAPS = /^(xargs|parallel|timeout|nice|ionice|stdbuf|setsid|doas|wsl|%|foreach|foreach-object)$/
 
@@ -799,8 +817,8 @@ function deletes(text, val, at, depth = 0, ws = words(text)[0]) {
       for (; s[i] && flat(s[i].v).startsWith("-"); i++) {
         const [f, ...v] = flat(s[i].v).split("=")
         if (f === "--git-dir" || f === "--work-tree") dirs = null
-        if (!(f === "-c" || f === "--config-env" || GLOBAL_VALUE.has(f)) || v.length) continue
-        if (f === "-C" && dirs) { const v = val(s[i + 1]); dirs = v === null ? null : [...dirs, v] }
+        if (!TAKES_NEXT.has(f) || v.length) continue
+        if (f === "-C" && dirs) { const v = val(s[i + 1]); dirs = goes(dirs, v, "", at.win) }
         i++
       }
       const sub = flat(s[i]?.v ?? "").toLowerCase(), rest = s.slice(i + 1).map((w) => String(w.v))
@@ -816,15 +834,15 @@ function deletes(text, val, at, depth = 0, ws = words(text)[0]) {
       if (!/^\[(system\.)?io\.(file|directory)\]::delete\( \)$/i.test(String(w.v)) || !w.inner?.[0]?.[0]) continue
       out.push(Object.assign([String(w.inner[0][0].v).split(",")[0]], { dirs: at.dirs, depth, deep: true }))
     }
-    if (seg.length) at.dirs = moved(Object.assign([...seg], { depth: depth + block - (at.base ?? 0) }), at.dirs, at.stack, (w) => (TEMP.test(w.v) ? full(w.v, val)?.[0] : val(w)))
+    if (seg.length) at.dirs = moved(Object.assign([...seg], { depth: depth + block - (at.base ?? 0) }), at.dirs, at.stack, (w) => (TEMP.test(w.v) ? full(w.v, val)?.[0] : val(w)), "", at.win)
     seg = []
   }
   for (const w of ws) {
     if (w === SEP || w.brace) { flush(); block += w.brace ?? 0; continue }
     for (const inner of w.inner ?? []) out.push(...deletes(text, val, at, depth + 1, inner))
     if (depth < 4 && w.q) for (const x of ran(w, text, w.here ? !feeds(seg, w) : kept(seg, w))) {
-      const sub = { ...at, stack: [], base: depth + 1 }  // a script has a folder of its own (`bash -c "cd x && rm y"`); `iex "cd x"` moves this one
-      const far = seg.some((y) => base(y.v) === "ssh")  // none of this machine's folders
+      const far = seg.some((y) => base(y.v) === "ssh")  // none of this machine's folders, so none in Windows' letters
+      const sub = { ...at, stack: [], base: depth + 1, ...(far ? { win: false } : {}) }  // a script has a folder of its own (`bash -c "cd x && rm y"`); `iex "cd x"` moves this one
       out.push(...deletes(x.text, val, sub, depth + 1, x.ws).map((d) => Object.assign(d, { far: far || d.far })))
       if (sub.dirs !== at.dirs && !feeds(seg, { rest: "" })) at.dirs = null
     }
@@ -846,12 +864,36 @@ function aliases(text) {  // the names this call gives a delete program: `Set-Al
   return got
 }
 
+// A path as Git Bash writes it, as Windows and this guard have it: `/c/x` is `c:/x`. null: any other that begins with `/` or `\`
+// (`/tmp/../c/x`, `//c/x`, `/proc/cygdrive/c/x`): which folder that is, the shell alone knows
+export function onDisk(p, win = process.platform === "win32") {
+  if (!win || !/^[\\/]/.test(p)) return p
+  const drive = /^\/[a-z](?=[\\/]|$)/i.test(p) && /^\/([a-z])(\/.*)?$/is.exec(posix.normalize(p.replace(/\\/g, "/")))
+  return drive && drive[1].toLowerCase() === p[1].toLowerCase() ? `${drive[1]}:${drive[2] ?? "/"}` : null
+}
+
+// A folder that a tool is given (`workdir`): OpenCode reads `/c/x`, `/mnt/c/x` and `/cygdrive/c/x` as `c:/x` by itself
+export const given = (p) => (process.platform === "win32" ? String(p).replace(/^[\\/](?:(?:mnt|cygdrive)[\\/])?([a-z])(?=[\\/]|$)/i, "$1:/") : String(p))
+
+// `dirs`, each read against the one before, and the folder `to` behind them; null: not to be read. `from`: where the first one
+// starts. In Git Bash a path can climb out of its drive, or out of the temp folder, which is `/tmp` there, and come
+// down on any drive: `cd ../../../c/x`. A `$` is one of bash's own quotes (`$'\x2fc'`), as no variable is left here
+export function goes(dirs, to, from = "", win = process.platform === "win32") {
+  if (!dirs || !to || /\$/.test(to)) return null
+  if (!win) return [...dirs, to]
+  const at = onDisk(to, win)
+  if (!at || /^[a-z]:(?![\\/])/i.test(at)) return null  // `c:x` hangs on the folder that the shell has on that drive
+  if (win32.isAbsolute(at)) return [...dirs, at]
+  const was = win32.resolve(from, ...dirs), out = (top) => win32.relative(top, was).startsWith("..") || win32.isAbsolute(win32.relative(top, was))
+  const top = out(tmpdir()) ? win32.parse(was).root : tmpdir()
+  return /^\.\.(\/|$)/.test(posix.normalize(`${win32.relative(top, was)}/${at}`.replace(/\\/g, "/").replace(/^\/+/, ""))) ? null : [...dirs, at]
+}
+
 function full(p, val) {  // [the path, is it absolute], or null when it cannot be read
   const temp = TEMP.exec(p)
   const v = temp ? tmpdir() + p.slice(temp[0].length) : val({ v: p, vars: /\$|\( \)/.test(p) })
   if (!v || /^~/.test(v) || (process.platform !== "win32" && v.includes("\\"))) return null
-  const drive = process.platform === "win32" && /^\/([a-z])(?=\/|$)/i.exec(v)  // git bash's `/c/x`
-  return [drive ? `${drive[1]}:/${v.slice(3)}` : v, /^([a-z]:)?[\\/]/i.test(v)]
+  return [onDisk(v) ?? v, /^([a-z]:)?[\\/]/i.test(v)]
 }
 
 export function deleteRefusal(command, opts = {}) {
@@ -874,12 +916,13 @@ export function deleteRefusal(command, opts = {}) {
       const words = cd ? resolve(...went, f[0]).replace(tmpdir(), "/tmp").replace(/^[a-z]:\\tmp\\/i, "/tmp/") : f?.[1] && !TEMP.test(p) ? f[0] : p  // macOS: the temp folder's own path has no `temp` in it
       const place = paths.tree && opts.tree?.(paths.dirs, f?.[0] ?? p) ? "closed"
         : f && opts.place ? opts.place(paths.dirs, f[0], f[1], paths.deep) : ""
-      if (KIT.test(p.replace(/[\\/]+(\.[\\/]+)*/g, "/"))) why.kit.push(p)
+      const there = f && paths.dirs ? resolve(...paths.dirs, f[0]) : ""  // a call that begins in there, or went there by `cd`
+      if ([p, words, there].some((x) => KIT.test(x.replace(/[\\/]+(\.[\\/]+)*/g, "/")))) why.kit.push(p)
       else if (sure && !(paths.depth && AWAY.test(text))
         && (place === "own" || (paths.calm && !DEFAULTS.test(text) && opts.plain?.(paths.dirs, f[0], f[1])))) continue
       else if (place === "closed" || !SCRATCH.test(words) || UP(words)) why.bad.push(p)
     }
-    if (why.kit.length) return `delete-guard: \`.work/kit/\` holds the kit's own records (${why.kit.join(" ")}): no role ` +
+    if (why.kit.length) return `delete-guard: \`.work/kit/\` holds the kit's own records, \`.work/vault/\` the owner's notes with their history (${why.kit.join(" ")}): no role ` +
       "deletes there; name one batch's folder, `.work/<id>/`."
     if (!paths.length || why.bad.length)
       return `delete-guard: no delete outside \`.work/\`, the temp folder and a builder's own lane ` +
@@ -899,10 +942,11 @@ const COMMIT_LONG_VALUE = new Set(["--message", "--file", "--author", "--date", 
 // a call that moves the shell's folder for the calls after it, in either shell's spelling
 const CD = /^(cd|chdir|sl|set-location|pushd|push-location|popd|pop-location)$/
 
-// git told the tree by a variable instead of the folder it runs in (`GIT_DIR=x git`, `$env:GIT_DIR = x`)
-const TREE_ENV = /\bGIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)\s*=|env:GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)\b/i
+// git told the tree by a variable instead of the folder it runs in (`GIT_DIR=x git`, `$env:GIT_DIR = x`), or its folder by
+// another word than `cd`: `env -C x git`, and `CDPATH`, where `cd x` looks for `x` first
+const TREE_ENV = /\bCDPATH\s*=|\benv(\.exe)?(\s+(-u\s+\S+|-\S+|\w+=("[^"]*"|'[^']*'|\S*)))*?\s+(-[a-z0]*C|--c[a-z]*)(?=[\s='"./\\~$]|$)|\bGIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)\s*=|env:GIT_(DIR|WORK_TREE|COMMON_DIR|INDEX_FILE)\b/i
 
-function moved(seg, dirs, stack, val) {  // the folders after `seg`, each read against the one before; null: not readable
+function moved(seg, dirs, stack, val, from, win) {  // the folders after `seg`, each read against the one before; null: not readable
   const name = base(flat(seg[0]?.v ?? ""))
   // a cd not first in its call: inside a block (`if (..) { cd x }`, `try { cd x; ...`, bash's `then cd x`; `words`
   // drops the braces): not read
@@ -916,7 +960,7 @@ function moved(seg, dirs, stack, val) {  // the folders after `seg`, each read a
   const there = val ? val(to) : to.vars ? null : String(to.v)
   if (!there) return null
   if (/^(pushd|push-location)$/.test(name)) stack.push(dirs)
-  return [...dirs, there]
+  return goes(dirs, there, from, win)
 }
 
 // what stands before a `cd` and makes no folder for it: programs that show, read or delete, and git calls (the
@@ -936,7 +980,7 @@ function stages(sub, args) {  // the paths this git call puts in the index, [] f
   return ["read-tree", "update-index"].includes(sub) || (sub === "stash" && has(s, "--index", 4)) ? [] : null
 }
 
-export function commits(command, near) {
+export function commits(command, near, from) {
   // each `git commit` in `command`: {dirs, all: `-a`/`--all`/`--pathspec-from-file`, paths: its pathspec as typed};
   // `blind`: its `-C` cannot be read; `dirs`: the folders it runs in, each read against the one
   // before (a literal `cd`, `Set-Location` or `pushd`
@@ -950,7 +994,7 @@ export function commits(command, near) {
   // folder that is not there, and that no call before it can have made, fails, and what follows runs where the shell stood;
   // the list's `gone`: the first such folder. One that `mkdir` made is read as the folder above it (`fresh`: as typed).
   // `named` on a commit: what the calls before it stage, {dirs, paths} each, null: any file. The list's `writes`: a
-  // program in the call may write, so git cannot say yet which files the commit takes
+  // program in the call may write, so git cannot say yet which files the commit takes. `from`: the folder the call starts in
   const out = []
   const merges = []
   const moves = []
@@ -963,7 +1007,7 @@ export function commits(command, near) {
   let made = 0, gone = ""  // `made`: a call so far can have made 1: a plain folder, 2: a repository, or not known what
   const step = (seg) => {
     const name = base(flat((seg.find((w) => w.q || !BLOCK.test(w.v)) ?? { v: "( )" }).v)), was = cwd, held = stack.length
-    cwd = moved(seg, cwd, stack, val)
+    cwd = moved(seg, cwd, stack, val, from)
     if (!CD.test(name)) { if (!NO_FOLDER.test(name) && !SHOWS.test(name) && !READS.test(name))
       made = Math.max(made, FOLDER.test(name) && !seg.some((w) => /^(junction|symboliclink)$/i.test(w.v)) ? 1 : 2); return }
     if (!near || !was || !cwd || made || /^pop/.test(name) || !near(cwd)) return
@@ -981,12 +1025,13 @@ export function commits(command, near) {
     let elsewhere = false, blind = false
     for (; i < raw.length && raw[i].startsWith("-"); i++) {
       const [name, ...rest] = raw[i].split("=")
-      if (name !== "-c" && name !== "--config-env" && !GLOBAL_VALUE.has(name)) continue
+      if (!TAKES_NEXT.has(name)) continue
       const value = rest.length ? lit[i].slice(lit[i].indexOf("=") + 1) : lit[++i]
       if (name === "-C" && value) {
         const v = rest.length ? null : val(argv[i])
-        if (v === null || /^~/.test(v)) blind = true
-        else at.push(v)
+        const to = v === null || /^~/.test(v) ? null : goes([...cwd ?? [], ...at], v, from)
+        if (to) at.push(to.at(-1))
+        else blind = true
       }
       if (name === "--git-dir" || name === "--work-tree") elsewhere = true
     }
@@ -1012,7 +1057,7 @@ export function commits(command, near) {
       const put = b < 0 ? "" : args[b].replace(/^-[a-z]*B/, "") || (args[b + 1] ?? "")
       const to = own ? (put === "$" || isMain(put) ? put : "") : pos[0] ?? (tree ? base(s.pos[1] ?? "") : null)
       if (tree || own || (pos.length === 1 && (!s.dd || sub === "switch" || args.at(-1) === "--")))  // else files are checked out
-        went.push({ dirs: dirs && !blind ? [...dirs, ...(tree ? [s.pos[1] ?? "$"] : [])] : null, tree, to: to === "$" ? null : flat(to) })
+        went.push({ dirs: dirs && !blind ? (tree ? goes(dirs, s.pos[1], from) : [...dirs]) : null, tree, to: to === "$" ? null : flat(to) })
     }
     const stop = (s) => ["--abort", "--quit", "--continue", "--skip"].some((n) => has(s, n, 6))
     if (sub === "merge" || sub === "pull") {
@@ -1069,8 +1114,8 @@ export function refusal(command, sets, opts = {}) {
       if (/^--(git-dir|work-tree)/.test(f)) dirs = null
       else if (f === "-C") {
         const v = val(argv[++k])
-        dirs = !v || /^~/.test(v) ? null : [...dirs, v]
-      } else if (f === "-c" || GLOBAL_VALUE.has(f)) k++
+        dirs = !v || /^~/.test(v) ? null : goes(dirs, v)
+      } else if (TAKES_NEXT.has(f)) k++
     }
     const why = check(argv, sets, { ...opts, dirs, moved: opts.moved || ELSEWHERE.test(text) || ELSEWHERE.test(bare) })
     if (why) return `git-guard: ${why}.`

@@ -18,6 +18,8 @@ trouble: A step is marked as broken, or nothing was walked
 - **A broken step has a name:** which one, why, and a picture of the page at that moment.
 - **After a merge** the same steps are walked again, on all that is merged.
 
+It is off until your project says how, in `.kit/app.json`: see `nothing is walked` below. Ask the coordinator: "let the steps be tried before I get them".
+
 ## When it goes wrong
 
 | What happens | What you see, and what to do |

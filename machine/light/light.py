@@ -320,7 +320,7 @@ def grow(folder: pathlib.Path, ask=input) -> int:
     core, setup = projects.core_root(folder), where.load("setup_new")
     if core != folder and (why := full(folder)):
         raise Stop(why)
-    run = lambda cmd, at=folder, capture=True: subprocess.run([str(x) for x in cmd], cwd=at, capture_output=capture, text=True, encoding="utf-8", errors="replace")
+    run = lambda cmd, at=folder, capture=True, **more: subprocess.run([str(x) for x in cmd], cwd=at, capture_output=capture, text=True, encoding="utf-8", errors="replace", **more)
     if core and (rc := setup.opens(run, folder)):  # all that comes now runs what lies there
         return rc
     ref = setup.release(run) if core and setup.unfinished(run, folder) else ""
@@ -347,9 +347,10 @@ def tell(folder: pathlib.Path, run) -> str:
         return f"{BRIEF} has other words already"
     path.parent.mkdir(parents=True, exist_ok=True)
     put(path, note, had)
-    for cmd in ([sys.executable, "-I", "-X", "utf8", home / "tools/kit/kit.py", "roles", "gen"], ["git", "add", "-f", "--", BRIEF],
-                ["git", "commit", "-q", "-m", "Tell the coordinator of the project card", "--", BRIEF, AGENT]):
-        done = run(cmd, home)
+    for cmd, more in (([sys.executable, "-I", "-X", "utf8", home / "tools/kit/kit.py", "roles", "gen"], {}), (["git", "add", "-f", "--", BRIEF], {}),
+                      (["git", "commit", "-q", "-m", "Tell the coordinator of the project card", "--", BRIEF, AGENT],
+                       {"env": {**os.environ, "VIBECODE_MAIN": "1"}})):  # the main guard's hook stands there: this one commit is the kit's own
+        done = run(cmd, home, **more)
         if done.returncode:
             return (done.stderr + done.stdout).strip()[:300]
     return ""

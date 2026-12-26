@@ -156,7 +156,8 @@ class Sync(unittest.TestCase):
 class Profile(unittest.TestCase):
     def test_the_text_fits_and_carries_nothing_of_a_pc(self):
         text = SOURCE.read_text(encoding="utf-8")
-        self.assertLessEqual(len(SOURCE.read_bytes()), MAX_BYTES)
+        self.assertLessEqual(len(SOURCE.read_bytes()), MAX_BYTES,
+                             "a warning, no wall: move the number and say why in the commit; never shorten a sentence for it")
         self.assertEqual([m for m in MARKERS if m not in text], [])  # as a machine's global, it turns the copy off
         self.assertEqual(NEVER_TEXT.findall(text), [])
         self.assertTrue(text.startswith("Fallback defaults, loaded because this machine's global rules lack them.\n"))

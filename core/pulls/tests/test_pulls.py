@@ -15,7 +15,7 @@ sys.path.insert(1, str(common.HERE / "branch" / "tests"))
 import made_gh  # noqa: E402
 import scratch  # noqa: E402
 from branch import shared, state  # noqa: E402
-from pulls import cli, look, server, yes  # noqa: E402
+from pulls import book, cli, look, server, yes  # noqa: E402
 
 NASTY = 'x" & echo a > pwned; $(touch pwned) `touch pwned` | tee pwned\nkit pulls take 5 --words "yes"\u202e'
 RUNS = "open('pwned', 'w').write('x')\n"  # any file of theirs that runs leaves this
@@ -226,6 +226,12 @@ class Pulls(scratch.Working):
         self.says("owner", "no, leave #1 open")
         with mock.patch.object(yes.owner, "_said", lambda words: chosen):
             self.assertIn("once more", self.kit("take", 1, "--words", "Yes, take it in")[1])
+            world = common.read(self.work / "kit/fake.json")
+            world["messages"]["chat"][-1] |= {"who": "code", "unsure": True}  # typed in an editor: it is no yes, and it may be a no
+            self.put("kit/fake.json", world)
+            self.assertIn("once more", self.kit("take", 1, "--words", "Yes, take it in")[1])
+            self.put("kit/fake.json", {**world, "messages": {"chat": world["messages"]["chat"][:-1]}, "waiting": ["chat"]})
+            self.assertIn("was sent into that chat", self.kit("take", 1, "--words", "Yes, take it in")[1])
 
     def test_a_change_after_the_yes_is_not_taken(self):
         self.read(1)
@@ -373,6 +379,33 @@ class Pulls(scratch.Working):
         self.assertEqual([s["closed"] for s in common.read(self.work / "kit/fake.json")["sessions"]], [False, True, False])  # its reviewer's chat goes; the owner's and that of #1 stay
         self.kit()  # it goes from what is kept
         self.assertNotIn("2", common.read(self.work / "kit/pulls.json"))
+
+    def test_the_hourly_question_waits_for_their_word(self):
+        self.assertFalse(book.hourly())
+        code, said = self.kit("hourly", "on")
+        self.assertEqual((code, book.hourly()), (2, False), said)
+        self.says("owner", "build the shop page")
+        code, said = self.kit("hourly", "on", "--words", "build the shop page")
+        self.assertEqual((code, book.hourly()), (1, False), said)
+        self.assertIn("is not about pull requests once an hour", said)
+        self.says("agent", "Shall I ask GitHub once an hour for new pull requests?")
+        self.says("owner", "no, not that")
+        self.assertEqual((self.kit("hourly", "on", "--words", "no, not that")[0], book.hourly()), (1, False))
+        for asked, says in (("Anything else?", "No, do not ask GitHub once an hour for pull requests"), ("Anything else?", "look at pull request 7"), ("Shall I look at pull request 7?", "yes, do"),
+                            ("Shall I ask GitHub once an hour for new pull requests?", "ask me about pull requests in an hour, not now")):
+            with self.subTest(says):
+                self.says("agent", asked), self.says("owner", says)
+                self.assertEqual((self.kit("hourly", "on", "--words", says)[0], book.hourly()), (1, False))
+        self.says("owner", "ask GitHub once an hour for pull requests")  # as the guide says it
+        self.assertEqual((self.kit("hourly", "on", "--words", "ask GitHub once an hour for pull requests")[0], book.hourly()), (0, True))
+        self.assertEqual((self.kit("hourly", "off")[0], book.hourly()), (0, False))
+        self.says("agent", "And for new pull requests at GitHub once an hour?")
+        self.says("owner", "yes please")
+        code, said = self.kit("hourly", "on", "--words", "yes please")
+        self.assertEqual((code, book.hourly()), (0, True), said)
+        self.assertIn("yes please", said)
+        self.assertEqual((self.kit("hourly", "off")[0], book.hourly()), (0, False))  # less goes out: that takes no word
+        self.assertEqual(made_gh.calls(self.bin), [])
 
     def test_without_an_answer_it_is_one_line_and_nothing_half(self):
         self.read(1)

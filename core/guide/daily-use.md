@@ -12,7 +12,7 @@ This page is about new vibecode, also called the new core. The commands of the o
 
 ## Open the project
 
-Type `vibecode` in its folder, pick the project under the start picture, and OpenCode opens. The chat there is new, the project's files and history are the same, and chats from other coding tools do not go on in the core.
+Type `vibecode` in its folder, pick the project under the start picture, and OpenCode opens with your last coordinator chat. `vibecode --new` begins a new one; so does the first start. Chats from other coding tools do not go on in the core.
 
 ## Which setup does this chat have?
 
@@ -36,10 +36,13 @@ The sign follows the tab you look at. Only an OpenCode you started without `vibe
 | You want | You type |
 |---|---|
 | something built or changed | your wish, in your own words. Several at once are fine |
-| to say what all the work is for | `the goal is ...`. It then stands on top of every order an agent gets, and comes back after a chat was shortened |
+| to say what all the work is for | `the goal is ...`. It then stands on top of every order an agent gets and of each chat you open with vibecode, and comes back after a chat was shortened |
 | to answer question 1 on the page | `1 ok`, or `1` and your own words |
 | to publish finished work | `ship it` |
+| the same as a plain `git push` | `push it`, and nothing else in that message. What goes out is tested, reviewed and looked through for keys |
 | to stop a job | say so. The work is kept |
+| to restart OpenCode | `restart OpenCode`. You hear what it cuts, and afterwards everybody goes on |
+| to have the guards tried | `/audit security`: a free check, then it asks whether the security role looks closer |
 | to know more | ask. The chat knows more than the page |
 
 ## Ask about vibecode itself
@@ -70,7 +73,7 @@ In the project's hidden folder, `.vibecode`: every path of the kit on these page
 
 | Command | Does |
 |---|---|
-| `kit view` | writes `Now.md` now, and prints where it is |
+| `kit view` | writes `Now.md` now, and prints where it is. With `--print` it also says what waits on you, right there |
 | `kit menu` | your settings on one screen |
 | `kit waits` | who waits for a used-up limit or a provider that is away, and until when. `kit waits go` asks at once |
 | `kit status` | is the kit itself whole? |
@@ -116,10 +119,10 @@ python -I -X utf8 <kit>/core/kit.py deploy <project> --remove --dry-run
 - Your work stays, and so do the reports in `.work/`.
 - It needs OpenCode running and no open job.
 - It is refused while an open edit of yours is in a file it changes. Nothing has happened then.
-- **Had the older kit before?** It comes back too, if the project came by [the move](older-kit.md#move-a-project-to-new-vibecode). Moved by hand: [deploy](parts/deploy.md).
+- **Had the older kit before?** This does not bring it back. Its files left your project in one commit, which `git revert` brings back.
 
 **Only one finished job back.** Tell the coordinator to undo it. That is a new job, tested like any other.
 
-**An older version of the core.** `deploy <project> --from <older commit>`.
+**An older version of the core.** `deploy <project> --from <older commit>`. A commit or a folder that is not from your own clone of vibecode needs your words: it runs at once.
 
 Next: [Known faults](known-faults.md), once.

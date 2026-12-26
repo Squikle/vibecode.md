@@ -23,14 +23,15 @@ nothing else to print. A password with no telling word or form beside it is seen
 
 **For other parts**
 - `from habits.again import again`: `again(who, days=7)` -> `[{"what", "times", "example"}]`, three times or more. `agents`: done by hand, the dearest first, also with `kind`, `chats`, `chars`, `who`, `do`. `owner`: asked by the owner in much the same words, the most asked first.
-- `from habits.look import findings`: `findings(since, now)` -> `[{"key", "who", "what", "times", "chats", "example", "chat", "do"}]`. It marks nothing as told. `since` in milliseconds, `now` in seconds.
-- `.work/kit/habits.json`: `{"<key>": {"at", "times", "days"}}`, what `kit habits` told and when. A line comes again when it happens twice as often a day, or after 90 days.
+- `from habits.look import findings`: `findings(since, now, chores=True)` -> `[{"key", "who", "what", "times", "chats", "example", "chat", "do"}]`. It marks nothing as told. `since` in milliseconds, `now` in seconds.
+- `.work/kit/habits.json`: `{"<key>": {"at", "times", "days"}}`, what `kit habits` told and when. A line comes again when it happens twice as often a day, or after 90 days. `routines` holds only when the chores were looked for.
 
 **When it becomes a line**
 - A habit stands in 3 chats of a role; of the coordinator, who has one long chat, in one. An error stands in 5 chats: then no single agent is its cause. The numbers of each rule: `waste.RULES`.
 - **A rule that names a command of the kit is silent while the kit lacks that part.** Else it would name a way that is not there.
 - A shell line that also does what no command of the kit does better is no waste.
 - Faults of the kit come first, then what most chats do.
+- What is done by hand again and again: the three dearest of `again`, looked for once a day, for that reads all calls once more. The rest: `kit habits routines`.
 - An error counts from a command that failed, or when the shell itself complains. A test that fails is work, and an error in a file that somebody reads is the file's.
 - What a guard refused is counted once, by `refusals`.
 
@@ -46,4 +47,4 @@ nothing else to print. A password with no telling word or form beside it is seen
 - Which routine is worth a script and which is refused: a sentence in the lessons or in its plan. After a fix `--since <the day of the fix>` shows whether it helped.
 - Whether a message to an agent holds the how, beyond a block of code in it; what an unknown error comes from.
 
-**Measured** on a week of one project, 560 chats with 87,000 calls: `kit habits` 25 to 40 s, `routines` 50 s, `doubt` 10 s, `chat` on the longest chat 10 s. For once or twice a day, not for a loop. Since every text is hidden first (2026-12-23): on one day of it, 160 chats, 14 s became 22 s and 17 s became 23 s.
+**Measured** on a week of one project, 560 chats with 87,000 calls: `kit habits` 25 to 40 s, `routines` 50 s, which `kit habits` takes on top once a day, `doubt` 10 s, `chat` on the longest chat 10 s. For once or twice a day, not for a loop. Since every text is hidden first (2026-12-23): on one day of it, 160 chats, 14 s became 22 s and 17 s became 23 s.

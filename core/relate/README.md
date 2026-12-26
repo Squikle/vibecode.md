@@ -39,6 +39,7 @@
 - `kit relate check`: broken links, and the questions of `kmap/golden.md`. One a line: ``- `topic` has `a` `b`; not `c` ``, or ``- `topic` via `link` `a` ``; `(git)` at the end if it needs the history.
 - `kit relate learn <merge>` after a merge: how many of the changed files it had named before. Kept in `.work/kit/relate-recall.jsonl`.
 - `kit relate check --last 80`: the same over the last merges, with the mean. Run it before and after a change to a weight; about 3 seconds a merge.
+- **Docs in the hidden folder, or under `.work/`, are read as they are today,** also for an old merge: these two and `export --rev` say so in their last line. A file named in them since makes the number too good.
 
 **Traps**
 - **A changed file here means a new graph** at the next call, 3 to 5 seconds in a repository of 2,400 commits. The key holds this folder's code, the commit and each file that differs from it.

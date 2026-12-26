@@ -140,7 +140,7 @@ class Command(unittest.TestCase):
                               capture_output=True, text=True, env={**os.environ, **(env or {})}, timeout=60)
 
     def test_then_runs_the_next_command_only_after_a_success(self):
-        for where in ("plain", "with space"):
+        for where in ("plain", "with space", "Мой проект"):
             root = self.repo(where)
             (root / ".work").mkdir()
             (root / ".work" / "lock-env.json").write_text(json.dumps({"LOCK_T": "from env"}), encoding="utf-8")

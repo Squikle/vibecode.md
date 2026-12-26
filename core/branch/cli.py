@@ -3,7 +3,8 @@ import argparse
 import os
 
 import common
-from branch import check, dead, drop, look, mend, merge, ready, review, say, send, server, shared, spare, start, state, tell
+from branch import backup, check, core_change, dead, drop, look, mend, merge, ready, review, say, send, server, shared, spare, start, state, tell
+from find import mask
 
 
 CALLERS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE",
@@ -25,11 +26,13 @@ def main(argv: list[str]) -> int:
     if a.command == "tell":
         return tell.tell(a.text)
     if a.command == "say":
-        return say.say(a.to, a.text)
+        return say.say(a.to, a.text, a.fyi)
     if a.command == "check":
         return check.wrapper(a.id, a.wrapper) if a.wrapper else check.check(a.id)
     if a.command == "pull":
         return merge.pull(a)
+    if a.command == "backup":
+        return backup.backup()
     if a.command == "send":
         return send.send(a.told)
     return batch(a.id)
@@ -64,16 +67,15 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--mend", metavar="PATCH", help="with ready: kit mend of this patch at once, before a merge takes the commit")
     command("mend").add_argument("patch", help="the reviewer's own small corrections, as git diff prints them")
     p = sub.add_parser("say", allow_abbrev=False)
-    p.add_argument("to", help="another agent: its role, its job or the id of its chat")
+    p.add_argument("to", help="another agent: its role, its job or the id of its chat, as far as it names one")
     p.add_argument("text")
+    p.add_argument("--fyi", action="store_true", help="they need do nothing: it wakes nobody and waits for their next turn")
     p = sub.add_parser("tell", allow_abbrev=False)
     p.add_argument("--all", action="store_true", required=True, help="everyone at work on a job")
     p.add_argument("text")
-    p = command("merge")
-    p.add_argument("--head", metavar="SHA", help="default: the ready one")
-    p.add_argument("--unreviewed", metavar="WHY", help="with no review that says ready; never for fixed files")
-    p.add_argument("--unread", metavar="WORDS", help="the chats cannot be read: who confirms that nothing more was asked for, and how")
+    core_change.arguments(command("merge"))
     sub.add_parser("pull", allow_abbrev=False)
+    sub.add_parser("backup", allow_abbrev=False)
     p = sub.add_parser("send", allow_abbrev=False)
     p.add_argument("--told", action="store_true", help="the owner knows which commits go along that have no review on record here")
     p = command("drop", nargs="?")
@@ -100,13 +102,15 @@ def batch(name: str | None) -> int:
             if name == b["id"] or not name and (b["state"] != "closed" or b["id"] in kept or left):
                 why = b["stop"]["why"] if b["stop"] else waits.get(b["id"])
                 if b["id"] in kept:
-                    why = f"NOT MERGED, kept in .work/{b['id']}/{shared.BUNDLE}: {(b['closed'] or {}).get('why') or 'no reason'}"
+                    why = f"NOT MERGED, kept in {state.bundle(b['id']).relative_to(common.work().parent).as_posix()}: {(b['closed'] or {}).get('why') or 'no reason'}"
                 why = "; ".join(x for x in (why, left) if x)
                 head = kept.get(b["id"]) or b["head"] or "-"
                 print(f"BATCH {b['id']} {b['state']} head={head[:12]} since {b['since']}"
                       f"{f' ({why})' if why else ''}")
                 for line in look.lines(b) if name else ():
                     print(f"  {line}")
+        for x, head in ({} if name else state.nobodys(every)).items():
+            print(f"BATCH {mask.mask(common.seen(x))} gone head={head[:12]} (kept in .work/kit/kept/{mask.mask(common.seen(x))}.bundle; its record is gone, so whether it was merged is not known: look first)")
     if name in (None, "main"):
         common.OF = None
         m, tip = state.main(), shared.sha("refs/heads/main")

@@ -1,9 +1,15 @@
 """`kit start`: a lane is made and linked, or what is there already is taken over, never written over."""
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import shutil
+import sys
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import common
@@ -36,6 +42,16 @@ class Start(Working):
         self.assertEqual(self.kit("start", "a")[0], 0)  # again: the builder's message has the same text, so the same key
         self.assertEqual(self.calls("spawn"), ["spawn builder a"] * 2)
 
+    def test_the_record_says_which_chat_started_the_job(self):
+        """Of two coordinator chats the clock has to know whose work runs. An empty word: a terminal. No word at all is an older record."""
+        for name, env, want in (("a", {"OPENCODE_SESSION_ID": "ses_x"}, "ses_x"), ("b", {}, None)):
+            with self.subTest(name), mock.patch.dict(os.environ, env):
+                if not env:
+                    os.environ.pop("OPENCODE_SESSION_ID", None)
+                self.start(name, touch=name)
+                rec = self.record(f"{name}/batch.json")
+                self.assertEqual((rec["chat"], bool(rec["tree"])), (want, True))
+
     def test_a_batch_in_the_place_of_another(self):
         self.start("a")
         self.start("b", "--replaces", "a", "--goal", "Größe", touch="b")
@@ -48,6 +64,17 @@ class Start(Working):
             with self.subTest(says):
                 code, said = self.kit("start", *map(str, args))
                 self.assertEqual((code, says in said), (2, True), said)
+
+    def test_a_link_in_a_folder_with_a_mark_of_the_shell(self):
+        """`R&D` with no blank in it got no quotes, so `cmd` took the end of the path for a command: no lane of that project could start."""
+        with tempfile.TemporaryDirectory() as temp:
+            here = Path(temp).resolve() / "R&D"
+            (here / "modules").mkdir(parents=True), (here / "modules/pkg.txt").write_text("x")
+            shared.link(here / "modules", here / "lane/modules")
+            self.assertEqual((shared.is_link(here / "lane/modules"), (here / "lane/modules/pkg.txt").read_text()), (True, "x"))
+            with self.assertRaises((common.Refused, OSError)):  # what is there stays
+                shared.link(here / "modules", here / "lane/modules")
+            (os.rmdir if os.name == "nt" else os.unlink)(here / "lane/modules")
 
     def test_a_link_is_never_committed(self):
         """`git add -A` takes in a symlink, which `folder/` in .gitignore misses, and all that lies behind a junction no
@@ -170,6 +197,55 @@ class Start(Working):
         mine = self.commit("ours", {"y/a.txt": "y\n"}, cwd=self.wt / "c")
         self.assertEqual(self.kit("start", "d", *brief[:5], "z", "--from", "c")[0], 0)  # a job is on no branch, and ours all the same
         self.assertEqual(self.at("d"), mine)
+
+    def test_a_stranger_s_tests_run_only_after_a_take(self):
+        from branch import start
+        theirs = common.git("commit-tree", "main^{tree}", "-p", "main", "-m", "theirs")
+        common.git("update-ref", "refs/kit/pulls/7", theirs)
+        ran = []
+        spec = importlib.util.spec_from_file_location("gate_cli", Path(start.__file__).parents[1] / "gate/cli.py")
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        with mock.patch.object(sys, "path", [gate.HERE, *sys.path]):
+            core, real = importlib.import_module("gate_core"), gate.gate_file()
+        for of, name, what in ((gate, "project_gate", ""), (gate, "gate_file", mock.Mock(parser=real.parser, main=lambda argv, heard: ran.append(argv) or 0)),
+                               (core, "caller", Path.cwd())):  # the last: this kit's own file lies in another repository
+            patch = mock.patch.object(of, name, return_value=what)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+        def run(*argv, code):
+            ran.clear()
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual((gate.main(["gate", "run", *argv]), len(ran), "kit pulls take" in err.getvalue()), (code, int(not code), bool(code)), err.getvalue())
+        for ref in "refs/kit/pulls/7", theirs[:10]:
+            run(ref, "--queue", code=2)
+            run("--only", "unit", ref, code=2)
+        run(code=0)  # where one stands: `main`
+        run("main~0", "--base", "main", code=0)
+        common.git("worktree", "add", "-q", "--detach", self.wt / "theirs", theirs)
+        with mock.patch.object(core, "caller", return_value=self.wt / "theirs"):
+            run(code=2), run("--base", "main", code=2)
+            run("main", code=0)
+            with mock.patch.object(gate, "project_gate", return_value="own"), mock.patch.object(gate, "forward", side_effect=lambda own, argv: ran.append(argv) or 0):
+                run("--since", "main", code=2)  # nobody here knows its words: any may be what it runs
+                with mock.patch.object(core, "caller", return_value=Path.cwd()):
+                    run("--at", theirs, code=2), run("--since", "main", code=0)
+        brief = ("--title", "t", "--brief", str(self.work / "brief.md"), "--touch", "x", "--from")
+        self.put("kit/pulls.json", {"7": {"taken": {"head": theirs, "job": "pull-7"}}})
+        self.assertEqual(self.kit("start", "pull-7", *brief, theirs)[0], 0)
+        run(theirs, code=0)
+        mine = self.commit("ours", {"x/a.txt": "y\n"}, cwd=self.wt / "pull-7")
+        run(mine, code=0)
+        run(theirs, code=0)  # an earlier commit of the job
+        other = self.wt / "own"  # an open job on vibecode, older than that one: its commits lie in the hidden folder's repository
+        common.git("init", "-q", other)
+        self.commit("own", {"a.txt": "y\n"}, cwd=other)
+        common.git("worktree", "add", "-q", "--detach", self.wt / "own-job", cwd=other)
+        have = json.loads((self.work / "pull-7/batch.json").read_text(encoding="utf-8"))
+        self.put("own/batch.json", {**have, "id": "own", "of": "vibecode", "tree": str(self.wt / "own-job"), "at": "2000-01-01T00:00:00"})
+        run(mine, code=0)
 
     def test_what_a_killed_start_left_is_taken_over(self):
         def tree_only():

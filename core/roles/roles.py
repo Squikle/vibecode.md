@@ -51,11 +51,17 @@ def gen(top):
         print(f"GONE {path}")
     if common.write.__module__ == common.__name__:
         bad, unseen = faults(roles, models(top))
-        odd = [f"{x!r} in `let_in` is no name, so it lets nothing in; fix: name a plug-in, a skill or a tool server in .kit/kit.json, without `*`"
-               for x in common.settings()["unfit"].get("let_in", [])]
+        odd = [_odd(str(x), repr(x)) for x in common.settings()["unfit"].get("let_in", [])]
         for line in [f"{why}; fix: {fix}" for why, fix, _ in bad] + odd + unseen + _shallow():
             print(f"kit: {line}", file=sys.stderr)
     return 0
+
+
+def _odd(name, shown):
+    from find.mask import host  # only here: a kit without that part writes its roles all the same
+    at = host(name)
+    return f"{f'a web address at {at}' if at else shown} in `let_in` is no name, so it lets nothing in; fix: name a plug-in, a skill or a tool server in .kit/kit.json, without `*`" \
+        + (", and take the address out: git keeps that file, and a part of it may be a key" if at else "")
 
 
 def depth(top):
@@ -84,9 +90,9 @@ def check(top):
         says, more = _parts(top, name, role)
         kits, own = len("\n\n".join(says.values())) // 4, len(more) // 4  # the table of roles grows with the project: not counted
         if (limit := role.get("brief_tokens")) and kits > limit:
-            print(f"kit: the brief of {name} has {kits} tokens, more than {limit}: say it shorter, and lose no fact", file=sys.stderr)
+            print(f"kit: the brief of {name} has {kits} tokens, more than {limit}. A warning, no wall: move `brief_tokens` in core/roles/roles.json and say why in the commit; never shorten a sentence for it", file=sys.stderr)
         if own > TOKENS:
-            print(f"kit: .kit/briefs/{role.get('kind_of', name)}.md has {own} tokens, more than {TOKENS}: {name} reads them at each step", file=sys.stderr)
+            print(f"kit: .kit/briefs/{role.get('kind_of', name)}.md has {own} tokens, more than {TOKENS}: {name} reads them at each step. A warning, no wall: take out only what is wrong or stands twice", file=sys.stderr)
     _files(top, roles)
     unseen = _models(top, roles)
     for line in _shallow():
@@ -152,7 +158,7 @@ def models(top):
     """{name: {"id", "rank", "input", "price"}}: the kit's, with the project's own laid over them. A project's row without an `input`
     has that of its maker, `makers` in models.json."""
     out, own, makers = _kit("models"), _own(top, "models"), common.read(HERE / "models.json").get("makers", {})
-    kits = {name: one.get("rank") for name, one in out.items() if isinstance(one, dict)}
+    kits = {key: one.get("rank") for name, one in out.items() if isinstance(one, dict) for key in (name, one.get("id"))}
     for rows, where in ((dict(out), "roles/models.json of the kit"), (own, ".kit/kit.json")):
         bad = []
         for name, one in rows.items():
@@ -161,7 +167,7 @@ def models(top):
                 out[name] = one = {**out.get(name, {}), **({"input": size[0]} if size else {}), **one}
                 why += ['needs an "id": <provider>/<id>'] * (not re.fullmatch(r"[^/\s]+/\S+", one.get("id", "")))
                 why += ['needs a "rank"'] * ("rank" not in one)
-                why += ["a project cannot set the rank of a model of the kit"] * (one.get("rank") != kits.get(name, one.get("rank")))
+                why += ["a project cannot set the rank of a model of the kit"] * (one.get("rank") != kits.get(name, kits.get(one.get("id"), one.get("rank"))))
             bad += [f"model {name}: {x}" for x in why]
         _refuse(bad, where)
     return out
@@ -241,7 +247,8 @@ def _opens(name, over, kit, known):
     if kit and "model" not in kit:
         return ["is the owner's own chat, a project sets nothing there"]
     if kit and "edit" in over:
-        return ['a project cannot set "edit" of a role of the kit, it would shut its lane; take a tool from it with "deny"']
+        return ['a project cannot set "edit" of a role of the kit, it would shut its lane; take a tool from it with "deny". '
+                f"Is it a role of the project's own, from before the kit had a `{name}`: give yours another name, in .kit/kit.json and as .kit/briefs/<name>.md, else its brief goes to the kit's"]
     odd = [f"agent.{key}" for key in over.get("agent", {})] or ["agent"] * ("agent" in over)
     if odd := odd + [key for key in over if key not in OPEN | {"agent"} | (set() if kit else OWN)]:
         return [f"a project cannot set {', '.join(odd)}: what the guards and the flow hold is the kit's"]
@@ -455,6 +462,54 @@ def faults(roles, known, more=()):
         return [], ["models not checked: the coding tool gives no list of them"]
     mute = [name for name in names if (one := live.get(known[name]["id"])) and one.get("efforts") is None]
     return _against(roles, known, names, live), [f"efforts of {', '.join(mute)} not checked: the coding tool does not list them"] * bool(mute)
+
+
+def near(asked, spare, effort, known, live):
+    """(id, how many % more it counts) of what stands in for the model `asked`, which `live` does not have, or None. First itself
+    under another name, then the nearest version of it, then the model `spare`: of its own provider, never a stronger one, and never
+    dearer. At a provider of `subscription` in models.json the tokens are not paid one by one: there it may count so many times more."""
+    table = common.read(HERE / "models.json")
+    provider, _, name = known[asked]["id"].partition("/")
+    listed = {x["id"]: x["price"] for x in table["older"]} | {x["id"].partition("/")[2]: x["price"] for x in known.values() if "price" in x}
+    paid, times = _price(known[asked].get("price") or listed.get(name)), table["subscription"].get(provider)
+    (words, version), rank, out = _kin(name), known[asked]["rank"], []
+    for model, one in live.items():
+        whose, _, tail = model.partition("/")
+        real = one.get("real") or tail
+        price = _price((listed.get(tail) or listed.get(real)) if times else one.get("price"))
+        if whose != provider or not one.get("on") or effort not in (one["efforts"] or [effort]) or ("fast" in tail) != ("fast" in name) \
+                or not paid or not price or any(x > y * (times or 1) for x, y in zip(price, paid)):  # nobody knows the price: dearer
+            continue
+        kin, new = _kin(real)
+        if real == name:
+            step = 0
+        elif kin == words and new <= version:  # a newer one may be stronger
+            step = 1
+        elif spare in known and known[spare]["id"] == model and known[spare]["rank"] <= rank:
+            step = 2
+        else:
+            continue
+        more = max((round(100 * x / y) - 100 for x, y in zip(price, paid) if y), default=0)
+        out.append((step, [-x for x in new] + [1], one["input"] != known[asked].get("input"), model, max(more, 0)))
+    return min(out)[3:] if out else None
+
+
+def _price(rows):
+    """What a million tokens cost, (in, out) of the first row and the highest of all, or None."""
+    rows = [(x.get("in", x.get("input")), x.get("out", x.get("output"))) for x in ([rows] if isinstance(rows, dict) else rows or [])]
+    return None if not rows or any(None in x for x in rows) else (*rows[0], *map(max, zip(*rows)))
+
+
+def _kin(name):
+    """(the words of a model's name, its version). A size (`35B`) is a word, a date is neither."""
+    words, version = [], []
+    for part in re.findall(r"[a-z0-9]+", name.lower()):
+        if found := re.fullmatch(r"([a-z]*?)v?(\d+)", part):
+            words += [found[1]] * bool(found[1])
+            version += [int(found[2])] * (len(found[2]) < 3)
+        else:
+            words.append(part)
+    return words, version
 
 
 def _against(roles, known, names, live):

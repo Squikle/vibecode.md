@@ -189,7 +189,7 @@ class Addons(Base):
         self.assertEqual(rc, 0)
         self.assertTrue(lines["news"].startswith("installed, an older one (1.0.0, "), lines)
         self.assertEqual({k: v for k, v in lines.items() if k != "news"}, {
-            "pacer": "not installed", "prompt-polish": "not installed", "ctxpick": "OpenCode loads yours, from /dev/ctxpick",
+            "now": "not installed", "pacer": "not installed", "prompt-polish": "not installed", "ctxpick": "OpenCode loads yours, from /dev/ctxpick",
             "coordinator": "installed; you changed coordinator.md", "metrics": "installed, the newest (3.0.0); last ran 2026-01-02 03:04"})
 
     def test_install_and_remove_lose_nothing_and_never_edit_his_settings(self):
@@ -224,6 +224,8 @@ class Addons(Base):
                 return list(table)
             if method == "POST" and path == addons.AUTO:
                 table.append({"id": f"a{len(table)}", **body})
+            if method == "PATCH" and path.startswith(addons.AUTO):
+                next(a for a in table if path.endswith("/" + a["id"])).update(body)
             if method == "DELETE":
                 table[:] = [a for a in table if not path.endswith("/" + a["id"])]
             return {}
@@ -232,7 +234,9 @@ class Addons(Base):
             for _ in range(2):
                 rc, out = self.call("install", "metrics")
                 self.assertEqual((rc, [a["name"] for a in table]), (0, [addons.TIMER]), out)
-            self.assertIn("metrics.py", table[0]["action"]["command"])
+                line, table[0]["action"] = table[0]["action"], {"type": "shell", "command": "& 'python' '/old/metrics.py'"}  # only PowerShell reads that one
+            self.call("install", "metrics")
+            self.assertEqual((table[0]["action"], line["command"].startswith("&")), (line, False))
             self.assertEqual(self.call("remove", "metrics")[0], 0)
             self.assertEqual((table, self.files("scripts")), ([], {}))
             table.append({"id": "his", "name": "mine", "action": {"command": "python /x/metrics.py"}})

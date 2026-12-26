@@ -3,13 +3,14 @@ import hashlib
 import json
 import os
 import re
+import time
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
 import common
 from engine import fake
-from branch import ready, shared, state, to_try
+from branch import ready, records, review, shared, state, to_try
 from scratch import DAY, REPORT, Working
 
 SEEN = "\nLooked at: all\nNot looked at: nothing"
@@ -17,6 +18,26 @@ ASKED = "# x\n\n## 1. 2026-01-02 10:00, replaced by 2\n\n> Red.\n\n## 2. 2026-01
 
 
 class Ready(Working):
+    @unittest.skipUnless(hasattr(time, "tzset"), "Windows keeps one zone for each process")
+    def test_the_computer_moves_to_another_zone(self):
+        """An owner's wish of 10:30 in New York was "before" the job, which had begun at 14:00 in London: it was dropped, and nobody heard of it."""
+        def zone(name):
+            os.environ["TZ"] = name
+            time.tzset()
+        self.addCleanup(time.tzset)
+        with mock.patch.dict(os.environ):
+            zone("Europe/London")
+            self.built()
+            zone("America/New_York")
+            self.typed("Paint it green")
+            code, said = self.kit("ready", "a")
+            self.assertEqual((code, "Paint it green" in said), (1, True), said)
+            old = self.record("a/batch.json")
+            self.assertLess(records.here(old), old["at"])
+            self.assertEqual(records.here({"at": old["at"]}), old["at"], "a record of an older version is read as before")
+            zone("Asia/Tokyo")  # and what they wrote before it does not count as later
+            self.assertGreater(records.here(old), old["at"])
+
     def test_a_folder_that_is_no_lane_any_more(self):
         """As a drop leaves it that was stopped half way. git in it speaks for the project around it, whose branch is `main`."""
         head, lane = self.built(), self.wt / "a"
@@ -217,6 +238,55 @@ class Ready(Working):
         report(REPORT + "## Asked\n- **2:** done, a/x.txt\n* 3. not done because it stays square\n")
         self.assertEqual(self.kit("ready", "a")[0], 0)
 
+    def test_a_command_to_try_says_in_which_folder_it_runs(self):
+        """The owner pasted one with a relative path into a terminal that stood in their home folder: "can't open file"."""
+        told = "names no folder in full"
+        for text, wrong in (("Run `python tools/agent/server.py`", True), ("Run `python tools\\agent\\server.py --port 8000`, then open http://localhost:8000/", True), ("```sh\nnode scripts/show.mjs\n```\nIt prints a table", True),
+                            ("Run `python3 ./a.py`. It stands in C:/work/shop", True), ("Run `pwsh -File scripts/a.ps1`", True), ("In the project's folder: `python tools/a.py`", True), ("`docker compose -f deploy/dev.yml up`", True),
+                            ("Run `cd C:/work/shop; python tools/a.py`", False), ("```sh\ncd /Users/ann/shop\npython3 tools/a.py\n```", False), ('Run `cd "C:\\my work\\shop"`, then `python tools\\a.py`', False), ("1. Open a terminal in `C:/work/shop`\n2. Run `python tools/a.py`", False),
+                            ("Run `python tools/a.py` from ~/shop: a table", False), ("Run `python C:/work/shop/tools/a.py`", False), ("Run `python3 /srv/shop/tools/a.py`", False), ("Run `python $HOME/shop/a.py`", False), ('`cd "/private/tmp/shop"`, then `python3 tools/a.py`', False), ("In /shop/cart run `python tools/a.py`", True), ("Run `npm run dev` and open http://localhost:5173/a/b", False),
+                            ("Run `npx --no @scope/pkg show`", False), ("Run `docker run --rm org/image`", False), ("Run `node -e 1 https://example.com/a/b`", False), ("Open `docs/look.html`", False), ("Open [the page](docs/look.html): it is green", False), ("Open the page Settings/Members", False)):
+            with self.subTest(text):
+                why = to_try.fault(f"## Try\n{text}\n", self.wt / "a")
+                self.assertEqual(bool(why) and told in why[0], wrong, why)
+        self.assertRegex(to_try.fault("## Try\nRun `python tools/a.py`\n", self.wt / "a")[1], "`cd <the project's own folder, written out in full>`")
+
+    def test_a_test_that_checks_less_is_named_like_one_that_is_gone(self):
+        rows = 'import unittest\n\nCASES = [\n    ("one", 1),\n    ("two", 2),\n    ("three", 3),\n]\n\n\nclass T(unittest.TestCase):\n    def test_rows(self):\n' \
+               '        for name, want in CASES:\n            with self.subTest(name):\n                self.assertEqual(len(name), want)\n'
+        line = "import pytest\n\n\n@pytest.mark.parametrize('a', [1, 2, 3])\ndef test_line(a):\n    assert a\n"
+        script = 'it.each([[1, 2], [3, 4], [5, 6]])("adds %i", (a, b) => { expect(a).toBe(b) })\n'
+        two = "def test_two():\n    assert 1 + 1 == 2\n    assert 2 + 2 == 4\n\n\ndef test_old():\n    assert str(1) == '1'\n"
+        self.commit("tests", {"tests/test_rows.py": rows, "tests/test_line.py": line, "web/sum.test.js": script, "tests/test_two.py": two}, cwd=self.main)
+        self.built()
+        lane, good = self.wt / "a", self.at()
+        third = '    ("three", 3),\n'
+        for name, files, wants, says in (
+                ("a case out of a table on several lines", {"tests/test_rows.py": rows.replace(third, "")}, "tests/test_rows.py (3 cases before, 2 now)", "tests/test_rows.py"),
+                ("on one line", {"tests/test_line.py": line.replace("2, 3]", "2]")}, "tests/test_line.py (3 cases before, 2 now)", "test_line.py"),
+                ("in JavaScript", {"web/sum.test.js": script.replace(", [5, 6]", "")}, "web/sum.test.js (3 cases before, 2 now)", "`web/sum.test.js`"),
+                ("an assert out of a test that keeps its name", {"tests/test_two.py": two.replace("    assert 2 + 2 == 4\n", "")}, "tests/test_two.py::test_two", "test_two"),
+                ("a file renamed, and a case out", {"tests/test_rows.py": None, "tests/test_names.py": rows.replace(third, "")}, "tests/test_rows.py (3 cases before, none now)", "test_rows.py"),
+                ("a file renamed", {"tests/test_rows.py": None, "tests/test_names.py": rows}, None, None),
+                ("a case that moved to another file", {"tests/test_rows.py": rows.replace(third, ""), "tests/test_more.py": rows.replace('    ("one", 1),\n    ("two", 2),\n', "").replace("test_rows", "test_more")}, None, None),
+                ("a table that grew", {"tests/test_rows.py": rows.replace(third, third + '    ("fours", 5),\n')}, None, None),
+                ("a test renamed", {"tests/test_two.py": two.replace("test_old", "test_new")}, None, None)):
+            with self.subTest(name):
+                self.put("a/report.md", REPORT + "none\n")
+                self.commit(name, files, cwd=lane)
+                code, said = self.kit("ready", "a")
+                self.assertEqual(code, 1 if wants else 0, said)
+                if wants:
+                    self.assertIn(f"checks less than before and not named: {wants}; fix: ", said)
+                    self.assertIn("- <that test or file> -> less: <why>", said)
+                    for bare in (f"- {says} -> less\n", f"- {says} -> less:\n", f"## More\n- {says} -> less: it is twice there\n"):
+                        self.put("a/report.md", REPORT + bare)
+                        self.assertEqual(self.kit("ready", "a")[0], 1, bare)
+                    self.put("a/report.md", REPORT + f"- {says} -> less: it is twice there\n")
+                    self.assertEqual(self.kit("ready", "a")[0], 0)
+                    self.assertEqual(ready.allowed({"head": self.at()}, common.read(self.work / "a/report.md"))["skipped"], [f"{says.strip('`')} checks less: it is twice there"])
+            common.git("reset", "-q", "--hard", good, cwd=lane)
+
     def test_the_lane_in_what_to_try(self):
         up, far = self.wt.name, self.wt.parent / "far-wt/a"
         for text, tree, found in [
@@ -252,6 +322,14 @@ class Ready(Working):
         for limit in (f"{to_try.STEPS} steps", f"{to_try.LONG} characters", f"{to_try.SHORT} characters"):
             self.assertIn(limit, " ".join(brief.split()))
 
+    def test_the_reviewer_asks_for_no_line_that_the_builder_does_not_know_of(self):
+        builder, reviewer = (" ".join((common.HERE / f"roles/briefs/{x}.md").read_text(encoding="utf-8").split()) for x in ("builder", "reviewer"))
+        for line in ("`Planted:", "`Looked at:"):
+            with self.subTest(line):
+                self.assertIn(line, reviewer)
+                if line != "`Looked at:":  # its own
+                    self.assertIn(line, builder)
+
     def test_the_builder_hears_which_choice_the_page_shows(self):
         self.built()
         common.write(self.work / "kit/asks.json", [{"n": n, "batch": "a", "by": by, "ask": f"Which {n}?", "pick": "red", "done": done}
@@ -259,7 +337,7 @@ class Ready(Working):
         with mock.patch.dict(os.environ, {"OPENCODE_SESSION_ID": "me"}):
             said = self.kit("ready", "a")[1]
         self.assertEqual(re.findall(r"Which \d", said), ["Which 1"])
-        self.assertIn('kit ask a "<the same question>"', said)
+        self.assertRegex(said, r'kit ask a "<the same question>"( --choice ".+? = .+?"){2} --holds ".+"')  # the old form is refused
 
     def test_who_hands_in_waits_for_no_answer_any_more(self):
         """Else nobody would see it stand still until the time is up. Its question stays open."""
@@ -302,7 +380,7 @@ class Ready(Working):
                 self.until(lambda: self.record("a/gate.json")["exit"] == 0 and not common.locked(f"check-a-{head[:8]}"))
                 continue
             self.assertEqual((rec, self.state()), ({**rec, "round": 1, "at": at}, "mergeable"))
-            self.assertEqual((set(rec), ready.untested("a", head)), ({"id", "base", "head", "round", "at", "report"}, gone))
+            self.assertEqual((set(rec), ready.untested("a", head)), ({"id", "base", "head", "round", "at", "zone", "report"}, gone))
             self.assertEqual(ready.untested("a", "0" * 40), {})
         self.assertEqual(len(self.calls("gate run")), 1)
 
@@ -396,8 +474,10 @@ class Review(Working):
         self.assertIn('no line "Not looked at:"', say()[1])
         brief = (common.HERE / "roles/briefs/reviewer.md").read_text(encoding="utf-8")
         self.assertTrue("`Looked at:" in brief and "`Not looked at:" in brief)
+        self.assertRegex(" ".join(brief.split()), r"`core/guard/`, or `wall\(\)` in the engine:\*\* [^|]*start `security` first [^|]*"
+                                                  r"Its `stop`, or no report [^|.]*, is a must fix of yours\.")  # nothing else holds a hole that was found
         self.assertEqual(self.record("a/review-1.json"), None)
-        one = "one\n- **Looked at:** `a/x.txt`; its\n  test\n- **Not looked at:** the page: no browser here; password: hunter2x9\n- a finding"
+        one = "one\n- **Looked at:** `a/x.txt`; its\n  test\n- **Not looked at:** the page: no browser here; password: hunter2x9;gnu77\n- a finding"
         common.write(file, one)
         self.assertIn("not at 000000000000", say(at="0" * 40)[1])
         self.assertEqual(say(at=head[:6])[0], 1)  # too short to mean one commit
@@ -410,6 +490,9 @@ class Review(Working):
                          [[["look:a#1", "job:a"], "chat:ses_r", "changes", head, ["a/x.txt", "its test"]]])
         self.assertEqual((looks[0]["unseen"][0], len(looks[0]["unseen"])), ("the page: no browser here", 2))
         self.assertNotIn("hunter2x9", str(looks))
+        self.assertNotIn("gnu77", str(looks))  # the `;` stands in the password
+        for said, want in (("a.py;b.md; c", ["a.py", "b.md", "c"]), ("a.py; password: ;gnu77x9; c", ["a.py", "password: ;gnu77x9", "c"])):
+            self.assertEqual(review._said(f"Looked at: {said}", "Looked at", "x"), want)
         self.assertEqual(datetime.fromisoformat(looks[0]["time"]), datetime.fromisoformat(self.record("a/review-1.json")["at"]).astimezone())  # with its zone
         self.assertEqual(say()[1], f"REVIEWED a 2 ready head={head[:12]}")
         common.write(self.work / "a" / "review-3.md", "someone's draft")

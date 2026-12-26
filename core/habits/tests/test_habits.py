@@ -122,7 +122,7 @@ class Findings(World):
         for i in range(5):  # looks so, is none: a test that sleeps, and long files read by the lines
             self.chat(f"x{i}", "builder", do("edit", path="src/c.py"), sh("python -m pytest -q -k 'Start-Sleep 5'", "FAILED test_a - AssertionError: assert 1 == 2", 1),
                       do("read", "x" * 25_000, path="src/engine/a.py", offset=1, limit=400))
-        got = self.habits().splitlines()
+        got = [x for x in self.habits().splitlines() if not x.endswith(tuple(again.DO.values()))]  # the chores of these chats have a test of their own
         self.assertEqual(len(got), 3, got)
         self.assertEqual([[w in line for w in ("sleeps", "test runs", "long files")].index(True) for line in sorted(got)], [0, 2, 1], got)
         self.assertIn("- builder: 9 x sleeps between looks, in 3 chats, e.g. \"Start-Sleep 1\" in b0. Do: start it in the background", "\n".join(got))
@@ -175,6 +175,20 @@ class Findings(World):
         with self.assertRaises(common.Refused):
             self.habits("chat", "ses_none")
 
+    def test_a_chat_that_wasted_nothing_is_no_find(self):
+        self.chat("ses_well", "coordinator", sh("git status"))
+        self.chat("ses_long1", "builder", *[sh(f"sleep {n + 1}") for n in range(3)])
+        self.assertIn("nothing stands out", self.habits("chat", "ses_well"))
+        self.assertEqual(self.habits("chat", "ses_well", "--finds").strip(), "none")
+
+    def test_the_finds_fit_into_the_message_of_the_tick(self):
+        """It passes on so many lines, and the finds stood behind the table: the coordinator paid for a message without one."""
+        from tick import run
+        self.chat("ses_long1", "coordinator", *[sh(f"sleep {n + 1}") for n in range(6)])
+        lines = [x for x in self.habits("chat", "ses_long1", "--finds").splitlines() if x.strip()]
+        self.assertIn("6 x sleeps between looks", "\n".join(lines[:run.LINES]))
+        self.assertLessEqual({*lines}, {*self.habits("chat", "ses_long1").splitlines()})
+
     def test_what_a_role_reads(self):
         big = "x" * 40_960
         self.chat("b", "builder", *[do("read", big, path=str(self.main / "src/engine/a.py"))] * 2, do("read", "y" * 2048, path="AGENTS.md"), *[sh("git status")] * 8)
@@ -217,6 +231,26 @@ class Routines(World):
                          [("git worktree + Get-Content + .work/<job>/report.md", 3, 3), ("git fetch + git status", 3, 3)])
         self.assertIn("job-0/report.md", got[0]["example"])
         self.assertIn("| git worktree", self.habits("routines"))
+
+    def test_the_three_dearest_are_told_by_themselves_once_a_day(self):
+        chores = [f"git {word} --all; git status --short" for word in ("worktree", "fetch", "branch", "tag", "remote")]
+
+        def more(times, *some):
+            for n in some:
+                self.chat(f"c{self.seq}", "coordinator", *[sh(chores[n], "x" * (5000 - 900 * n))] * times)
+
+        def told(**when):
+            return {line.partition(" x ")[2].partition(",")[0] for line in self.habits(**when).splitlines() if line.endswith(tuple(again.DO.values()))}
+        more(3, 1, 2, 3, 4)
+        self.assertEqual(told(), {"git fetch + git status", "git branch + git status", "git tag + git status"})
+        self.assertIn("Do: one script or one command for it", self.habits("--all"))
+        self.assertEqual(told(), set())
+        more(3, 0)
+        with mock.patch.object(again, "again", side_effect=AssertionError("a look at them takes most of a minute")):
+            self.assertEqual(told(now=NOW + 20 * HOUR), set())
+        self.assertEqual(told(now=NOW + 25 * HOUR), {"git worktree + git status"})
+        more(9, 1)
+        self.assertEqual(told(now=NOW + 50 * HOUR), {"git fetch + git status"}, "it grew")
 
     def test_what_else_comes_back(self):
         for i in range(3):

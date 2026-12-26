@@ -162,7 +162,7 @@ def remote_cmd(host: dict, sha: str, part: dict, cmd: str) -> list[str]:
 
 
 def said(host: dict, rc: int, err: bytes | str) -> str:
-    text = (err.decode("utf-8", "replace") if isinstance(err, bytes) else err or "").strip().splitlines()
+    text = core.hide(err.decode("utf-8", "replace") if isinstance(err, bytes) else err or "").strip().splitlines()
     last = text[-1][:150] if text else f"exit {rc}"
     if rc == 255:  # ssh's own failure: no connection, no key, the host's name unknown
         return f"host {host['name']} unreachable ({host['ssh']}): {last}; fix: {FIX.format(ssh=host['ssh'])}"

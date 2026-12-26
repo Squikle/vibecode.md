@@ -48,18 +48,19 @@ class Command(subprocess.Popen):
         return super()._wait(None if timeout is None else max(0, timeout))
 
 
-def run(args, cwd=None, env=None, timeout=None, log=None, shell=False, stdin=None) -> subprocess.CompletedProcess:
-    """A command; its output captured (or written to `log`). On timeout, Ctrl+C or any other end of the wait the whole
-    process tree is killed. Without a `timeout` it has `GIT_S`, and past that raises SystemExit: most callers read a
+def run(args, cwd=None, env=None, timeout=None, log=None, shell=False, stdin=None, errors=None) -> subprocess.CompletedProcess:
+    """A command; its output captured (or written to `log`, its errors with it or to `errors`). On timeout, Ctrl+C or any
+    other end of the wait the whole process tree is killed. Without a `timeout` it has `GIT_S`, and past that raises SystemExit: most callers read a
     failure as "no", and no answer is not that. A gate whose time is up (`END_AT`) ends it by `Stopped`, but not a git
     command: those are short, and its clearing up needs them."""
     if ENDED and threading.current_thread() is not threading.main_thread():
         raise KeyboardInterrupt  # a line of parts beside the one that was stopped starts nothing more
     out, p, git = open(log, "wb") if log else subprocess.PIPE, None, isinstance(args, (list, tuple)) and args[0] == "git"
+    err = open(errors, "wb") if errors else subprocess.STDOUT if log else subprocess.PIPE
     end = time.monotonic() + (GIT_S if timeout is None else timeout)
     try:
         p = Command(args, cwd=cwd, env=env, shell=shell, stdin=stdin, stdout=out,
-                    stderr=subprocess.STDOUT if log else subprocess.PIPE, creationflags=NO_WINDOW,
+                    stderr=err, creationflags=NO_WINDOW,
                     start_new_session=not WINDOWS)
         LIVE.add(p)
         while True:
@@ -90,6 +91,8 @@ def run(args, cwd=None, env=None, timeout=None, log=None, shell=False, stdin=Non
             kill_tree(p)
         if log:
             out.close()
+        if errors:
+            err.close()
 
 
 LIVE, ENDED = set(), []  # the commands `run` waits for, in every thread; whether the gate was stopped
@@ -174,6 +177,17 @@ def caller(repo: Path | None = None) -> Path:
         return top if common(top) == common(repo) else repo
     except (SystemExit, OSError):
         return repo
+
+
+def stand() -> None:
+    """git is asked in the current folder: a chat and the tick stand in the hidden one, whose commits are not the project's."""
+    if kit.HOME:
+        try:
+            here = kit.main_tree(os.getcwd())
+        except kit.Refused:
+            here = None
+        if here != kit.main_tree(main := main_tree()):
+            os.chdir(main)
 
 
 def git_dir() -> Path:
@@ -583,11 +597,27 @@ def command(part: dict, config: dict, tree: Path, cmd: str) -> tuple[list[str] |
 
 
 def tail(path: Path, n: int) -> str:
+    from find.mask import log_end  # noqa: PLC0415 - only after a red
+    return " | ".join(log_end(path, n))[:200]
+
+
+def hide(text: str) -> str:
+    """Without what looks like a password or a key, for what goes into a result and from there into a chat. Before it is cut."""
+    from find.mask import mask  # noqa: PLC0415
+    return mask(text)
+
+
+def entries(name: str, text: str, kind: str, key: str) -> list[dict]:
+    """The entries `kind` of `.kit/<name>`, whose text is `text`, each with its `key`. A mistake in that file is said at once, not
+    after every part has run."""
     try:
-        lines = [l for l in path.read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
-    except OSError:
-        return ""
-    return " | ".join(lines[-n:])[:200]
+        out = json.loads(text.strip() or "{}").get(kind, [])
+        odd = next((n for n, e in enumerate(out, 1) if not isinstance(e.get(key), str)), None)
+    except (ValueError, TypeError, AttributeError) as e:
+        raise SystemExit(f"gate: .kit/{name} cannot be read ({e}), and nothing ran; fix: correct it")
+    if odd:
+        raise SystemExit(f"gate: entry {odd} of `{kind}` in .kit/{name} has no `{key}`, and nothing ran; fix: give it one")
+    return out
 
 
 def listed(item: dict, part: dict, known: list[dict]) -> dict | None:

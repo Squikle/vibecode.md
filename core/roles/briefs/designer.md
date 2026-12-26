@@ -16,7 +16,7 @@ of a look". Both hold as if written here. This part says what is yours, in which
 
 ## A look that is to be built
 1. **Gather:** the owner's words in your message, `docs/design/taste.md`, `kit find "<the surface>"` for everything they
-   said of it before, `kit lesson for design:designer`. Write the one list of requirements at the top of `spec.md`, in
+   said of it before. Write the one list of requirements at the top of `spec.md`, in
    their words.
 2. **Look at it as it is, and find the look it stands in:** `kit pictures shot` at the sizes people use, of it and two
    neighbours; `kit relate <id>`, `kit map <file>` for its parts and tokens. You build in that.

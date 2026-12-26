@@ -142,6 +142,19 @@ class Blind(unittest.TestCase):
         self.assertEqual(skips.listed(Path("nope.json")), set())
         self.assertIsInstance(skips.listed(), set)  # the shipped blind-ok.json reads
 
+    def test_no_password_goes_into_a_result(self):
+        """Each of these is cut at 150 or 200 signs, and goes from the result into a chat."""
+        text = "x" * 125 + " postgres://shop:%s@db/shop is away" % "Zebr1aGnu4Okapi7Zebr1aGnu4Okapi7Zebr1aGnu4Okapi7"
+        with tempfile.TemporaryDirectory() as tmp:
+            log, report = Path(tmp, "a.log"), Path(tmp, "a.xml")
+            log.write_text(f"one\n{'y' * 50}{text}\n", encoding="utf-8")
+            report.write_text(f'<testsuite><testcase classname="a" name="b"><failure message="{"y" * 50}{text}"/></testcase></testsuite>', encoding="utf-8")
+            for name, said in (("the last line of a log", core.tail(log, 1)), ("a report", gate_part.parse_junit([report])["reds"][0]["error"]),
+                               ("another machine", gate_part.hosts.said({"name": "far", "ssh": "far"}, 1, text))):
+                with self.subTest(name):
+                    self.assertIn("xxx postgres", said)
+                    self.assertNotIn("Zebr", said)
+
     def test_junit_skips_by_id(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "u.xml"

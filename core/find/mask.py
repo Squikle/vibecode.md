@@ -4,6 +4,7 @@ A pattern misses some: a password written without its name, a short key that onl
 password with neither word. Files named for such lists stay out (`files.PRIVATE`).
 
 Every repeat here that may fail has a bound: one text of 20,000 blanks held every search up for 14 s."""
+import base64
 import re
 
 GONE = "<masked>"
@@ -42,6 +43,15 @@ def _cut(m):
     return GONE if re.search(r"\d", first + more) and RULES[1][1].fullmatch(m["begin"] + first + more) else m[0]
 
 
+def _login(m):
+    """`user:password` as base64, as Docker's `config.json` and npm have it behind `auth`; any other word there is plain talk or code."""
+    try:
+        said = base64.b64decode(m[2].rstrip("=") + "=" * (-len(m[2].rstrip("=")) % 4), "-_" if re.search("[-_]", m[2]) else None, validate=True).decode()
+    except ValueError:
+        return m[0]
+    return m[1] + GONE if ":" in said[1:] and all(x.isprintable() or x in "\r\n\t" for x in said) else m[0]
+
+
 # (one of these stands in the small letters of the line, the rule, what stays); only such lines are looked at.
 RULES = [(hints.split(), re.compile(rule), to) for hints, rule, to in (
     # A key that the end of a line or of the text cuts, too short for the next rule, with what of it begins the next line.
@@ -66,10 +76,20 @@ RULES = [(hints.split(), re.compile(rule), to) for hints, rule, to in (
     ("securestring", r"(?i)(-securestring\s{1,20}(?:-string\s{1,20})?[\"'])[^\"'\n]{1,200}", rf"\1{GONE}"),
     ("pin", r"(?i)((?<![a-z0-9])pin[\"'`*\\]{0,4}\s{0,3}[:=]\s{0,3}[\"'`*\\]{0,4})\d{4,12}(?![\w.])", rf"\1{GONE}"),
     ("pass pwd", rf"(?i)({PASS}{Q})(?={VALUE}{{0,200}}?\d)(?={VALUE}{{0,200}}?[^\W\d_]){VALUE}{{6,}}", rf"\1{GONE}"),
+    ("auth", r"(?i)((?<![a-z0-9])auth[\"'`*\\]{0,4}\s{0,3}[:=]\s{0,3}[\"'`*\\]{0,4})([a-z0-9+/_-]{8,}={0,2})", _login),
     # A name such as `EXAMPLE_API_KEY_2`, then a value with a letter and a digit, also on the next line.
     ("token secret credential key", r"(?i)((?:token|secret|credential|(?<![a-z])key|api[ _-]?key|access[_-]?key)[\w-]{0,40}"
      rf"{Q}[:=]{Q})(?!(?:msg|ses|prt)_)(?=[\w/+.=~-]{{0,200}}?\d)(?=[\w/+.=~-]{{0,200}}?[a-z])[\w/+.=~-]{{16,}}",
      rf"\1{GONE}"))]
+
+
+
+def host(name):
+    """The host alone, when a plug-in is named by its web address, else None: any part of such a one may be a key, and no pattern knows a
+    plain word for one."""
+    found = re.search(r"://(?:[^/?#\\]{0,2000}@)?([\w.-]{1,253})|^[\w.+-]{1,100}@([\w.-]{1,253}):(?!//)", name)
+    return found and (found[1] or found[2]) or ("an unknown host" if "://" in name else None)
+
 
 COLOUR = re.compile(r"\x1b\[[0-9;]{0,20}[A-Za-z]|\[[0-9;]{1,20}m")  # a colour mark, also one that lost its ESC
 MOVE = re.compile(r"\x1b\[[0-9;]{0,20}[A-IL-Za-ln-z]")  # of the cursor: no colour (m), no erase (J, K)
@@ -97,6 +117,7 @@ SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 TURN = re.compile(r"(?<=[a-z])[A-Z0-9]|(?<=[A-Z])\d|(?<=\d)[A-Za-z]|(?<=[A-Z]{2})[a-z]")
 NEAR = re.compile(r"key|token|secret|passw|passphrase|pwd|credential|bearer|login", re.I)
 SET = re.compile(r"(?:\b[A-Z][A-Z0-9_]{2,}[\"'`]?\s*[=:]|\w=)[\s\"'`\\]*$")  # NAME=
+TEMP = re.compile(r"\b(?:(?:System/Volumes/Data/)?private/)?var/folders/[a-z0-9_]{2}/[a-z0-9_]{30}/[TCX0](?:/tmp[a-z0-9_]{8})?(?=/|\Z)")
 OF_GIT = re.compile(r"(?:commit|head|sha|rev|merge|base|main)\W{0,4}$", re.I)
 
 
@@ -156,6 +177,16 @@ def _hide(word, named, splits=PARTS):
     return "".join(p if ID.fullmatch(p) else _hide(p, named, splits[1:]) for p in splits[0].split(word))
 
 
+def _temp(m):
+    """Is it a path in the temp folder that macOS makes, and only the names that the system made up look like a key? What stands around them must be plain:
+    short, or in small letters and with no long name that has a digit."""
+    if not (own := TEMP.search(m[0])) or GONE in m.string[max(0, m.start() - len(GONE) - 1):m.end() + len(GONE)]:  # the rest of a word that a rule has cut is not plain
+        return False
+    around = m[0][:own.start()], m[0][own.end():]
+    return not NEAR.search(" ".join(around) + m.string[m.end():m.end() + 30]) and not any(
+        len(x) > 16 and (re.search("[A-Z]", x) or re.search(r"(?=[^/]{16})[^/]*\d", x)) for x in around)
+
+
 def _one(m):
     word, text, start = m[0], m.string, m.start()
     if len(TURN.findall(word)) < 3 or _hide(word, True) == word:
@@ -163,7 +194,10 @@ def _one(m):
     before = text[max(0, start - 60):start]
     if SHA.fullmatch(word) and OF_GIT.search(before):
         return word
-    return _hide(word, bool(NEAR.search(before) or NEAR.search(text, start, m.end() + 30) or SET.search(before)))
+    named = NEAR.search(before) or SET.search(before)
+    if not named and _temp(m):
+        return word
+    return _hide(word, bool(named or NEAR.search(text, start, m.end() + 30)))
 
 
 def _blocks(text):
@@ -259,3 +293,17 @@ def _whole(text, line=True):
         if out and (new := "".join([*out, text[at:]])) != text:
             text, small = new, new.lower()
     return WORD.sub(_one, text)
+
+
+def log_end(path, lines=12):
+    """The last lines of a program's log, for a chat or a record. Hidden in the whole text, before it is split or cut: no rule knows half a password."""
+    try:
+        with open(path, "rb") as f:
+            size = f.seek(0, 2)
+            f.seek(max(0, size - 65536))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    if size > 65536:
+        text = text.partition("\n")[2]  # the first line may begin in the middle of one
+    return [x.rstrip() for x in mask(re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)).splitlines() if x.strip()][-lines:]

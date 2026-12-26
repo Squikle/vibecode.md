@@ -21,6 +21,7 @@ NIGHT = timedelta(hours=30)            # a red night older than this tells nothi
 HELD = timedelta(minutes=60)          # a merge held up this long waits on the owner
 LATE = timedelta(minutes=5)          # after its start: a role that ended without its file is no role that has just begun
 DAY_STARTS = 6                        # "today": work goes on past midnight
+SHOWN = 180                           # signs of a pin, the plug-in keeps 200
 ROWS = 5                              # rows a section shows; more go to "The rest"
 DISK_GB = 20                          # under this no job is started
 
@@ -105,8 +106,10 @@ def clean(text, limit=90, code=False):
 
 def plain(text, names, limit=160):
     """A line written by code: ids become titles, shas and folders go. All in one pass, so no title is changed."""
-    text = re.sub(r"(?:[A-Za-z]:[\\/]|/)[^:*?\"<>|\n]*?[\\/]\.work[\\/]([^\\/\n]+)[\\/]([\w.-]+)",
+    folder = r"(?:[A-Za-z]:[\\/]|/)[^:*?\"<>|\n]*?[\\/]"
+    text = re.sub(folder + r"\.work[\\/]([^\\/\n]+)[\\/]([\w.-]+)",
                   lambda m: f"{m[2]} of {m[1]}" if m[1] in names else m[2], str(text))
+    text = re.sub(folder + r"\.kit[\\/]", ".kit/", text)  # else a long folder takes the room of what is wrong
     ids = "|".join(re.escape(b) for b in sorted(names, key=len, reverse=True)) or "(?!)"
     found = re.compile(rf"(?<![\w-])(?P<id>{ids})(?![\w-])|(?P<ses>\bses_\w+)"
                        r"|\s*(?:\b(?:at|head|sha)\b[ =]*)?(?<![\w-])(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}(?![\w-])")
@@ -159,7 +162,7 @@ def work(b, f):
         return "moves", f"{says}, {since}{soon}"
     (kind, at, why), who, lead = b["life"], b["who"], f"{fact}; " if fact else ""
     if kind == "works":
-        return "moves", f"{says}, {since}{soon}. Last sign of life {clock(at, f)}"
+        return "moves", f"{says}, {since}{soon}. Last sign of life {clock(at, f)}" + (f". Its model {b['stands']}" if b.get("stands") else "")
     if kind == "unseen":
         return "unseen", f"{lead}with its {who} {since}; whether it is at work cannot be seen"
     if kind == "wanted":
@@ -222,8 +225,14 @@ def to_send(b, f):
     return b["state"] == "mergeable" and f["sends"]
 
 
+def look_first(sha):
+    """The warning before a push by hand, with the names of files in it. Never cut: what it says last is when to send all the same. Word by
+    word: in one piece the mask takes its own "a password or key is in it: ..." for a key, and hides the rest of the warning."""
+    return " ".join(clean(word, len(word) + 99) for word in server.look_first(sha).split(" "))
+
+
 def send_it(b):
-    return f"ready, tested and reviewed. Send it: `{server.push(b)}`, then a merge request. Once that is in, tell the coordinator"
+    return f"ready, tested and reviewed. {look_first(b['ready']['head'])}Send it: `{server.push(b)}`, then a merge request. Once that is in, tell the coordinator"
 
 
 def in_line(b, f):
@@ -249,6 +258,8 @@ def waits(f):
     """[(its key, the row, the same as a pin or a notice says it)]: first the questions somebody waits on, the soonest on top, then
     the others where something stands still."""
     now, rows, first = f["now"], [], []
+    for key, m in f["two_chats"]:                           # by the pair: what runs changes, and is no new case
+        rows.append((f"two:{hashlib.sha256(key.encode()).hexdigest()[:8]}", f"- **{plain(m, f['names'])}**", plain(m, f["names"])))
     for m in f["unanswered"]:
         says = plain(m, f["names"])
         rows.append((f"reply:{hashlib.sha256(m.encode()).hexdigest()[:8]}", f"- **{says}** Ask again in that chat", f"{says} Ask again in that chat"))
@@ -263,8 +274,8 @@ def waits(f):
         about = f" ({clean(a['title'], 60)}{', already ' + a['ended'] if a['ended'] else ''})" if a.get("title") else ""
         ticked = " You ticked its pin off, but no answer came with that." if a["n"] in f.get("ticked", ()) else ""
         by = f" (until {a['limit']:%H:%M})" if a.get("limit") else ""       # it stays when that time is over: a new text would open a pin that was ticked off
-        (first if a.get("until") else rows).append((f"question:{a['n']}", f"- **Question {a['n']}: {clean(a['ask'], 160)}** {standing(a, f)}{about}{ticked}",
-                     f"Question {a['n']}{by}: {a['ask']}" + (f" ({' / '.join([a['pick'], *a['others']])})" if a.get("others") else "")))
+        (first if a.get("until") else rows).append((f"question:{a['n']}", f"- **Question {a['n']}: {clean(a['ask'], 160)}**{about}{ticked} {standing(a, f)}",
+                     _in_short(a, f"Question {a['n']}{by}: {a['ask']}")))
     for x in f.get("left_out") or []:
         what = f"{'Gone with' if x.get('gone') else 'Left out of'} {{}}: {{}}"
         want = f"Do you want it{' back' * x.get('gone', False)}? Say `{x['row']} yes` or `{x['row']} no`" + ". Until then nothing new goes on the server" * bool(f["main"]["remote"] and _holds(x))
@@ -274,7 +285,7 @@ def waits(f):
     if ship_now(f):
         m, how = f["main"], "Say `ship it`"
         if f["ship"] == "request":                          # the tested commit by its sha: `main` may move on after the line was copied
-            how = f"`git push origin {m['tested'][:12]}:refs/heads/ship-{m['newest']}`, then a merge request. Once that is in, tell the coordinator" \
+            how = f"{look_first(m['tested'])}`git push origin {m['tested'][:12]}:refs/heads/ship-{m['newest']}`, then a merge request. Once that is in, tell the coordinator" \
                 if m["unshipped"] == m["ready"] else "The line to push comes here once the newest job is tested too"
             how = "The coordinator sends it and gives you the link. Merge it there, then tell the coordinator" if f["send"] else how
         first_yes = any(map(_holds, f.get("left_out") or []))
@@ -294,22 +305,59 @@ def urgency(a, until):
     return 0 if until else 1 if undone(a) else 2, until or datetime.min
 
 
+def block(a, stands, how="They type:", show=str, link="More to read: {}".format):
+    """The lines under a question, from its `pick`, `others` and `ask.parts`, for every place that shows it; `stands`: what is so without an answer."""
+    more = [f"{stands}{'. ' * bool(stands)}{_held(a, show)}" if a.get("holds") else stands, *([link(a["open"])] if a.get("open") else [])]
+    if not a.get("answers"):
+        return [" | ".join([a["pick"], *(a["others"] or [])]), *more]
+    *some, last = [f'"{show(x)}"' for x in a["say"]]
+    return [*(f"{show(x['answer'])}{' (our pick)' * (x['answer'] == a['pick'])} = {show(x['does'])}" for x in a["answers"]), *more,
+            f"{how} {' or '.join([', '.join(some)] * bool(some) + [last])}"]
+
+
+def _held(a, show=str):
+    return f"Waits for it: {'nothing' if a['holds'] == 'none' else show(a['holds'])}"
+
+
+def _in_short(a, asks):
+    """The same for a pin and a notice, but for what to type: whole or, where that is too long, the answers alone and where the rest stands. Half of it would hide what the last answer does."""
+    if a.get("answers"):
+        whole = f"{asks} " + ". ".join(x.rstrip(".") for x in block(a, "It is not done until you say so" if undone(a) else "")[:-1])
+        short, more = f"{asks} ({' / '.join(x['answer'] for x in a['answers'])})", "What each answer does: /whatsup or Now.md"
+    else:
+        whole = short = asks + (f" ({' / '.join([a['pick'], *a['others']])})" if a.get("others") else "") + (f" {_held(a)}" if a.get("holds") else "")
+        more = "All of it: /whatsup or Now.md"
+    if len(mask(whole)) <= SHOWN:
+        return whole
+    few = mask(short)
+    return f"{few if len(few) + len(more) < SHOWN else few[:SHOWN - len(more) - 2].rsplit(' ', 1)[0] + '…'} {more}"
+
+
 def standing(a, f):
-    """What becomes of a question without an answer, and what else there is to choose."""
+    """What becomes of a question without an answer, and what else there is to choose: in a list under its row, where it says what each answer does."""
     pick = f"**{clean(a['pick'], 60)}**"
     says = "It is **not done** until you say so" if undone(a) else f"Waits for you until {when(a['until'], f['now'])}, then goes on with {pick}" if a.get("until") \
         else f"Went with {pick}" + (f" at {when(a['taken'], f['now'])}" if a.get("taken") else "") if a.get("taken") or not a.get("limit") \
         else f"No answer by {when(a['limit'], f['now'])}, so the work goes on with {pick}"
-    others = [clean(x, 60) for x in a.get("others") or []]
-    return says + (f". Or: {'; '.join(others)}." if others else "")
+    if a.get("answers"):
+        rows = block(a, says, "Say", lambda x: clean(x, 160), lambda to: f"[More to read](<{re.sub('[<> ]', '', mask(to))}>)")
+        return "\n    - ".join([f"Asked {when(a['asked'], f['now'])}.", *rows])
+    more = [f"Or: {'; '.join(clean(x, 60) for x in a['others'])}"] * bool(a.get("others")) + ([_held(a, lambda x: clean(x, 160))] if a.get("holds") else [])
+    return ". ".join([says, *more]) + "." * bool(more)
 
 
 def undone(a):
     return a["pick"].strip().lower().startswith("not done")
 
 
+def pick_does(a):
+    """What the choice that was taken does, to stand behind its name."""
+    does = next((x["does"] for x in a.get("answers") or [] if x["answer"] == a["pick"]), None)
+    return f" = {clean(does, 160).rstrip('.')}" if does else ""
+
+
 def went_on(a):
-    return f"**Question {a['n']}: {clean(a['ask'], 160)}** Went on without your answer: **{clean(a['pick'], 60)}** ({clean(a['title'], 60)})"
+    return f"**Question {a['n']}: {clean(a['ask'], 160)}** Went on without your answer: **{clean(a['pick'], 60)}**{pick_does(a)} ({clean(a['title'], 60)})"
 
 
 def undelivered(f):

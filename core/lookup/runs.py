@@ -130,6 +130,8 @@ def main(argv):
         texts.bad(f"no python: {options['python']}", "--python <the path of one>")
     every = texts.known_files(run)
     tests = [f for f in every if Path(f).match("*test_*.py") or Path(f).match("*_test.py")]
+    if "--pytest" in flags:  # there `-s` has no value, for unittest it has: the path behind it would not count as one
+        rest = ["--capture=no" if x == "-s" else x for x in rest]
     rest = picks.test_paths(rest, run, prefix, tests)
     picks.must_be_there(rest, run, tests)
     given = bool(picks.path_at(rest))

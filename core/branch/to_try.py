@@ -10,6 +10,10 @@ SHELL = ("", "sh", "bash", "shell", "console", "text", "powershell", "pwsh", "ps
 TESTS = re.compile(r"\b(?:unittest|pytest|vitest|jest|mocha|ctest)\b|\btest_\w+\.py\b"
                    r"|\b(?:npm|pnpm|yarn|bun|cargo|go|dotnet|make|mvn|gradle)\s+(?:run\s+)?(?:test|check|gate)\b", re.I)
 REPORT = re.compile(r"\breport\.md\b|\.work[\\/]", re.I)
+# a command with a relative path runs only in its folder, and the owner's terminal stands anywhere, mostly in their home folder
+RUNS = re.compile(r"`((?:python3?|py|node|npx|npm|pnpm|yarn|bun|deno|uv|bash|sh|pwsh|powershell|docker(?:-| )compose)\s[^`]*)`", re.I)
+RELATIVE = re.compile(r"(?:^|\s)(?![-\"'])(?![A-Za-z]:[\\/])(?![\\/~$%])(?![\w+.-]*://)[\w.-]+[\\/]\S*")
+FOLDER = re.compile(r"\bcd\s+[`\"']*(?:[A-Za-z]:[\\/]|[~/]|\$HOME\b)|\b(?:from|in)\s+[`\"']*(?:[A-Za-z]:[\\/]|~[\\/]|/(?:Users|home|srv|opt|mnt|Volumes)/)", re.I)
 
 
 def fault(report, tree):
@@ -34,6 +38,8 @@ def fault(report, tree):
         if idle:
             found.append((f"""it holds {', '.join(f'"{x}"' for x in dict.fromkeys(idle))}, and a test run or a report shows the owner nothing""",
                           'only what they run or open in the thing itself and what they then see, or "nothing to see"'))
+        if lost := _nowhere("\n".join(todo)):
+            found.append((f'"{lost}" has a relative path, and it names no folder in full to run it in', "`cd <the project's own folder, written out in full>` before it"))
         if BLOCK in words:
             found.append(("it holds a code block that is no shell command, which a line cannot show", "name the file to open or the command to run"))
         size = len(_line(todo))
@@ -41,6 +47,14 @@ def fault(report, tree):
             found.append((f"it has {len(todo)} step{'s' * (len(todo) > 1)} and {size} characters, the page shows {STEPS} and {LONG}",
                           "the shortest way to see it"))
     return (f"## Try: {'; '.join(why for why, _ in found)}", "; ".join(fix for _, fix in found)) if found else None
+
+
+def _nowhere(text):
+    """The first command with a relative path and no folder before it or in its own sentence, or None."""
+    for m in RUNS.finditer(text):
+        end = re.compile(r"\.\s|\n").search(text, m.end())
+        if RELATIVE.search(m[1].split(None, 1)[1]) and not FOLDER.search(text[:end.start() if end else len(text)]):
+            return m[1]
 
 
 def lane_in(report, tree):

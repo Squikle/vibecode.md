@@ -17,12 +17,14 @@ from pathlib import Path
 os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"  # else Windows starts a `git.exe` that lies in the project's own folder; what the kit starts has it too
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # `python -I` leaves it off
+sys.pycache_prefix = str(Path.home() / ".vibecode-cache")  # a `.pyc` beside our files may have come with a pull, and Python would run it for them
 import common  # noqa: E402
 
 # command: its part, the folder that holds it. One line for each, sorted, so that two branches which add one rarely clash.
 PARTS = {
     "app": "app",
     "ask": "view",
+    "backup": "branch",
     "batch": "branch",
     "check": "branch",
     "decide": "plan",
@@ -55,6 +57,7 @@ PARTS = {
     "pulls": "pulls",
     "ready": "branch",
     "relate": "relate",
+    "restart": "restart",
     "review": "branch",
     "roles": "roles",
     "say": "branch",
@@ -137,6 +140,9 @@ def call(argv):
     if argv[0] == "selftest":  # tests the code beside it, so also a lane's own
         import selftest
         return selftest.main(argv)
+    if argv[0] == "lock":  # see below
+        from branch import core_change
+        return core_change.first(argv[1:])
     if argv[0] not in PARTS:
         common.refuse(f"no command {argv[0]!r}", f"one of {', '.join((*there, 'selftest'))}", 2)
     if other := main_copy():
@@ -147,6 +153,9 @@ def call(argv):
         os.environ.update({"GIT_CONFIG_COUNT": str(n + 1), f"GIT_CONFIG_KEY_{n}": "core.fsmonitor", f"GIT_CONFIG_VALUE_{n}": "false"})
     common.refuse_planted()
     not_here(argv)  # after it: the copy that it names may be one the project's git brought
+    # the lock on vibecode's core, before a file is loaded that could answer for it
+    if argv[0] == "merge" and (no := subprocess.call([sys.executable, "-I", "-X", "utf8", str(HERE / "kit.py"), "lock", *argv[1:]])):
+        return no
     part = PARTS[argv[0]]
     if argv[0] not in there:
         common.refuse(f"kit {argv[0]}: not built", f"go on without it, it comes with {part}/cli.py", 2)

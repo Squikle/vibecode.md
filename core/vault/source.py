@@ -17,9 +17,10 @@ TICKED = re.compile(r"`([a-z0-9][a-z0-9-]+)`")
 
 
 def git(repo, *args, limit=120):
-    """Bytes, so a doc arrives as it is. Without the `GIT_*` of a caller inside a git hook: they name another place."""
+    """Bytes, so a doc arrives as it is. Without the `GIT_*` of a caller inside a git hook: they name another place.
+    A path of any language comes as it is, not in quotes and codes."""
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, stdin=subprocess.DEVNULL, env=env,
+    return subprocess.run(["git", "-C", str(repo), "-c", "core.quotepath=off", *args], capture_output=True, stdin=subprocess.DEVNULL, env=env,
                           creationflags=common.FLAGS if common.WIN else 0, timeout=limit)
 
 
@@ -48,7 +49,7 @@ def on_disk(folder) -> dict:
 
 
 def log(repo, *args) -> list:
-    return git(repo, "-c", "core.quotepath=off", "log", *args).stdout.decode("utf-8", "replace").splitlines()
+    return git(repo, "log", *args).stdout.decode("utf-8", "replace").splitlines()
 
 
 def subject_ids(subj: str) -> list:

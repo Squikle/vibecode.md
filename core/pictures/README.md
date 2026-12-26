@@ -10,7 +10,7 @@
 | `kit pictures contrast` | text that is hard to read |
 | `kit pictures shot rest search+dark` | nothing: a picture of each state, to look at |
 
-**Needed:** Node, and a Playwright in the project (`npm install --save-dev playwright`, `npx playwright install chromium`).
+**Needed:** Node, and a Playwright in the project (`npm install --save-dev playwright`, `npx --no playwright install chromium`).
 **All options:** `kit pictures --help`.
 
 **When:** after a change to the look `overlap`, then `overlap --paths press` on sample data: a menu shows only there. `jitter` when
@@ -18,7 +18,8 @@ something moves, `contrast` when a colour changed, `motion` when an animation di
 
 ## What a run does
 1. **It takes a copy of the app,** started by `second` in `.kit/app.json`, and ends it afterwards. `kit pictures up` keeps one
-   between runs, `down` ends it. `up --sha <commit>` or `--wt <folder>` shows that state.
+   between runs, `down` ends it. `up --sha <commit>` or `--wt <folder>` shows that state. It counts only in the folder that asked
+   for it: a look from another job's folder takes a copy of its own, and `up` there says whose is up.
 2. **Or a page that is there:** `--url http://127.0.0.1:3100`, also a file: `--url file:///C:/drafts/window.html`.
 3. **It goes the ways:** `--paths rest,hover,press`. Each control is tried in turn, at most 80 (`--most`), 2 of a kind (`--each`).
    `hover` points at every row that reacts to the mouse, too, and at a button that shows only then; `overlap` at up to 300 things, 40 of a kind.

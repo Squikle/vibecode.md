@@ -98,7 +98,7 @@ class World(unittest.TestCase):
             ok = send(sid, text, key)
             self.calls.append(f"to {self.title(sid)}: {text}" + ("" if ok else " (gone)"))
             return ok
-        for where, name, new in ((run, "kit", self.kit), (run, "limited", lambda: None), (run, "_ran", self.ran), (facts, "has", lambda part: part in self.parts), (run, "_again", lambda: None), (fake, "send", sent), (common, "run", cached),
+        for where, name, new in ((run, "kit", self.kit), (run, "limited", lambda: None), (run.backup, "due", lambda: None), (run, "_ran", self.ran), (facts, "has", lambda part: part in self.parts), (run, "_again", lambda: None), (fake, "send", sent), (common, "run", cached),
                                  (facts, "free_gb", lambda: self.free)):
             patch = mock.patch.object(where, name, new)
             patch.start()

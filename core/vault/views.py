@@ -133,7 +133,8 @@ def _graph():
 def style(vault, name, old):
     """Where hub and tables stand and how the tags begin. A vault that an earlier tool built keeps its places and its tags:
     the owner's own tables ask for them. `old`: its notes, from the list of the last build."""
-    out = {"tag": "vault", "views": "views/", "hub": safe(name) + ".md"}
+    hub = safe(name)
+    out = {"tag": "vault", "views": "views/", "hub": hub + " hub" * (hub.lower() == "agents") + ".md"}    # `AGENTS.md` is a note already
     for rel in old:
         if rel.endswith("Batches.base"):
             out["views"] = rel[:-len("Batches.base")]
@@ -141,7 +142,7 @@ def style(vault, name, old):
             for at in (vault / ".vaultify/base" / rel, vault / rel):
                 text = at.read_text(encoding="utf-8", errors="replace")[:600] if at.is_file() else ""
                 if '/hub"' in text:
-                    out.update(hub=rel, tag=text.split('/hub"')[0].rsplit('"', 1)[1])
+                    out.update({"hub": rel} if rel.lower() != "agents.md" else {}, tag=text.split('/hub"')[0].rsplit('"', 1)[1])
                     break
     return out
 

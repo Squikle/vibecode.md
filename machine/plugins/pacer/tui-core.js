@@ -163,18 +163,20 @@ export function heldHere(st, sid, now) {
   if (left && r.held.waits === n) return { n, left, when: `child notes, sent with the next item (≤${Math.ceil(left / 60)}m)` }
   return { n, left, when: left ? `flush in ${left}s` : "flushing…" }
 }
-// the prompt-footer line: the timer while something is held here, else this session's slot flags (so you can
-// see the pacer is live); empty in a session with no slot
+// the prompt-footer label: "pacer  2  23s" while something is held here ("turn": after this turn), else its bare name (so
+// you can see the pacer is live; the flags stand in its pop-up); empty in a session with no slot. Always as wide: a
+// counting timer must not move the labels beside it
 export function footerText(stateText, sid, now, togglesText) {
   let st = null
   try { st = stateText ? JSON.parse(stateText) : null } catch { st = null }
   const h = heldHere(st, sid, now)
-  if (h) return `pacer: ${h.n} held · ${h.when}`
+  const left = !h ? "" : h.left === null ? "turn" : !h.left ? "now" : h.left > 999 ? `${Math.ceil(h.left / 60)}m` : `${h.left}s`
+  if (h) return `pacer ${String(h.n).padStart(2)} ${left.padStart(4)}`
   let tg = null
   try { tg = togglesText ? JSON.parse(togglesText) : null } catch { return "" }
   const own = sid ? slotOf(tg, sid) : null
   const flags = own ? flagsOf(tg.slots[own]) : "-"
-  return flags === "-" ? "" : `pacer: ${flags} · nothing held`
+  return flags === "-" ? "" : "pacer".padEnd(13)
 }
 
 // the server's reply -> a toast (status replies go into the transcript instead)

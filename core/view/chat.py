@@ -69,9 +69,9 @@ def text(now):
             went = "It is not done until they answer" if page.undone(one) else f"Waits until {one['until']:%H:%M}, then goes on with \"{one['pick']}\"" if one["until"] \
                 else f"No answer by {one['limit']:%H:%M}, so the work goes on with \"{one['pick']}\"" if one["limit"] and not one["taken"] else f"Went with \"{one['pick']}\""
             out.append(f"- waits on them, so name it in this reply: question {one['n']}, \"{one['ask']}\" {went}. {over}"
-                       f"Answered: kit ask done {one['n']} --words \"<the answer>\"; {'they say fine so' if one['until'] else 'fine so, or out of date'}: kit ask done {one['n']}")
+                       f"If the owner answers it, you run: kit ask done {one['n']} --words \"<the answer>\"; if they say fine so{'' if one['until'] else ', or it is out of date'}: kit ask done {one['n']}")
     if asked > 1:
-        out.append(f"- all {asked} questions go into one pop-up: kit ask open has them with their choices")
+        out.append(f"- all {asked} questions go into one message: kit ask open has them with their choices")
     return "\n".join(out)
 
 

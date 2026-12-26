@@ -1,8 +1,10 @@
 """Puts the new core into a folder without a kit, for `vibecode` (vibecode_cli.py's `start`): the core's own `kit deploy`
 of this clone's newest version tag, never of a branch, then its clock on.
 
-- All that can refuse runs first and writes nothing: `--dry-run`, for an empty folder in a scratch project.
-- A folder with files is asked about once. Without a commit it is refused with the lines that make one: the core's
+- Before the owner's yes no git looks into the folder: a `.git` that came in a zip names programs, and git starts them at a
+  look. What is said until then comes from the names of files alone (`holds_git`).
+- All that can refuse runs before the first write: `--dry-run`, for an empty folder in a scratch project.
+- A folder with files, or with a `.git`, is asked about once. Without a commit it is refused with the lines that make one: the core's
   builders see committed files only, and what belongs in git is the owner's to say. A folder without files is empty only
   if its git holds nothing either: a first commit there would hide work on another branch.
 - Ctrl+C does nothing while it writes, a few seconds. What a run left that was killed or went wrong, the next
@@ -43,6 +45,11 @@ def release(run) -> str:
 def kit(run, file, *args):
     done = run([sys.executable, "-I", "-X", "utf8", str(file), *map(str, args)])
     return done.returncode, (done.stdout + done.stderr).rstrip()
+
+
+def holds_git(folder) -> bool:
+    """By its files: git itself is not asked before the owner's yes."""
+    return (folder / ".git").is_file() or os.path.lexists(folder / ".git/HEAD")
 
 
 def opens(run, folder) -> int:
@@ -114,15 +121,26 @@ def write(run, folder, ref) -> int:
     return 0
 
 
+def no_commit(folder, top) -> int:
+    print(f"{folder} has files and no commit; new vibecode works on what is committed. Nothing written. There:\n"
+          + "  git init -b main\n" * (not top) + "  git add -A\n  git status        <- no passwords, no huge folders? "
+          "Those go into .gitignore first\n  git commit -m \"Start\"\nthen `vibecode` again.\n" + OLD, file=sys.stderr)
+    return 1
+
+
 def set_up(run, folder: pathlib.Path, ask=input) -> int:
-    """0: it is in. Else why not, said, and nothing written."""
+    """0: it is in. Else why not, said, and nothing written. The one question comes before the first look of git."""
     ref = release(run)
     if not ref:
         print(f"this vibecode has no released version of new vibecode: `vibecode update`, then again.\n{OLD}", file=sys.stderr)
         return 1
-    top = git(run, folder, "rev-parse", "--show-toplevel")
-    if top and pathlib.Path(top).resolve() != folder:
+    top = next((p for p in (folder, *folder.parents) if holds_git(p)), None)
+    if top and top != folder:
         print(f"{folder} lies in the git project {top}: run `vibecode` there. Nothing written.", file=sys.stderr)
+        return 1
+    if not top and os.path.lexists(folder / ".git"):  # out of a zip, say: a `git init` there keeps the programs that it names
+        print(f"{folder} has a .git without a HEAD, so git sees no project in it, but it can name programs. "
+              "Is there nothing of yours in it? Delete it, then `vibecode` again. Nothing written.", file=sys.stderr)
         return 1
     if folder in (home := pathlib.Path.home().resolve(), *home.parents) or not top and any(
             (p / ".git").exists() for p in folder.iterdir()):
@@ -130,6 +148,16 @@ def set_up(run, folder: pathlib.Path, ask=input) -> int:
               "Nothing written.", file=sys.stderr)
         return 1
     files = [p.name for p in folder.iterdir() if p.name not in LITTER]
+    if files and not top:
+        return no_commit(folder, False)
+    print(f"New vibecode ({ref.rpartition('/')[2]}) goes into {folder}: one hidden folder, .vibecode, which"
+          " your git passes over. Your files stay as they are. It works in OpenCode, which then looks"
+          f" every 5 minutes for work that is due; without any, that costs no tokens.\n{OLD}"
+          + "\nThe folder has a .git. If it came to you in a zip, answer no and delete that .git first: it can name programs,"
+          " and they start from your yes on. After a `git clone` of your own there are none." * bool(top))
+    if top and ask("Set it up? [y/N]: ").strip().lower() not in ("y", "yes"):
+        print("nothing written", file=sys.stderr)
+        return 1
     born = top and git(run, folder, "rev-parse", "-q", "--verify", "HEAD") is not None
     if not born and top and git(run, folder, "rev-list", "-n", "1", "--all") != "":
         print(f"{folder}: the branch checked out has no commit, but others here do; a set-up now would hide them. "
@@ -142,10 +170,7 @@ def set_up(run, folder: pathlib.Path, ask=input) -> int:
               "  git rm -r -q --cached .\nthen `vibecode` again.", file=sys.stderr)
         return 1
     if files and not born:
-        print(f"{folder} has files and no commit; new vibecode works on what is committed. Nothing written. There:\n"
-              + "  git init -b main\n" * (not top) + "  git add -A\n  git status        <- no passwords, no huge folders? "
-              "Those go into .gitignore first\n  git commit -m \"Start\"\nthen `vibecode` again.\n" + OLD, file=sys.stderr)
-        return 1
+        return no_commit(folder, True)
     if born and (rc := opens(run, folder)):  # before the dry run: that one names the folder to OpenCode already
         return rc
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
@@ -156,10 +181,4 @@ def set_up(run, folder: pathlib.Path, ask=input) -> int:
     if rc:
         print(f"{said}\nNothing written.", file=sys.stderr)
         return rc
-    print(f"New vibecode ({ref.rpartition('/')[2]}) goes into {folder}: one hidden folder, .vibecode, which"
-          " your git passes over. Your files stay as they are. It works in OpenCode, which then looks"
-          f" every 5 minutes for work that is due; without any, that costs no tokens.\n{OLD}")
-    if files and ask("Set it up? [y/N]: ").strip().lower() not in ("y", "yes"):
-        print("nothing written", file=sys.stderr)
-        return 1
     return write(run, folder, ref)

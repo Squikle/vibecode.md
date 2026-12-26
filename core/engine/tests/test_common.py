@@ -1,5 +1,6 @@
 """common.py: which folder is which, records, the system lock, processes that end and processes that stay."""
 import ctypes
+import gc
 import json
 import os
 import re
@@ -8,10 +9,12 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 from pathlib import Path
 from unittest import mock
 
 import common
+import selftest
 from scratch import CORE, Project, git
 
 def short(path):
@@ -24,6 +27,19 @@ def short(path):
 
 PY = [sys.executable, "-I", "-X", "utf8", "-c"]
 HOLD = f"import sys,time; sys.path.insert(0, {str(CORE)!r}); import common\nwith common.lock('x'): print('in', flush=True); time.sleep(60)"
+LOOK = f"""import json, sys; sys.path.insert(0, {str(CORE)!r}); import common
+bad, seen, n = [], set(), 0
+print("in", flush=True)
+while n >= 0 and not bad:
+    try:
+        new = common.read("r.json")
+        n = new["n"]
+        seen.add(n)
+        if len(new["pad"]) not in (0, 50_000):
+            bad.append("half")
+    except Exception as e:
+        bad.append(repr(e))
+print(json.dumps([bad, len(seen)]))"""  # reads without a pause until `n` is below 0
 
 
 def until(true, seconds=20):
@@ -93,6 +109,8 @@ class Folders(Project):
                     self.assertEqual(git(top, "log", "-1", "--format=%s", "was-detached"), "on no branch")
 
     def test_a_folder_in_no_repository_is_refused(self):
+        if not selftest.loose(self.main.parent):
+            self.skipTest("the temp folder of this computer lies in a repository")
         with self.assertRaises(common.Refused):
             common.root(self.main.parent)
 
@@ -171,7 +189,8 @@ class Records(Project):
                 finally:
                     os.rmdir(at) if common.WIN else at.unlink()
                     shutil.rmtree(self.main / "theirs")
-        git(self.main, "add", "-f", ".work/notes.md") if common.write(self.main / ".work/notes.md", "his\n") else None
+        common.write(self.main / ".work/notes.md", "his\n")
+        git(self.main, "add", "-f", ".work/notes.md")
         self.assertFalse(common.planted())  # another file there is his own affair
 
     def test_the_owners_file_that_git_holds_by_another_name(self):
@@ -348,27 +367,21 @@ class Records(Project):
         self.assertEqual((held.exception.code, common.read(path), len(list(self.main.glob(".*.tmp")))), (3, {}, 0))
 
     def test_readers_and_writers_at_once_never_see_half_a_file(self):
-        path, bad, stop = self.main / "r.json", [], threading.Event()
+        """Each reader is a program of its own, as in the kit: a thread of the writer's program holds the file open while it waits for the writer."""
+        path = self.main / "r.json"
         common.write(path, {"n": 0, "pad": ""})
-
-        def look():
-            while not stop.is_set():
-                try:
-                    if len(common.read(path)["pad"]) not in (0, 50_000):
-                        bad.append("half")
-                except Exception as e:
-                    bad.append(repr(e))
-        readers = [threading.Thread(target=look) for _ in range(3)]
-        for t in readers:
-            t.start()
-        try:
-            for n in range(15):
-                common.write(path, {"n": n, "pad": "x" * 50_000})
-        finally:
-            stop.set()
-        for t in readers:
-            t.join()
-        self.assertEqual(bad, [])
+        readers = [subprocess.Popen([*PY, LOOK], cwd=self.main, stdout=subprocess.PIPE, text=True) for _ in range(3)]
+        for reader in readers:
+            self.addCleanup(reader.stdout.close)
+            self.addCleanup(reader.wait)
+            self.addCleanup(reader.kill)
+        for reader in readers:
+            self.assertEqual(reader.stdout.readline().strip(), "in")
+        for n in (*range(1, 201), -1):
+            common.write(path, {"n": n, "pad": "x" * 50_000})
+        said = [json.loads(reader.communicate(timeout=60)[0]) for reader in readers]
+        self.assertEqual([bad for bad, _ in said], [[], [], []])
+        self.assertGreater(sum(seen for _, seen in said), 6)  # more than the first record and the last: they read while it was written
 
 
 class Locks(Project):
@@ -431,6 +444,20 @@ class Processes(Project):
         # Not in the scratch folder: a process that stands in it keeps it from being removed.
         common.run([*PY, f"import subprocess; subprocess.Popen({stay!r})"], 30, cwd=CORE)
         self.assertLess(time.monotonic() - start, 6)
+
+    def test_python_has_nothing_to_warn_of_at_a_detached_child(self):
+        """A dropped handle: Python says `subprocess N is still running` into what the command says, and an ended child stays a zombie."""
+        with warnings.catch_warnings(record=True) as said:
+            warnings.simplefilter("always")
+            for wait in ("9", "0"):
+                common.detach([sys.executable, "-I", "-c", f"import time; time.sleep({wait})"])
+            gc.collect()
+        self.assertEqual([str(x.message) for x in said], [])
+        lives, ends = common.LEFT[-2:]
+        self.addCleanup(lambda: (lives.kill(), lives.wait()))
+        ends.wait(30)
+        common.detach([sys.executable, "-I", "-c", ""])
+        self.assertEqual((lives in common.LEFT, ends in common.LEFT), (True, False))
 
     def test_a_detached_child_outlives_its_caller_without_the_callers_marks(self):
         out = self.main / "out.json"

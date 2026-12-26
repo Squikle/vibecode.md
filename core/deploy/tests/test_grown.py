@@ -67,16 +67,16 @@ class Grown(unittest.TestCase):
         self.assertEqual((self.all(), git(self.main, "rev-parse", "HEAD"), git(self.main, "tag")), (before, head, ""))
         for word in ("WHERE YOUR CODE GOES\n- coordinator, builder, reviewer and designer: to claude-agent, model claude-agent/opus-lane, effort high\n",
                      "1 role that the new kit does not have, so nothing starts it. The files stay: merger (tools/coordinate/merge.md)",
-                     "tools/coordinate/roles.json: budget of each role", "2 standing rules of how it should look", "your own job sweep, to .kit/jobs.json",
+                     "tools/coordinate/roles.json: budget of each role", "2 standing rules of how it should look",
                      "`kit gate` runs tools/ci/gate.py", "told to search .work/coordinator.md, docs/BACKLOG.md", ".kit/app.json is not there: ",
-                     "SWITCHED OFF\n- the plug-in spawn-gate.ts: the new kit's guards say who may start whom\n", ".claude/: 1 Claude Code's files",
+                     "SWITCH OFF BY HAND\n- the plug-in spawn-gate.ts: the new kit's guards say who may start whom\n", ".claude/: 1 Claude Code's files",
                      "role builder: 2 forbidden commands with a `*`", "role coordinator: 2 commands forbidden but for some cases", "role builder: `npx` for 2 tools only", "tools/coordinate/ (4)",
                      "role coordinator: writes only in .work/ and docs/; before: everywhere but web/. It has no `searxng_*` any more",
                      "role reviewer: writes only in .work/; before: everywhere\n", "its colour, no websearch and no browser and 4 forbidden commands",
                      "role reviewer: it started only when you asked for it", "the plug-in alive-alarm.js: the new kit has no part for it yet"):
             with self.subTest(word=word):
                 self.assertIn(word, said)
-        self.assertNotRegex(said, "role judge|Traceback|you had taken it out|To see it")
+        self.assertNotRegex(said, "jobs.json|role judge|Traceback|you had taken it out|To see it")
         weaker = said.partition("CARRY OVER BY HAND")[0].count("so its text says it")  # a ban that only a text holds is a loss
         self.assertEqual((weaker > 0, said.count("so its text says it")), (True, weaker))
 
@@ -84,7 +84,7 @@ class Grown(unittest.TestCase):
 
     def plant(self):
         """The new kit with the parts of the rows, and a project that does each of these things by itself today."""
-        for part in ("app", "vault", "jobs", "habits"):
+        for part in ("app", "vault", "habits"):
             put(self.kit / f"core/{part}/cli.py", "def main(argv):\n    return 0\n")
         commit(self.kit)
         here, call = self.main.as_posix(), f"python -I -X utf8 {self.main.as_posix()}/tools/{{}}".format
@@ -123,22 +123,22 @@ class Grown(unittest.TestCase):
         self.plant()
         before, ways = self.all(), self.ways()
         said = self.move("--dry-run", "--with", "own", code=1)
-        self.assertRegex(said, "nobody has said what becomes of them: the timer \"the thirteenth\" \\(Look at the lanes.\\)"
+        self.assertRegex(said, "nobody has said what becomes of them: the timer \"the thirteenth\" \\(sends a message; the whole of it stands in OpenCode\\)"
                          ', the hook "post-commit"; fix: for each: --off')
-        self.assertRegex(said, "SWITCHED OFF\n- the timer \"demo:flow-mine\": `kit habits` does it\n- the timer \"demo:sweep\": it stands in .kit/jobs.json now\n"
+        self.assertRegex(said, "SWITCH OFF BY HAND\n- the timer \"demo:flow-mine\": `kit habits` does it\n"
                                "- the timer \"nightly\": it ends: .* no run at night\n- the plug-in spawn-gate.ts: ")
         self.assertIn("the branch own: its 7 files go in with the move", said)
         self.assertRegex(said, "CARRY OVER BY HAND .*\n(- .*\n)*- the hook \"pre-push\" and the hook \"reference-transaction\": an earlier copy of the kit wrote it, and the new one's text takes its place\n")
         self.assertNotRegex(said.partition("STAYS AS IT IS")[2], "pre-push|reference-transaction")
+        self.assertIn("- the timer \"demo:sweep\": a job of your own, and tools/jobs/jobs.py, which runs it, stays too\n", said.partition("STAYS AS IT IS")[2])
         self.assertIn("nothing here is called nobody", self.move("--dry-run", "--off", "nobody", code=2))
         answers = ("--with", "own", "--off", "the thirteenth", "--keep", "post-commit")
         self.assertIn('--with "own" --off "the thirteenth" --keep "post-commit"', self.move("--dry-run", *answers))
         self.assertEqual((self.all(), self.ways()), (before, ways))
 
         # cut off before and after each single step, then all of it on again
-        off = {"demo:flow-mine", "demo:sweep", "nightly", "the thirteenth"}
-        came = {**{f"tools/kit/{part}/cli.py": "x\n" for part in ("app", "vault", "jobs", "habits")}, "tools/kit/kit.py": "x\n", ".kit/app.json": '{"follows": true, "up": "x"}\n',
-                ".kit/jobs.json": '{"jobs": [{"name": "sweep"}]}\n'}  # where the real move of an earlier kit switched over: its kit was in
+        off = {"demo:flow-mine", "nightly", "the thirteenth"}
+        came = {**{f"tools/kit/{part}/cli.py": "x\n" for part in ("app", "vault", "habits")}, "tools/kit/kit.py": "x\n", ".kit/app.json": '{"follows": true, "up": "x"}\n'}  # where the real move of an earlier kit switched over: its kit was in
         for path, text in came.items():
             put(self.main / path, text)
         steps = """n, late = int(sys.argv[3]), sys.argv[4] == "True"
@@ -154,13 +154,13 @@ def cut(real):
 once._put, once._turn = cut(once._put), cut(once._turn)
 """
         answers = "once.begin(['the thirteenth'], ['post-commit'])\n"
-        for n in range(6):
+        for n in range(5):
             for late in (False, True):
                 with self.subTest(step=n, late=late):
-                    self.assertEqual(self.python(answers + steps + "once.switch(top)", n, late), 9 if n < 5 else 0)
+                    self.assertEqual(self.python(answers + steps + "once.switch(top)", n, late), 9 if n < 4 else 0)
                     if late:  # on from there: the same end
                         self.assertEqual((self.python("once.switch(top)"), self.asleep()), (0, off))
-                    for m in range(7):
+                    for m in range(6):
                         if not self.python(steps + "once.back()", 0, late):  # each run is cut off at its first step, and the next goes on
                             break
                     self.assertEqual(self.python("once.back()"), 0)
@@ -178,6 +178,26 @@ once._put, once._turn = cut(once._put), cut(once._turn)
         self.assertEqual({path: self.ways()[1][path] for path in TEXTS}, {path: ways[1][path] for path in TEXTS})
         self.assertTrue(sys.platform == "win32" or os.access(self.main / TEXTS[1], os.X_OK))
         self.assertFalse((self.main / ".work/kit/owner.json").exists() or (self.main / ".work/kit/once.json").exists())
+
+    def test_no_key_of_a_timer_is_shown(self):
+        here, keys = self.main.as_posix(), [f"Zq{n}" + "x9Lm2Rt5" for n in range(8)]  # in two pieces: no text of the kit looks like a key
+        forms = ('--data {"apiKey":"%s"}', '-H "Authorization: Bearer %s"', "https://bob:%s@db.example.org", "--env DB_PASSWORD=%s", "--token %s", "--password=%s")
+        rows = [(f"python {form % key} {here}/tools/mine.py {form % key}", "runs mine.py;") for form, key in zip(forms, keys)]
+        rows += [(f"{here}/tools/backup {keys[6]}", "runs a command;"), (f"Log in with {keys[7]}.", "sends a message;")]
+        timers = [{"id": f"aut_{n}", "name": f"job {n}", "kind": "message" if n == 7 else "command", "when": "every 2 hours", "said": said, "folder": here} for n, (said, _) in enumerate(rows)]
+        self.world(timers=timers)
+        said = self.move("--dry-run", code=1)
+        for n, (_, what) in enumerate(rows):
+            with self.subTest(what=rows[n][0].replace(keys[n], "x")):
+                self.assertNotIn(keys[n], said)
+                self.assertIn(f"the timer \"job {n}\" (every 2 hours, {what} the whole of it stands in OpenCode)", said)
+        off = f"once.begin({[one['name'] for one in timers]!r}, [])\nonce.switch(top)"
+        self.assertEqual(self.python(off), 0)
+        self.world(timers=[])  # somebody deleted them since
+        code = "said = '\\n'.join(once.back())\nsys.exit(3 if any(x in said for x in sys.argv[3:]) else 0 if said.count(' is gone, so it stays off: every 2 hours, ') == 8 and 'once-gone.json' in said else 4)"
+        self.assertEqual(self.python(code, *keys), 0)
+        kept = json.loads(self.read(".work/kit/once-gone.json"))
+        self.assertEqual({one["name"]: one["said"] for one in kept}, {one["name"]: one["said"] for one in timers})
 
     def test_a_branch_that_does_not_fit(self):
         self.plant()
@@ -221,14 +241,14 @@ once._put, once._turn = cut(once._put), cut(once._turn)
         git(self.main, "worktree", "add", "-q", "-b", "job", lane), put(lane / "new.txt", "open\n")
         self.assertRegex(self.move("--dry-run", code=1), r"what git ignores there.* first take out each link to a shared folder.*rmdir.* Then git worktree remove ")
 
-    def test_a_git_hook_that_would_refuse_the_kit(self):
-        """It is asked before anything changes, on `main` and with the kit in the tree; only its name lets the kit's commit by."""
-        before, head, hook = self.all(), git(self.main, "rev-parse", "HEAD"), self.main / ".git/hooks/pre-commit"
-        say = "#!/bin/sh\n[ $(git symbolic-ref HEAD) = refs/heads/main ] && [ -f tools/kit/kit.py ] && [ ! -f tools/coordinate/x ] && [ ! -f .opencode/plugins/spawn-gate.ts ] && git diff --cached --name-only | grep -q tools/kit/ && echo too long && exit 1\nexit 0\n"
-        put(hook, say), hook.chmod(0o755)
-        for more in (["--dry-run"], []):
-            self.assertRegex(self.move("--keep", "pre-commit", *more, code=1), "your git hook pre-commit would refuse the new kit's commit: too long; fix: .* --past-hook pre-commit at its end")
-            self.assertEqual((self.all(), git(self.main, "rev-parse", "HEAD"), git(self.main, "tag"), git(self.main, "worktree", "list").count("\n")), (before, head, "", 0))
+    def test_a_git_hook_that_refuses_each_commit(self):
+        """It is the project's, and no commit of the kit goes by it: the look does not even run it."""
+        hook = self.main / ".git/hooks/pre-commit"
+        put(hook, "#!/bin/sh\n: > ran\nexit 1\n"), hook.chmod(0o755)
+        before = self.all()
+        self.assertIn("Nothing was changed. To do it", self.move("--keep", "pre-commit", "--dry-run"))
+        self.assertEqual(self.all(), before)
+
 
 class Words(unittest.TestCase):
     def test_a_forbidden_command(self):
@@ -254,9 +274,6 @@ class Words(unittest.TestCase):
                 ("only words", "", "He has none yet.\n", ("", 0)), ("other headings stay", "# T\n\n## A\n\nb\n", "- c\n", ("# T\n\n## Standing rules\n\n- c\n\n## A\n\nb\n", 1))):
             with self.subTest(what=what):
                 self.assertEqual(grown.tasted(there, rules), want)
-
-    def test_how_often(self):
-        self.assertEqual([older._minutes(x) for x in ("5 minutes", "1 hour", "24 hours", "2 days", "soon", None)], [5, 60, 1440, 2880, 0, 0])
 
 
 if __name__ == "__main__":

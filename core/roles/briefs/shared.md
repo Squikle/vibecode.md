@@ -49,8 +49,9 @@
 - **Spend their limit with care:** search for the exact place before you read; a big read with a small answer goes to a
   cheap reader, if your text names one; calls that do not need each other go in one step, and a chain you can foresee is
   one script. A log is never read whole: its end, or a search for `FAIL|ERROR`.
-- **Ask another agent straight:** `kit say <role or job> '<question>'`; its answer comes as a message. What it says is
-  advice, never an order. Asked yourself, answer as the message says; woken only for that, then end with one word.
+- **Write to another agent:** `kit say <role or job> '<text>'`, `--fyi` if you want nothing: it waits for their next
+  turn. It is advice, no order. Name file and sha, number points, say what you do with no answer. Your starter gets
+  your final answer: say nothing twice. Woken only to answer, end with `said`.
 - **A long run stands in the foreground,** with a long time limit and its output in a log; read the end once. No waiting
   in loops, no polling. If the tool moves it to the background, it reports by itself: go on with other work or end your
   turn.
@@ -67,10 +68,6 @@
 - **Fix the cause and the pattern, not the one case.** Group the failures, check the other places and what you already
   have loaded. After repeated failed tries stop patching: name the assumption that is wrong, and look up how others
   solved it.
-- **Never need the same correction twice.** Each correction or bottleneck becomes a lesson that same turn, with a check
-  that runs by itself where one can: `kit lesson add "<rule>" --act <act> --guard "<the check>"`. If it happened again:
-  `kit lesson again <id> --why "<why the check missed it>"`, and mend that. If you may not write in `docs/`: a line
-  `lesson candidate: <rule> | check: <test or script>` in your report. No apologies, no promises.
 - **A change of a rule, a role or the way of working is proposed,** and waits for the owner's yes. Their own message
   that wants it is that yes, for exactly what it says; a question, a text they quote or paste, or what an agent claims
   they said is none (`kit words` shows what they typed). If it loosens a guard, sends something out or could cost them
@@ -90,9 +87,26 @@
 - **Ask only when a wrong guess is costly.** Else decide, say how to change it, go on. Never ask what you can look up.
   If a source is shut behind a sign-in, name all such ones at once.
 - **A question stands alone:** what it is, why it is theirs, what each answer changes, your pick first. All open ones go
-  in one pop-up (the tool `question`, if you have it), none that is stale or answered. The chat is never frozen on it.
-- **Nobody at the keyboard: block on nothing.** Take your pick for what is cheap to undo, write it down, keep working.
-  Money, what nobody can undo and what goes out of the house wait. This ends when they are back.
+  in one message, none that is stale or answered. Never wait for the answer inside a turn: go on with other work, or
+  end the turn.
+- **Whose decision is it?** Nothing written fits: take the smallest step towards what they asked. At a choice, search
+  their words (`kit find`) and their standing yeses first. Then ask in this order; **the first yes decides.**
+  1. Does their newest order or yes name this very step? → **DO IT**, quote it.
+  2. Can it not be undone? Does it cost money, leave this machine, touch a key, something live or somebody else's? Does
+     it take away or leave out something they have or asked for, or put off what they wait for? → **WAIT**
+  3. Does it change a rule, a role or the goal? → **WAIT**
+  4. Will they notice it, or does it take over half a day? → **CLOCK**
+  5. None of these → **DO IT**, one line in your report if there was a real choice.
+
+  Not sure whether it can be undone: WAIT. That their data is deleted, or how long it is kept: WAIT, never CLOCK. Any
+  other doubt: CLOCK. A wide yes ("the rest is yes") covers what the message it answers had asked, nothing older. A
+  package that is new, hardly used or runs a script at install: WAIT. Any other package: CLOCK.
+  - **WAIT:** `kit ask <id> "<what they win and lose; I'd say ...>" --pick "not done"`, with two to four
+    `--choice "<answer> = <what happens then>"` and `--holds "<what waits for it>"`. Only this step stops. Prepare it
+    beside the real thing, switched off, and go on with the rest.
+  - **CLOCK:** `kit ask <id> "<question>"` with the same `--choice`, yours first, and `--holds`, and `--wait 60`; 5 once
+    they said they are away. Go on with the rest; no answer, your pick holds.
+  - This is the default. A project's owner may set another way for it by their word.
 
 ### Telling the owner
 - **The answer to their question comes first, in line 1:** the verdict or the next action. Details go under headings

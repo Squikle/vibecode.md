@@ -12,11 +12,14 @@ from plan import docs, log
 from plan.table import TICK, Tables, plain
 
 WHERE = ("binds", "where")  # the column that names files and jobs
-SOME = r"(?:decisions?\s+)?((?:\d{1,4}(?![\d-])(?:\s*(?:,|&|and)\s*(?=\d))?)+)"
-CITED = re.compile(rf"\bdecisions?(?:\.md)?[`)\]]*,?\s+(?:rows?\s+)?{SOME}", re.I)
+SOME = r"(?:decisions?\s+)?((?:#?\d{1,4}(?!\d|-0|-\d+-)(?:\s*(?:,|&|and|or|to|[-\u2013])\s*(?=#?\d))?)+)"  # `2026-01-03` is none
+RANGE = re.compile(r"(\d+)(?:\s*(?:to|[-\u2013])\s*#?(\d+))?")
+WIDEST = 20  # from its first to its last number: "2 to 900" is no range of decisions
+CITED = re.compile(rf"\bdecisions?(?:\.md)?[`)\]]*,?\s+(?:rows?\s+)?{SOME}|\bD(\d{{3}})\b", re.I)
 CHANGES = re.compile(rf"\b(?:amend|supersed|replac|overrul|chang)(?:e?s|ing)\s+{SOME}", re.I)
 CHANGED = re.compile(rf"\b(?:amend|supersed|replac|overrul|chang)ed\s+by\s+{SOME}", re.I)
 GONE = re.compile(r"\b(superseded by [^:;.)]{1,60}|withdrawn)", re.I)
+REASON = re.compile(r" \((?:the owner, \d{4}-\d\d-\d\d \d\d:\d\d: .*|[^()]*(?:\([^()]*\)[^()]*)*\(\d{4}-\d\d-\d\d, not the owner's word\))\)")  # as `decide` writes it
 LONG = 200
 
 
@@ -31,19 +34,25 @@ class Decisions:
         return [int(x.get("#")) for x in self.rows if x.get("#").isdigit()]
 
 
-def _cited(text, pattern=CITED):
-    """Every number that a text names as a decision."""
-    return {int(n) for m in pattern.finditer(text) for n in re.findall(r"\d+", m[1])}
+def cited(text, pattern=CITED):
+    """Every number that a text names as a decision: "decision 12", "decisions 3, 4 and 7", "365 to 372", "D382"."""
+    out = set()
+    for a, b in (x for m in pattern.finditer(text) for x in RANGE.findall(m[m.lastindex])):
+        out |= {*range(int(a), int(b) + 1)} if b and 0 < int(b) - int(a) <= WIDEST else {int(x) for x in (a, b) if x}
+    return out
 
 
 def sentence(row):
-    """A decision in one sentence: what stands in bold at its start, else up to the first full stop."""
-    text = row.get("decision")
+    """A decision in one sentence: what stands in bold at its start, else up to the first full stop. ` ...` behind it: more stands
+    there, such as its "unless"; a model takes what is told as the whole of it."""
+    text = row.get("decision").strip()
     bold = re.match(r"\*\*(.+?)\*\*", text)
     said = bold[1] if bold else re.split(r"(?<=[.;])\s+(?=[A-Z`*(])", text, maxsplit=1)[0]
-    said = said if len(said) <= LONG else said[:LONG - 3].rsplit(" ", 1)[0] + "..."
     gone = GONE.search(text)
-    return said + (f" ({gone[0]})" if gone and gone[0] not in said else "")
+    more = text[bold.end() if bold else len(said):].replace(gone[0] if gone else "", "").strip(" .()")
+    if len(said) > LONG:
+        said, more = said[:LONG - 4].rsplit(" ", 1)[0], True
+    return said + " ..." * bool(more) + (f" ({gone[0]})" if gone and gone[0] not in said else "")
 
 
 def _names(row):
@@ -66,18 +75,18 @@ def binding(name, touch, spec, top):
     """`file:line: number: sentence` of each decision for a job: first those that name it or that its spec names, then those of
     the files it touches. The one that changed another comes right behind it."""
     book = Decisions(top)
-    cited, first, second = _cited(spec), [], []
+    named, first, second = cited(spec), [], []
     for row in book.rows:
         number = row.get("#")
-        if name in TICK.findall(row.line) or number == f"DNEW-{name}" or number.isdigit() and int(number) in cited:
+        if name in TICK.findall(row.line) or number == f"DNEW-{name}" or number.isdigit() and int(number) in named:
             first.append(row)
         elif any(_same_place(x, path) for x in _names(row) for path in touch):
             second.append(row)
     later = collections.defaultdict(list)
     for row in book.rows:
-        for number in _cited(row.get("decision"), CHANGES):
+        for number in cited(row.get("decision"), CHANGES):
             later[str(number)].append(row)
-        for number in _cited(row.get("decision"), CHANGED):
+        for number in cited(row.get("decision"), CHANGED):
             later[row.get("#")] += [x for x in book.rows if x.get("#") == str(number)]
     out = []
     for row in first + second:
@@ -108,7 +117,7 @@ def decide(text, *, found=None, why="", binds="", under="", top=None):
         if not book.table.heads:
             common.refuse(f"no table with the columns # and Decision in {docs.short(book.path, top)}", "give it one: | # | Decision | Why | Where |")
         text = plain(text)
-        if there := next((x for x in book.rows if x.get("decision").replace("**", "").startswith(text.replace("**", ""))), None):
+        if there := next((x for x in book.rows if _says(x, text)), None):
             return there.get("#"), docs.short(book.path, top), "", docs.finish(top) or "it stands there already, nothing changed"
         heads = [h for h in book.table.heads if under.lower() in h[3].lower()]
         if not heads or under and len(heads) > 1 and not (heads := [h for h in heads if h[3].lower() == under.lower()]):
@@ -122,6 +131,13 @@ def decide(text, *, found=None, why="", binds="", under="", top=None):
         line = "| " + " | ".join(plain(values.get(x, "-")) for x in sorted(col, key=col.get)) + " |"
         said = docs.save({book.path: (was, book.table.move([], end, [line]))}, f"Decide {number}: {_short(text)}")
     return number, docs.short(book.path, top), title, said
+
+
+def _says(row, text):
+    """Is this the row of that very text? In a table with no column for the reason `decide` writes it behind the text, in brackets. Any other
+    bracket belongs to another decision: a second row loses nothing, and one that is not written is lost."""
+    have, text = (x.replace("**", "") for x in (row.get("decision"), text))
+    return have == text or "why" not in row.col and have.startswith(text) and bool(REASON.fullmatch(have[len(text):]))
 
 
 def _free(mine, book):

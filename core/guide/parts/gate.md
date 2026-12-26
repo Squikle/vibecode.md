@@ -24,7 +24,7 @@ trouble: Tests are red, or could not run
 |---|---|
 | Tests of a job are red | the builder gets the log and fixes it. You see "the tests failed, being fixed" |
 | Tests of `main` are red | **Stuck** says so. Finished jobs wait until it is mended; the coordinator starts a job for it |
-| No tests are named | nothing can pass. The first builder adds the file, or you do: [step 3](../start-here.md) |
+| No tests are named | nothing can pass. Tell the coordinator which command runs them, or that there are none yet: [step 4](../start-here.md) |
 | The run broke off | it starts again once by itself |
 
 **Good to know:** the gate is only as good as your tests. In a part with `paths` set, a change outside them is not tested by that part: see [Known faults](../known-faults.md), number 5.

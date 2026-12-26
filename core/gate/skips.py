@@ -4,7 +4,6 @@ by `gate_part.parse_junit` for a part with a `suite`) ran nowhere: BLIND, named 
 `blind-ok.json` lists it with its reason. One whose test file this diff changed is NEW-RED: a lane's new test that
 runs on no machine is no test. A suite with a part that did not run this gate says `?`: it cannot tell. Why (the
 source project): a test skipped on each machine's own grounds read as green on all of them."""
-import json
 from pathlib import Path
 
 import gate_core as core
@@ -14,7 +13,7 @@ def listed(path: Path | None = None) -> set[str]:
     """The ids `.kit/blind-ok.json` lists, `{"blind": [{"id", "reason", "date"}]}`: the BLIND ids a gate names only.
     `path`: another file. A missing file lists none."""
     text = core.data("blind-ok.json") if path is None else path.read_text(encoding="utf-8") if path.exists() else ""
-    return {item["id"] for item in json.loads(text.strip() or "{}").get("blind", [])}
+    return {item["id"] for item in core.entries("blind-ok.json", text, "blind", "id")}
 
 
 def suites(specs: list[dict]) -> dict[str, list[str]]:

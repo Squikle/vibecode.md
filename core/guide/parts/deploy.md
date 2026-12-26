@@ -16,8 +16,8 @@ trouble: A file is in its way, or the copy was changed by hand
 - **It looks before it writes.** With `--dry-run` it writes nothing at all.
 - **It never replaces a file of yours.** One in its way is named, and it stops.
 - **An update is a job like any other:** tested first, then merged.
-- **Your own OpenCode setup stays out.** Your plug-ins, skills, tool servers and rule files work everywhere else as before, but not in this project's chats. It names them, and one line in `.kit/kit.json` brings one back: [`let_in`](settings.md).
-- **To take it out** end its timer (`--remove`), then delete the folder `.vibecode`. All that landed in your project stays; plans, reports and open jobs go with the folder.
+- **Your own OpenCode setup stays out.** Your plug-ins, skills, tool servers and rule files work everywhere else as before, but not in this project's chats. It names them, and one line in `.kit/kit.json` brings one back: [`let_in`](settings.md). Vibecode's own `/todo`, `/pacer` and `/polish` work here too, once `vibecode addons` has installed them.
+- **To take it out** end its timer (`--remove`), then delete the folder `.vibecode`. All that landed in your project stays; plans, reports and open jobs go with the folder. `.vibecode-empty` in your home folder is empty and serves all projects: it goes with the last one.
 
 ## When it goes wrong
 
@@ -26,6 +26,7 @@ trouble: A file is in its way, or the copy was changed by hand
 | "not the kit's, and in its way" | move or rename the named files, then run it again |
 | "does not come after the one there" | your clone of vibecode is older than the project's copy: bring it up to date |
 | Cut off half way | run the same command again |
+| "no words of the owner" after `--from` | that kit is no commit on a branch or tag of your own clone, so it may be a stranger's, and it runs at once. If you want it, say so in the chat: the agent quotes you with `--words` |
 | `KIT edited` | someone changed the copy by hand. Changes belong into the kit itself |
 | The way back is refused | it names the open edits or the open job that block it. Nothing was changed |
 

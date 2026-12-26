@@ -2,13 +2,13 @@
 
 A check gives findings: {"key", "what", "since" (seconds), "mark", "tell"}. `key` stays the same while the thing stands and begins
 with one of the check's words in `CHECKS`; a new `mark` is a new case of it, told anew. `tell`: the coordinator is to hear it; else only
-the page has it. A check that fails leaves the others alone, and what it found before still stands: not known is no alarm and no end. But
+the page has it. `told`: when another rule told it, so it is not new. A check that fails leaves the others alone, and what it found before still stands: not known is no alarm and no end. But
 one that cannot tell for an hour on end says so: else a lock file that git left behind would keep it silent for ever."""
 import time
 
 import common
 from tick import facts
-from watch import locks, machine, noted, stands, tree
+from watch import locks, machine, noted, outside, stands, tree
 from watch.eyes import Unknown, Watch
 
 BLIND_S = 4 * 60  # one failed look is nothing; the next one failed too: it is said
@@ -18,15 +18,18 @@ CHECKS = (
     (machine.asked, "what it was asked to watch", ("asked-",)),
     (machine.programs, "the owner's programs", ("program-",)), (machine.later, "what was set aside", ("later-",)),
     (machine.disk, "the disk", ("disk",)), (machine.python, "Python on the PATH", ("python-",)),
-    (machine.hosts, "the other test machines", ("host-",)),
+    (machine.walls, "the walls of this OpenCode", ("walls",)),
+    (machine.hosts, "the other test machines", ("host-",)), (outside.pulls, "the open pull requests", ("pull-",)),
     (locks.holds, "the locks", ("lock-", "slot-")), (locks.waits, "the test parts that wait", ("wait-", "stuck-")),
     (locks.dead, "the test runs", ("gate-",)), (stands.no_merge, "the merges", ("no-merge",)),
     (stands.idle_slot, "the free places", ("idle-slot",)), (stands.chats, "the agents at work", ("chat-",)),
-    (tree.changed, "the main folder", ("changed-",)))
+    (stands.stopped, "what was stopped", ("stopped-", "main-red", "held-")),
+    (stands.behind, "what follows main", ("app-failed", "notes-")),
+    (tree.changed, "the main folder", ("changed-",)), (tree.changed_hidden, "the hidden folder", (tree.HIDDEN,)))
 
 
 def look(b, now):
-    """The findings, each with `quiet`: the entry that keeps it quiet, or None. Writes the page's file and its own memory."""
+    """The findings, each with `quiet`: the entry that keeps it quiet, or None, and `awake` (`eyes.Watch`). Writes the page's file and its own memory."""
     kit = common.work() / "kit"
     try:
         memory = common.read(kit / "watch-seen.json") or {}
@@ -52,7 +55,7 @@ def look(b, now):
             found.append({"key": f"blind-{words[0].strip('-')}", "since": fault["at"], "mark": "-", "tell": fault["last"] - fault["at"] >= BLIND_S,
                           "what": f"the watch cannot look at {name}: {fault['why']}"})
     common.write(kit / "watch-seen.json", {"awake": w.awake, "seen": w.seen, "found": found, "blind": blind, "unsure": unsure, "said": w.said})
-    out = [{**x, "quiet": noted.hushed(w.said, x["key"], now)} for x in found]
+    out = [{**x, "quiet": noted.hushed(w.said, x["key"], now), "awake": w.awake} for x in found]
     common.write(kit / "watch.json", [
         {"key": x["key"], "what": x["what"], "since": facts.iso(x["since"]), "quiet_until": (x["quiet"] or {}).get("until"),
          "why": (x["quiet"] or {}).get("why")} for x in out])  # at every look: the file's age says when somebody last looked

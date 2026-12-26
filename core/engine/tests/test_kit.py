@@ -5,11 +5,14 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import common
+import selftest
+from gate import lock
 from scratch import CORE, Project, git
 
 CLI = '''import common
@@ -163,6 +166,17 @@ class Kit(Project):
         self.put(self.lane / "tools/kit/find/tests/test_a.py", test.replace(" def", " @unittest.skip('x')\n def") % 1)
         self.assertRegex(self.kit(self.lane, "selftest", "find").stdout, r"^TESTS ok 1, 1 skipped \d+s\n$")
         shutil.rmtree(self.lane / "tools/kit/find")
+        self.put(self.lane / "tools/kit/tick/tests/test_c.py", (test + " def test_b(self): pass\n def test_ab(self): 1 / 0\n") % 1)
+        for names, line in ((["test_b"], "ok 1"), (["test_a", "test_b"], "ok 3"), (["test_ab"], "RED 1/1")):
+            with self.subTest(names):  # by the whole name, in each file that has it
+                self.assertRegex(self.kit(self.lane, "selftest", "tick", *names).stdout, rf"^TESTS {line} \d+s\n$")
+        done = self.kit(self.lane, "selftest", "tick", "test_a", "test_gone")  # a list that names a test nobody has any more
+        self.assertEqual((done.returncode, done.stdout, "test_gone" in done.stderr, "test_a" in done.stderr), (2, "", True, False))
+        with open(self.lane / "tools/kit/tick/tests/test_c.py", "a") as file:
+            file.write(" # def test_off(self): pass\n")
+        done = self.kit(self.lane, "selftest", "tick", "test_b", "test_off")  # it is only named there: nothing runs it
+        self.assertEqual((done.returncode, "no test test_off in this file" in done.stderr), (1, True), done.stdout)
+        (self.lane / "tools/kit/tick/tests/test_c.py").unlink()
         self.put(self.lane / "tools/kit/view/tests/test_a.py", test % "False")
         self.put(self.lane / "tools/kit/view/tests/test_b.py", "import nothing_here\n")
         done = self.kit(self.lane, "selftest")
@@ -177,6 +191,26 @@ class Kit(Project):
         self.put(self.lane / "tools/kit/tick/tests/test_b.py", "import os\nos._exit(0)\n")  # one that ends early, and with 0
         self.assertEqual(self.kit(self.lane, "selftest", "tick").returncode, 1)
 
+    def test_selftest_in_a_project_runs_the_kit_and_no_deployed_copy(self):
+        """With its manifest the copy was a deployed one: `kit deploy` found no kit there, and v3.0.0 was red on itself in each project."""
+        home = self.main.with_name("his app") / ".vibecode"
+        for name in ("kit.py", "common.py", "selftest.py"):
+            self.put(home / "tools/kit" / name, (CORE / name).read_text(encoding="utf-8"))
+        self.put(home / "tools/kit/manifest.json", "{}")
+        self.put(home / "tools/kit/find/tests/test_a.py", """import subprocess, unittest
+from pathlib import Path
+TOP = Path(__file__).resolve().parents[2]
+class A(unittest.TestCase):
+    def test_a(self):
+        (TOP / "find/__pycache__").mkdir()
+        (TOP / "find/__pycache__/x.pyc").write_text("")
+        self.assertFalse((TOP / "manifest.json").exists())
+        self.assertEqual(subprocess.run(["git", "status", "--porcelain"], cwd=TOP, capture_output=True, text=True).stdout, "")
+""")
+        git(home, "init", "-q")
+        done = self.kit(home, "selftest", "find")
+        self.assertRegex(done.stdout, r"^TESTS ok 1 \d+s\n$", done.stderr)
+
     def test_selftest_is_red_when_a_test_calls_the_real_opencode(self):
         """2026-12-23: a tick in a test called it, and the service that it started ran on for six hours."""
         self.put(self.lane / "tools/kit/tick/tests/test_a.py", "import shutil, subprocess, unittest\nclass T(unittest.TestCase):\n def test_a(self):\n"
@@ -184,6 +218,56 @@ class Kit(Project):
         done = self.kit(self.lane, "selftest", "tick")
         self.assertRegex(done.stdout, r"^TESTS RED 1/2 \d+s\n$")
         self.assertIn("test_a.py: opencode api GET /api/session/active", done.stderr)
+
+    def test_what_a_test_starts_ends_with_the_run_however_that_ends(self):
+        """On 2026-12-24 a server of a cut-off test had listened for nine hours, and a git that waited held up every other run."""
+        stays = "import sys, time; open(sys.argv[1], 'w').write(str(__import__('os').getpid())); time.sleep(120)"
+        self.put(self.lane / "tools/kit/tick/tests/test_a.py", f"""import os, subprocess, sys, tempfile, time, unittest
+from pathlib import Path
+class T(unittest.TestCase):
+ def test_a(self):
+  at, alone = Path({str(self.lane)!r}), {{"creationflags": 0x08000200}} if os.name == "nt" else {{"start_new_session": True}}
+  subprocess.Popen([sys.executable, "-I", "-c", {stays!r}, str(at / "one")], env={{**os.environ, "ODD": "a\\u2028b"}}, **alone)
+  slow = Path(tempfile.mkdtemp()) / "slow"
+  slow.touch()
+  if os.name != "nt": subprocess.Popen(["/bin/sh", "-c", f"echo $$ > two; while [ -f '{{slow}}' ]; do sleep 0.2; done"], cwd=at, **alone)
+  (at / "test").write_text(str(os.getpid()))
+  while not (at / "one").exists(): time.sleep(0.1)
+  if (at / "hang").exists(): time.sleep(120)
+""")
+        names = ("one", "test") + (() if common.WIN else ("two",))
+        for cut in (True, False):
+            with self.subTest(cut=cut):
+                for name in names:
+                    (self.lane / name).unlink(missing_ok=True)
+                (self.lane / "hang").touch() if cut else (self.lane / "hang").unlink()
+                run = subprocess.Popen([sys.executable, "-I", "-X", "utf8", self.lane / "tools/kit/kit.py", "selftest", "tick"], cwd=self.lane,
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                self.addCleanup(run.wait), self.addCleanup(run.kill)
+                end = time.monotonic() + 60
+                while cut and not all((self.lane / x).exists() and (self.lane / x).read_text().strip() for x in names):
+                    self.assertLess(time.monotonic(), end, "the test did not start")
+                    time.sleep(0.1)
+                if cut:
+                    run.kill()
+                run.wait(60)
+                pids = {x: (int((self.lane / x).read_text()), (self.lane / x).stat().st_mtime) for x in names}
+                end = time.monotonic() + 20
+                while (left := {x: pid for x, (pid, wrote) in pids.items() if not lock.gone(f"pid {pid}", wrote)}) and time.monotonic() < end:
+                    time.sleep(0.1)
+                for pid in left.values():
+                    os.kill(pid, 9)
+                self.assertEqual(left, {}, "still running")
+
+    def test_a_made_up_server_ends_with_the_folder_of_its_test(self):
+        """Also of a test that was started without `kit selftest`."""
+        (at := self.lane / "notes").mkdir()
+        one = subprocess.Popen([sys.executable, "-I", "-c", selftest.ENDS + "time.sleep(60)", str(at)])
+        self.addCleanup(one.wait), self.addCleanup(one.kill)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            one.wait(2)
+        at.rmdir()
+        self.assertEqual(one.wait(10), 0)
 
     def test_selftest_stops_a_file_that_stands_still_and_no_other(self):
         """The limit is 5 s here. The slow file takes 15 s and moves; words alone are no move."""

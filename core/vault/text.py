@@ -96,6 +96,11 @@ def history_key(path):
     return path
 
 
+def noted(path, folder):
+    """A path of the project, as the notes have it: the docs' folder reads as `docs/`."""
+    return "docs/" + path[len(folder):] if path.startswith(folder) else path
+
+
 def norm(h: str) -> str:
     """A heading as a link names it: Obsidian drops `# | ^ : [ ] %` from the link."""
     return re.sub(r"\s+", " ", re.sub(r"[#|^:\[\]%]", " ", h)).strip()

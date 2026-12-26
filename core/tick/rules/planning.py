@@ -86,9 +86,11 @@ def _changed(result):
 
 
 def _settle(row, how):
-    path = row["path"]
-    if path.is_file():
-        common.write(path, {**{key: value for key, value in row.items() if key != "path"}, "ended": how})
+    """Not when its session was given another message since the look: then the file is owed anew."""
+    with common.lock("started"):
+        now = common.read(row["path"])
+        if now and now["at"] == row["at"]:
+            common.write(row["path"], {**now, "ended": how})
 
 
 def _own(b, now):

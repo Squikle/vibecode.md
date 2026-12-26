@@ -15,7 +15,7 @@ trouble: OpenCode is closed or changed after an update
 - **One place to mend** when OpenCode changes, and one place to add another tool some day.
 - **It only reads** OpenCode's own database. Every change goes the official way.
 - **It keeps the clock's timer** inside OpenCode.
-- **It checks your words:** when an agent says "the owner agreed", this part looks it up.
+- **It looks your words up:** where a command wants your yes, the agent has to quote you, and this part looks for the quote in your chats. What one agent only tells another is not checked: [Known faults](../known-faults.md), number 9.
 
 ## When it goes wrong
 

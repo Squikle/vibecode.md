@@ -13,7 +13,7 @@ ROLES = {name: role["agent"] for name, role in json.loads(TABLE.read_text(encodi
 RUN = """import cp from "node:child_process"
 import { readFileSync } from "node:fs"
 import { syncBuiltinESMExports } from "node:module"
-const real = cp.execFileSync
+const real = cp.execFileSync, beside = cp.execFile
 let bad = null
 cp.execFileSync = (f, a, o) => {
   if (!bad || !a.join(" ").includes(bad.on) || bad.times-- <= 0) return real(f, a, o)
@@ -21,6 +21,12 @@ cp.execFileSync = (f, a, o) => {
   // a git that hangs, and says "not on main" 30 s too late; the clock runs 50 times as fast, for the guard's own limit too
   if (bad.how === "hang") return real(process.execPath, ["-e", "setTimeout(() => console.log('refs/heads/work'), 600)"], { ...o, timeout: o.timeout && o.timeout / 50 })
   throw Object.assign(new Error("planted"), typeof bad.how === "number" ? { status: bad.how, signal: null } : { status: null, code: bad.how, signal: "SIGTERM" })
+}
+cp.execFile = (f, a, o, done) => {  // the same failures for what a guard asks beside the thread, in the form of `execFile`
+  if (!bad || !a.join(" ").includes(bad.on) || bad.times-- <= 0) return beside(f, a, o, done)
+  if (bad.how === "nothing") return setImmediate(done, null, "")
+  if (bad.how === "hang") return beside(process.execPath, ["-e", "setTimeout(() => console.log('refs/heads/work'), 600)"], { ...o, timeout: o.timeout && o.timeout / 50 }, done)
+  return setImmediate(done, Object.assign(new Error("planted"), typeof bad.how === "number" ? { code: bad.how, signal: null } : { code: bad.how, signal: "SIGTERM" }), "")
 }
 syncBuiltinESMExports()
 const [guard, lane] = [await import(process.argv[2] + "/git_guard.mjs"), await import(process.argv[2] + "/lane.mjs")]

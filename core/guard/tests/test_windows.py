@@ -5,11 +5,13 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -92,7 +94,7 @@ class Windows(unittest.TestCase):
 
     @unittest.skipUnless(common.WIN, "not looked at: Windows' own")
     def test_an_opencode_with_no_console_shows_no_window(self):
-        real = os.environ.get("KIT_REAL_OPENCODE") or shutil.which("opencode")  # the selftest has a stand-in first on the path
+        real = os.environ.get("KIT_REAL_OPENCODE", shutil.which("opencode"))  # the selftest has a stand-in first on the path, and hands on "" where there is none
         if not real:
             self.skipTest("not looked at: no OpenCode here")
         with mock.patch.dict(os.environ, PATH=str(Path(real).parent)):
@@ -110,8 +112,10 @@ class Windows(unittest.TestCase):
             slow = selftest.stand_in(home / "slow", "git", GIT % (str(trace), shutil.which("git")))
             env = {**os.environ, "PATH": os.pathsep.join([slow, os.environ["PATH"]]), **{f"XDG_{x}_HOME": str(home / x.lower()) for x in ("DATA", "CONFIG", "STATE", "CACHE")}, "HOME": str(home), "USERPROFILE": str(home),
                    "OPENCODE_DISABLE_AUTOUPDATE": "1", "OPENCODE_DISABLE_FREE_MODELS": "1"}
+            with socket.create_server(("127.0.0.1", 0)) as one:  # without a port each service takes the same one, which the user's own may hold
+                port = str(one.getsockname()[1])
             with Watch() as watch, open(home / "log", "wb") as log:
-                server = subprocess.Popen([*exe, "serve", "--service"], cwd=home, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=DETACHED)
+                server = subprocess.Popen([*exe, "serve", "--service", "--port", port], cwd=home, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, creationflags=DETACHED)
                 try:
                     self.until(lambda: any(home.glob("state/**/service.json")), home / "log")
                     at = common.read(next(home.glob("state/**/service.json")))
@@ -138,8 +142,15 @@ class Windows(unittest.TestCase):
     def ask(self, at, what, project):
         sign = base64.b64encode(f"opencode:{at['password']}".encode()).decode()
         where = urllib.parse.urlencode({"location[directory]": project.as_posix()})
-        with urllib.request.urlopen(urllib.request.Request(f"{at['url'].rstrip('/')}/api/{what}?{where}", headers={"authorization": f"Basic {sign}"}), timeout=60) as said:
-            return json.load(said)
+        end = time.monotonic() + 60
+        while True:  # `service.json` stands there before the server is ready
+            try:
+                with urllib.request.urlopen(urllib.request.Request(f"{at['url'].rstrip('/')}/api/{what}?{where}", headers={"authorization": f"Basic {sign}"}), timeout=60) as said:
+                    return json.load(said)
+            except urllib.error.HTTPError as e:
+                if e.code != 503 or b"service_starting" not in e.read() or time.monotonic() > end:
+                    raise
+            time.sleep(0.5)
 
 
 if __name__ == "__main__":

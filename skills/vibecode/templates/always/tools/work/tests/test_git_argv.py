@@ -797,6 +797,26 @@ class MainHook(unittest.TestCase):
         self.assertEqual(git("rev-parse", "main^2").stdout, git("rev-parse", "plan").stdout)
         self.assertEqual(git("merge", "--no-ff", "-m", "m", "lane", permit=True).returncode, 0)  # integrate.py, gate.py ship
 
+    def test_a_push_is_read_from_its_end(self):
+        """git gives the hook the source as it was typed, and `lane^{/some words}` holds spaces: read from the front, one of its
+        words stood for the commit or for the branch there."""
+        git, tmp = self.repo()
+        there = lambda name="main": git("--git-dir={t}/o.git", "rev-parse", "-q", "--verify", f"refs/heads/{name}").stdout
+        git("commit", "-q", "--allow-empty", "-m", "the local main")
+        base, own = there(), git("rev-parse", "main").stdout
+        words = f"some fix, two more words, a\ttab here, two\nlines here, x {own.strip()} refs/heads/x y"
+        self.assertEqual(git("commit", "-q", "--allow-empty", "-m", words, cwd="lane").returncode, 0)
+        for source in ("lane", "lane^{/some fix}", "lane^{/two more words}", "lane^{/a\ttab}", "lane^{/a\ttab here}", "lane^{/two\nlines here}",
+                       f"lane^{{/x {own.strip()} refs/heads/x y}}", f"lane^{{/x {own.strip()} refs/heads/x}}", "HEAD^{/some fix}", ""):
+            with self.subTest(source=source):
+                done = git("push", "origin", f"{source}:refs/heads/main", cwd="lane")
+                self.assertEqual((done.returncode != 0, there()), (True, base), done.stderr)
+                self.assertIn("main-guard (git hook): a push of ", done.stderr)
+        for source, to, want in (("lane^{/some fix}", "other", git("rev-parse", "lane").stdout), ("main^{/the local main}", "main", own)):
+            with self.subTest(source=source, to=to):
+                done = git("push", "-q", "origin", f"{source}:refs/heads/{to}", cwd="lane")
+                self.assertEqual((done.returncode, there(to)), (0, want), done.stderr)
+
     def test_the_session_start_pull_passes_after_a_lane_took_the_new_upstream(self):  # round 8 M2
         # the upstream moves on another machine; a lane takes it first (a branch at it, a lane's merge of it); then
         # `pull --ff-only` on main (HANDOVER.md's session start) passes

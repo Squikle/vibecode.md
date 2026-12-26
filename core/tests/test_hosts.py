@@ -12,10 +12,15 @@ KEPT = {  # {a host outside this machine: the files that may name it}
     "localhost.a.com": ("guard/tests/test_outside.py",),
     # in what providers answer when a limit is used up, word for word; nothing calls them
     **dict.fromkeys(("ai.dev", "aistudio.google.com", "claude.ai", "console.groq.com", "docs.claude.com", "status.claude.com", "x.test"), ("guard/tests/test_waits.py",)),
+    "opencode.ai": ("guard/tests/test_key_wall.py",),  # the `$schema` of a settings file, as OpenCode writes it
     "h.invalid": ("gate/tests/test_place.py",),  # made up: in an older settings file, whose password must not be shown
+    "192.0.2.1": ("engine/tests/test_opencode.py",),  # an address of no machine: a server's file names it, and no password may go there
+    "ssh.github.com": ("watch/outside.py",),  # the same server by its other name, in an `origin`
     "shop.localhost": ("walk/tests/test_walk.py",),  # this machine: a walk asks a server of its own by this name
     "github.com": ("README.md", "guide/older-kit.md", "guide/start-here.md",  # links to the kit's own repository, to read
                    "guard/tests/test_outside.py",  # in a command the guard is asked about
+                   "watch/outside.py", "watch/README.md", "watch/tests/test_strangers.py",  # the owner's `gh` is asked there for open pull requests, once an hour
+                   "branch/backup.py", "branch/README.md", "branch/tests/test_backup.py", "guide/move.md", "guide/parts/settings.md",  # `kit backup` sends there, by the owner's word
                    "design/rules/01-vercel-web-interface-guidelines.md",
                    "design/rules/02-emil-review-animations.md",
                    "design/rules/03-emil-remove-animations.md",
@@ -39,6 +44,7 @@ KEPT = {  # {a host outside this machine: the files that may name it}
     "radix-ui.com": ("design/rules/README.md",),
     "vercel.com": ("design/rules/01-vercel-web-interface-guidelines.md",),
     "www.apache.org": ("design/rules/LICENSE-APACHE-2.0.txt",),
+    "polyformproject.org": ("LICENSE",),
     "www.nngroup.com": ("design/rules/09-digest-motion-numbers.md", "design/rules/11-digest-dense-pro-tool-ui.md"),
     "www.w3.org": ("design/rules/01-vercel-web-interface-guidelines.md", "design/rules/10-digest-wcag22-aa-interactive.md"),
 }

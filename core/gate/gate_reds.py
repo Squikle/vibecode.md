@@ -5,7 +5,6 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import json
 import math
 import shutil
 import time
@@ -22,7 +21,7 @@ from lock import Lock, check_stop, say
 # ---------------------------------------------------------------- known reds and the verdict
 
 def load_known() -> list[dict]:
-    return json.loads(core.data("known-reds.json").strip() or "{}").get("reds", [])
+    return core.entries("known-reds.json", core.data("known-reds.json"), "reds", "test")
 
 
 def needed(entry: dict | None) -> int:

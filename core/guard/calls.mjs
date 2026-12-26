@@ -77,6 +77,27 @@ function find(seg, from) {  // [the words from the program on, the words from ea
   return [s, []]
 }
 
+export const dim = (w) => !!w.vars || /%\w+%/.test(w.v)  // it holds a variable or a `( )`
+
+const PLAIN = { ssh: { word: /^ssh(\.exe)?$/i, alone: /^-[tT]$/, takes: { "-i": /^[\w.\\/~][\w.\\/:~-]*$/, "-p": /^\d+$/, "-l": /^\w[\w.-]*$/ }, name: /^(?:\w[\w.-]*@)?([a-z0-9](?:[\w.-]*[a-z0-9])?)$/i },
+  docker: { word: /^docker(\.exe)?$/i, alone: /^-(i|t|it|ti|d)$/, takes: { "-u": /^\w[\w.:-]*$/, "-w": /^[\w./-]+$/ }, name: /^([a-z0-9][\w.-]*)$/ } }
+
+function machine(prog, s) {  // where the words behind this call run: a machine's or a box's name, "" when that is not plain, null: here
+  if (prog !== "ssh" && prog !== "wsl" && !NAMES_ONE.test(prog)) return null
+  const is = Object.hasOwn(PLAIN, prog) && PLAIN[prog], ws = s.slice(1)
+  if (!is || !is.word.test(s[0].v) || (prog === "docker" && ws.shift()?.v !== "exec")) return ""
+  let name = ""
+  for (let k = 0; k < ws.length; k++) {
+    const w = ws[k], v = String(w.v), takes = Object.hasOwn(is.takes, v) && is.takes[v]
+    if (name && (prog === "docker" || !v.startsWith("-"))) return name  // `ssh` takes its options behind the host too
+    if (w.q || dim(w) || w.inner) return ""
+    if (is.alone.test(v)) continue
+    if (takes) { if (ws[++k]?.q || !takes.test(String(ws[k]?.v ?? ""))) return "" } else name = (is.name.exec(v)?.[1] ?? "")[prog === "ssh" ? "toLowerCase" : "toString"]()
+    if (!takes && !name) return ""
+  }
+  return name
+}
+
 const STARTS = /^(start-process|saps|start)$/
 
 function started(args) {  // the program line of a `Start-Process`
@@ -97,27 +118,32 @@ function runsInput(prog, s) {  // does it run the text piped into it: `| bash -s
   return SHELL.test(prog) && (args.includes("-") || args.every((v) => /^[-/]/.test(v) && !/^(-\w*c|-com\w*|\/[ck])$/i.test(v)) || (!/^(pwsh|powershell|cmd)$/.test(prog) && args.some((v) => /^-\w*s$/.test(v))))
 }
 
-function read(list, source, { depth: top = 0, far: away = false, turn = 0, feed: before = [] } = {}) {
+function read(list, source, { depth: top = 0, far: away = false, on: outside = null, turn = 0, feed: before = [] } = {}) {
   const out = []
   let far = away, adds = false  // behind `ssh`: another machine's folders; behind `xargs`: words nobody sees here come in
+  let on = outside, texts = top ? 1 : -1  // the machine or box it runs on, see `segments`; in how many texts of another shell
   // `feed`: the calls whose output comes in from outside of these words
   const walk = (ws, from, depth, paren, feed) => {
     let seg = [], block = 0, pipe = feed
     const flush = () => {
       if (!seg.length) return
-      const [s, others] = find(seg, from), prog = s[0] ? called(String(s[0].v)) : "", near = far, plain = adds, runs = SHELL.test(prog) || RUNS_TEXT.test(prog)
+      const [s, others] = find(seg, from), prog = s[0] ? called(String(s[0].v)) : "", near = far, home = on, plain = adds, runs = SHELL.test(prog) || RUNS_TEXT.test(prog)
       if (!/(^|[^|])\|&?\s*&?\s*$/.test(from.slice(Math.max(0, (seg[0].s ?? 0) - 200), seg[0].s ?? 0))) pipe = feed
       const given = pipe, fed = given.length > 0 && !!prog && runsInput(prog, s), deep = depth + top <= 6
       far ||= prog === "ssh"
       adds ||= seg.slice(0, seg.length - s.length + 1).some((w) => /^(xargs|parallel)$/.test(called(String(w.v))))
+      const there = machine(prog, s), next = there === null ? on : on === null && !adds && !texts ? there : ""  // one machine from another, or in another shell's text: not plain
       for (const w of seg) {
+        on = home  // a `( )` runs before the call, on this side
         for (const inner of w.inner ?? []) walk(inner, from, depth + 1, true, [])
         if (deep && NEW_BLOCK.test(w.v)) for (const x of w.inner?.flat() ?? []) if (x.q) text(x.v, depth + 1, [])
         if (!deep || !w.q) continue
+        on = w.sub && next ? "" : next
         if (runs && (!w.here || feeds(seg, w))) text(w.v, depth + 1, given)
         else if (w.sub) for (const inner of subs(w.v)) walk(inner, w.v, depth + 1, true, [])
       }
-      out.push(Object.assign(seg, { text: from, depth: top + depth + block, paren, prog, args: s.slice(1), head: s[0], far: near, adds, turn, given: fed ? given : [], before: given }))
+      on = next
+      out.push(Object.assign(seg, { text: from, depth: top + depth + block, paren, prog, args: s.slice(1), head: s[0], far: near, on: home, adds, turn, given: fed ? given : [], before: given }))
       if (deep) {
         for (const o of others) walk(o, from, depth + 1, false, given)
         // a shell's `-c` with the words of its call bare behind it
@@ -132,7 +158,7 @@ function read(list, source, { depth: top = 0, far: away = false, turn = 0, feed:
         if (line) text(line, depth + 1, [])
       }
       pipe = [...given, seg]
-      seg = [], far = near, adds = plain
+      seg = [], far = near, on = home, adds = plain
     }
     for (const w of ws) {
       if (w === SEP || w.brace) { flush(); block += w.brace ?? 0 } else seg.push(w)
@@ -140,7 +166,7 @@ function read(list, source, { depth: top = 0, far: away = false, turn = 0, feed:
     flush()
     if (ws.to) out.push(Object.assign([], { text: from, depth: top + depth, paren, prog: "", args: [], given: [], to: ws.to }))
   }
-  const text = (t, depth, feed) => walk(words(t)[0], t, depth, false, feed)
+  const text = (t, depth, feed) => { texts++; walk(words(t)[0], t, depth, false, feed); texts-- }
   if (list) walk(list, source, 0, false, before)
   else text(source, 0, before)
   return out
@@ -149,11 +175,11 @@ function read(list, source, { depth: top = 0, far: away = false, turn = 0, feed:
 export function segments(source) {
   // every simple call, in order: its words, with `text` (what they stand in), `depth` (of `( )`, blocks and quoted scripts), `paren`
   // (inside a `( )`: its value is used, not shown), `head`, `prog` and `args` (the program's word, its name and what stands behind
-  // it), `far` (on another machine), `adds` (its input adds words), `given` (the calls whose output it runs)
+  // it), `far` (on another machine), `on` (the name of the machine or box that it runs on, "" for one these words do not say plainly,
+  // null for this computer), `adds` (its input adds words), `given` (the calls whose output it runs)
   return read(null, source)
 }
 
-export const dim = (w) => !!w.vars || /%\w+%/.test(w.v)  // it holds a variable or a `( )`
 const NAMED = /^[$%]\{?(?:env:)?(gh|glab|py|python|node|npm|npx|pnpm|yarn|uv|uvx|curl|kit|bash|sh|zsh|pwsh|shell|comspec|opencode|docker|hf|twine)(exe|cli|cmd|path|bin)?\}?%?$/i
 const MEANT = { py: "python", shell: "bash", comspec: "cmd" }
 
@@ -184,7 +210,7 @@ function values(ws, deep = 0) {  // the quoted texts a call keeps or hands on, n
 
 export function behind(s, value, whole) {  // the calls that stand in variables: the program itself, a text that a shell runs or that is piped into one
   if (s.turn > 2 || !s.prog) return []
-  const at = { depth: s.depth + 1, far: s.far, turn: s.turn + 1 }, texts = [], out = []
+  const at = { depth: s.depth + 1, far: s.far, on: s.on, turn: s.turn + 1 }, texts = [], out = []
   if (SHELL.test(s.prog) || RUNS_TEXT.test(s.prog)) texts.push(...s.args)
   for (const x of s.given) texts.push(...x)
   for (const w of s) if (NEW_BLOCK.test(w.v)) texts.push(...w.inner?.flat() ?? [])

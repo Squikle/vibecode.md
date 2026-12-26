@@ -8,7 +8,7 @@ answers: What is the older kit, how do I start it, and how do I move a project a
 
 **A whole team of agents for one project: some plan, some build, some check. You talk to the coordinator. It runs in OpenCode.**
 
-Take it when you want its tests at night. It is bigger than [the new core](what-changed.md): more roles, more documents, more to read.
+Take it when you want tests at night; they run once a timer is set up for them. It is bigger than [the new core](what-changed.md): more roles, more documents, more to read.
 
 ## How a wish travels
 

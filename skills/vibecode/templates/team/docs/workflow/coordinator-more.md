@@ -32,7 +32,7 @@ The details behind `coordinator.md`'s pointers: read a section once when one poi
 
 No new feature lanes → architect health sweep → you place the refactor rows (🔴 first) → executors build them (no behaviour change) → librarian pass → features again. The integrator's size line tells you when a doc is over budget (queue the librarian) or a file is over its limit (the architect).
 
-**A doc near its cap is trimmed, never the cap raised** (the owner's word only): plan a librarian docs-only lane at ~97 % of the cap.
+**A doc's cap is a warning, no wall:** move the number and say why in the commit; never shorten a sentence for it. Plan a librarian docs-only lane at ~97 % of the cap.
 
 ## 5. The checkpoint and the handover
 

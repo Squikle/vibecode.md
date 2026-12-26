@@ -8,6 +8,7 @@ from unittest import mock
 
 import common
 from branch import books, land, merge, shared, state, union
+from deploy import changed
 from plan import passes, rows
 from scratch import REPORT
 from test_merge import Killed, Merging
@@ -46,6 +47,32 @@ class Books(Merging):
 
     def doc(self, name) -> str:
         return common.read(self.main / "docs" / name)
+
+    def test_harm_by_a_job_with_a_spec_is_taken_back_at_once(self):
+        """The merge moves the spec to `specs/done/` and keeps the row in the archive; what takes the merge back undoes that too."""
+        archive = "docs/reports/archive/backlog-merged.md"
+        hook = "def before_merge(batch, tree):\n    (tree / 'last.txt').write_text(batch['id'])\n    return ['last.txt']\n"
+        for what, name, core, wrote, profile in (("its spec moved", "a", None, {"docs/specs/a.md", "docs/specs/done/a.md"}, ""),
+                                                 ("it wrote its own spec, which main holds in specs/done/ alone", "e", None, {"docs/specs/done/e.md"}, ""),
+                                                 ("its row was kept beside that of a change of the core", "b", "a", {archive}, ""),
+                                                 ("the project's own hook writes at each merge", "d", "c", {"last.txt"}, hook)):
+            with self.subTest(what):
+                self.setUp()
+                if profile:
+                    self.profile(profile)
+                self.commit("the code", {"pay.py": "right\n"}, cwd=self.main)
+                if core:
+                    with mock.patch.object(merge.core_change, "allowed", return_value=changed.record("asked -> not", "yes", core)):
+                        self.judged(core), self.merged(core)
+                self.judged(name, {"pay.py": "wrong\n", **({"docs/specs/e.md": "# E\n"} if name == "e" else {})})
+                at = self.merged(name)["merge"]
+                files = common.git("diff", "--name-only", "--no-renames", f"{at}^1", at).split()
+                self.assertLessEqual({"pay.py", "docs/MERGES.md"} | wrote, set(files))
+                old = lambda x: shared.git("show", f"{at}^1:{x}")
+                self.judged("back", {x: None if old(x).returncode else old(x).stdout for x in files}, review=None)
+                code, said = self.kit("merge", "back", "--unreviewed", "nobody can pay")
+                self.assertEqual((code, "tell the owner now" in said), (0, True), said)
+                self.assertEqual((self.main / "pay.py").read_text("utf-8"), "right\n")
 
     def test_two_jobs_with_a_row_and_a_decision_each(self):
         heads = {name: self.job(name) for name in "ab"}
@@ -199,7 +226,7 @@ class Beside(Merging):
                 self.commit("where", {".kit/kit.json": json.dumps({"engine": "fake", "docs_folder": folder})}, cwd=self.top)
                 for name, text in DOCS.items():
                     common.write(self.top / folder / name.removeprefix("docs/"), text)
-                common.write(self.top / ".kit/profile.py", f"def after_merge(b):\n    open({str(self.work / 'ran')!r}, 'a').write('ran ')\n")
+                common.write(self.top / ".kit/profile.py", f"def after_merge(b):\n    with open({str(self.work / 'ran')!r}, 'a') as f:\n        f.write('ran ')\n")
                 common.git("add", "-A", cwd=self.top), common.git("commit", "-q", "--allow-empty", "-m", "the docs", cwd=self.top)
                 self.judged(files={"a/x.txt": "x\n"})
                 with mock.patch.object(books, "keep", side_effect=common.Refused("held", "later")):
@@ -277,11 +304,13 @@ class Hear(Merging):
         self.judged(), self.judged("b")
         self.merged()
         self.assertEqual([x for word in ("app", "follow", "vault", "relate") for x in self.calls(word)], [])
-        stub = (self.top / kit / "kit.py").read_text("utf-8") + "if argv[0] == 'follow':\n    sys.exit('gate: no such place; fix: name one')\n"
+        stub = (self.top / kit / "kit.py").read_text("utf-8") + "if argv[0] == 'follow':\n    sys.exit('gate: no such place; fix: name one')\n" \
+            + f"if argv[0] == 'relate':\n    import os, pathlib\n    pathlib.Path({str(self.work / 'where.txt')!r}).write_text(os.getcwd(), 'utf-8')\n"
         self.commit("parts", {f"{kit}/{x}/cli.py": "" for x in ("app", "follow", "vault", "relate")} | {f"{kit}/kit.py": stub}, cwd=self.top)
         rec = self.merged("b")
         self.assertEqual((rec["after_error"], rec["notes"]), (None, ["kit follow kick: gate: no such place; fix: name one"]))
-        self.until(lambda: self.calls("vault") and self.calls("relate"))
+        self.until(lambda: self.calls("vault") and self.calls("relate") and self.record("where.txt"))
+        self.assertTrue(os.path.samefile(self.record("where.txt"), common.project()), "the commit is the project's: git beside the docs does not know it")
         self.assertEqual([self.calls(x) for x in ("app", "follow", "vault", "relate")],
                          [["app kick"], ["follow kick"], ["vault build --if-changed --wait"], [f"relate learn {rec['merge']}"]])
         self.judged("c")

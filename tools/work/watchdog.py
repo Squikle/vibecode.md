@@ -50,11 +50,11 @@ def coordinator_id(work: Path) -> str | None:
     return beat().coordinator_id(work)
 
 
-def run(cmd: list[str], timeout: int) -> tuple[int, str]:
+def run(cmd: list[str], timeout: int, env: dict | None = None) -> tuple[int, str]:
     """(exit, stdout + stderr); a hung or missing tool is a line of the text, never fatal."""
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
-                           creationflags=NOWIN)
+                           creationflags=NOWIN, env=env)
         return r.returncode, r.stdout + r.stderr
     except (OSError, subprocess.SubprocessError) as e:
         return 1, f"WATCH[watchdog-error]: {Path(cmd[min(3, len(cmd) - 1)]).name}: {e}\n"
@@ -68,10 +68,12 @@ def collect(parents: list[str], work: Path) -> str:
 
 def send(sid: str, text: str) -> tuple[bool, str]:
     """One prompt into session `sid` through the background server."""
-    exe = load("jobs", HERE.parent / "jobs" / "jobs.py").opencode()  # the binary, not npm's shim: a JSON body keeps its quotes
+    jobs = load("jobs", HERE.parent / "jobs" / "jobs.py")
+    exe = jobs.opencode()  # the binary, not npm's shim: a JSON body keeps its quotes
     if not exe:
         return False, "no `opencode` on PATH"
-    code, out = run([exe, "api", "POST", f"/api/session/{sid}/prompt", "-d", json.dumps({"text": text})], SEND_S)
+    cmd, env = jobs.oc_cli.api(exe)
+    code, out = run([*cmd, "POST", f"/api/session/{sid}/prompt", "-d", json.dumps({"text": text})], SEND_S, env)
     head = out[:200].lower()
     return code == 0 and "error" not in head and "401" not in head, out[:300]
 

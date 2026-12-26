@@ -18,6 +18,8 @@ from unittest import mock
 
 CORE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(CORE))
+import common  # noqa: E402
+import selftest  # noqa: E402
 from walk import cli, walk  # noqa: E402 - it puts its own folder on the path
 import walk_copy  # noqa: E402
 import walk_door  # noqa: E402
@@ -31,7 +33,7 @@ PY = f'"{sys.executable}" -I'
 # The app. It notes when it starts and what it is asked for; `/gone` ends it. Files in `src/` change it: `broken` and `mute` how it
 # starts, `host` where it listens, `away` where it sends whoever asks for a path in there. With
 # `+<port>` as its last argument it has a second port.
-SERVE = """import http.server, os, socket, sys, time
+SERVE = selftest.ENDS + """import http.server, os, socket, sys, time
 from pathlib import Path
 notes, port = Path(sys.argv[1]), int(sys.argv[2])
 note = lambda text: open(notes / "seen", "a").write(f"{port} {text}\\n")
@@ -59,11 +61,11 @@ if sys.argv[-1][0] == "+":
 S((Path("src/host").read_text() if S.address_family == socket.AF_INET6 else "127.0.0.1", port), H).serve_forever()
 """
 # An `up` that ends, and the `down` for it: as `docker compose` does it. With `src/stuck` it cannot.
-AWAY = """import os, signal, subprocess, sys
+AWAY = selftest.END + """import os, signal, subprocess, sys
 from pathlib import Path
 if sys.argv[1] == "down":
     if Path("src/stuck").exists(): sys.exit("the engine does not answer")
-    try: os.kill(int((Path(sys.argv[4]) / "data").read_text()), signal.SIGTERM)
+    try: end(Path(sys.argv[4]) / "data")
     except OSError: pass  # nothing there: that is what it is for
     open(Path(sys.argv[2]) / "seen", "a").write(sys.argv[3] + " down\\n")
 else:
@@ -280,6 +282,14 @@ class Walk(World):
                 self.assertEqual((walk_copy.tidy(self.copies), self.gone()), ("", True))
                 self.assertFalse(walk_copy.taken(self.own) or walk_copy.taken(other))
 
+    def test_no_password_of_its_log_goes_on(self):
+        self.put("up.py", "import sys; sys.exit('x' * 170 + ' postgres://shop:%s@db:5432/shop is away')" % "Zebr1aGnu4Okapi7Zebr1aGnu4Okapi7")
+        self.say(second={**self.stays, "up": f"{PY} up.py {{port}}"}), self.commit("away")
+        v = self.walk(1)
+        self.assertIn("`up` ended with 1: xxx", v["why"])
+        self.assertNotIn("Zebr", str(v))
+        self.assertEqual(walk_report._lines("Error: DB_PASSWORD=Zebr1aGnu4\nat a.js"), ["Error: DB_PASSWORD=<masked>", "at a.js"])  # what walks the steps said
+
     def test_somebody_else_at_the_port_is_not_the_copy(self):
         """He answers there, and the `up` that did not get the port ends a moment later."""
         self.put("late.py", "import socket, subprocess, sys, time\nsubprocess.run([sys.executable, 'away.py', *sys.argv[1:]], check=True)\n"
@@ -302,6 +312,7 @@ class Walk(World):
         self.put("runner.cjs", NODE), self.put("browser.cjs", BROWSER), (self.top / "try/basket.try.txt").unlink()
         other = free_port()
         self.started.append(subprocess.Popen([sys.executable, "-I", "serve.py", str(self.notes), str(other)], cwd=self.top, **ALONE))  # his second server
+        self.assertTrue(walk_copy.until(lambda: self.seen(other), 20))  # two that write one file at once may lose a line
         self.owner()
         self.put("src/away", f"/own http://localhost:{self.own}/basket\n/other http://localhost:{other}/basket\n/two http://localhost:{{port2}}/basket\n")
         chromium, firefox, stopped, apples = "--remote-debugging-pipe", "-juggler-pipe", walk_door.PAGE, "3 apples"
@@ -391,7 +402,9 @@ class Walk(World):
                     self.assertEqual(self.seen(self.port).count("up"), before + 1)
                     if how == "beside it too":
                         for pid in self.beside():
-                            os.kill(pid, 9)
+                            with contextlib.suppress(OSError):  # that of the case before may end by itself just now
+                                os.kill(pid, 9)
+                            self.assertTrue(walk_copy.until(lambda: not walk_copy.born(pid), 30), pid)  # noqa: B023 - it is asked at once
                     if how == "tree":
                         walk_copy.stop(proc.pid, walk_copy.born(proc.pid))
                     else:
@@ -531,6 +544,7 @@ class Copies(World):
 
     def kill_left(self):
         answer(f"http://127.0.0.1:{self.port}/gone")
+        self.assertTrue(walk_copy.until(lambda: not walk_copy.taken(self.port), 30))  # a copy whose port is still in use is passed over
         walk_copy.tidy(self.copies)
 
     def test_one_whose_down_fails_is_not_forgotten(self):
@@ -797,6 +811,24 @@ class Report(unittest.TestCase):
                     self.assertTrue(row["error"].endswith(why) if ok is False else why in row["error"], row["error"])
             self.assertIn("the file is empty", walk_report.rows("empty.txt", Path(top), walk_report.Did(None, [], 0, "", ".none", []))[0]["error"])
 
+    @unittest.skipIf(not shutil.which("node"), "no node")
+    def test_what_playwright_did_is_written_down_for_the_judge(self):
+        """`walk_steps.cjs`, as Playwright calls it. Only its line tells of a check that failed where the file of steps went on all the same."""
+        with tempfile.TemporaryDirectory() as folder:
+            steps = [{"category": "test.step", "title": "buy", "duration": 5, "steps": [
+                         {"category": "expect", "title": "is there", "duration": 3, "error": {"message": "gone", "stack": "x"}, "location": {"line": 3},
+                          "steps": [{"category": "pw:api", "title": "look", "duration": 1, "steps": []}]}]},
+                     {"category": "pw:api", "title": "go", "duration": 1, "steps": [{"category": "expect", "title": "cut off", "duration": -1, "steps": []}]},
+                     {"category": "test.step", "title": "later", "duration": 0, "annotations": [{"type": "skip"}], "steps": []},
+                     {"category": "test.step", "title": "broken", "duration": 0, "annotations": [{"type": "fixme"}], "steps": []},
+                     {"category": "fixture", "title": "page", "duration": 1, "steps": []}]
+            call = "new (require(process.argv[1]))().onTestEnd({}, { workerIndex: 2, startTime: new Date(0), steps: JSON.parse(process.argv[2]) })"
+            subprocess.run(["node", "-e", call, str(CORE / "walk/walk_steps.cjs"), json.dumps(steps)], check=True, env={**os.environ, "WALK_CHECKS": str(Path(folder) / "checks")}, **ALONE)
+            step = lambda kind, title, ended=True, skipped=False, steps=(), **more: {"kind": kind, "title": title, "ended": ended, **more, "skipped": skipped, "steps": [*steps]}
+            self.assertEqual([json.loads(x) for x in (Path(folder) / "checks").read_text(encoding="utf-8").splitlines()], [{"worker": 2, "start": "1970-01-01T00:00:00.000Z", "steps": [
+                step("step", "buy", steps=[step("expect", "is there", error={"message": "gone", "location": {"line": 3}})]), step("expect", "cut off", ended=False),
+                step("step", "later", skipped=True), step("step", "broken", skipped=True), step("hook", "page")]}])
+
     def test_the_verdict(self):
         row = lambda file, ok, error="": {"file": file, "ok": ok, "error": error}
         a, skipped, unsure = row("a", True), {**row("b", None, "skipped"), "step": "buy"}, {**row("a", None, "x"), "unsure": True}
@@ -822,6 +854,27 @@ class Report(unittest.TestCase):
             self.assertEqual(walk_report.plain(walk_report._lines(said)), want)
         missing = walk_report._said({"message": "Error: browserType.launch: Executable doesn't exist at /x\n╔═╗"}, "a.js:1", Path("."))
         self.assertEqual((missing["ok"], "run `npx playwright install`" in missing["error"]), (None, True))
+
+
+class Hidden(World):
+    def test_main_and_a_job_are_walked_by_what_the_hidden_folder_says(self):
+        """The kit's settings lie there and nowhere else, the app and its steps in the project. A walk that looked for them in the project
+        found none, and said that all was well."""
+        home, lane = self.top / common.HIDDEN, self.top / common.HIDDEN / "jobs/a"
+        home.mkdir(), (self.top / ".kit").rename(home / ".kit")
+        (self.top / ".git/info/exclude").write_text(f"/{common.HIDDEN}/\n", encoding="utf-8")
+        head = self.commit("the kit's own files went")
+        subprocess.run(["git", "init", "-q", "-b", "main", str(home)], check=True)
+        self.git("worktree", "add", "-q", "-b", "a", str(lane))
+        walk_copy.write(home / ".work/a/batch.json", {"id": "a", "kind": "build", "plan": None, "title": "a", "branch": "a", "base": head, "tree": lane.as_posix(), "touch": ["src/"], "at": "2026-01-01T20:00:00"})
+        self.addCleanup(os.chdir, os.getcwd())
+        for here, what, out in ((self.top, "main", "app"), (home, "main", "app"), (home, "a", "a"), (lane, "a", "a")):
+            with self.subTest(what, here=here.name), mock.patch.object(walk, "turns_folder", lambda: self.turns), contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(io.StringIO()):
+                (home / ".work" / out / "walk.json").unlink(missing_ok=True)
+                os.chdir(here)
+                self.assertEqual(cli.main(["walk", what]), 0)
+                v = walk_copy.read(home / ".work" / out / "walk.json")
+                self.assertEqual(v and (v["head"], v["verdict"]), (head, "PASS"), said.getvalue())
 
 
 if __name__ == "__main__":

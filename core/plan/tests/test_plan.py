@@ -11,12 +11,13 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 CORE = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(CORE)]
 import common  # noqa: E402
-from plan import cli, docs, passes, rows, word, yes  # noqa: E402
+from plan import cli, decisions, docs, passes, rows, word, yes  # noqa: E402
 
 TODAY = time.strftime("%Y-%m-%d")
 # Both forms that are out there: the older kit's, and one with a column `Area`, numbers that are names and prose around it.
@@ -235,6 +236,20 @@ class Word(Project):
         self.assertFalse(yes.said("build `c` now", "c"))
         self.put(".work/kit/fake.json", "{")
         self.assertIn("cannot be read", self.kit("plan", "word", "b goes on top", "--rows", "b", "--top", code=1))
+
+    def test_the_text_of_a_command_is_no_word_of_his(self):
+        """The coding tool keeps it as his message, and the project may have brought it."""
+        self.backlog()
+        for text, quote, found in (("yes, b goes on top", "b goes on top", False), ("yes, b goes on top\n\nbut after the lamp", "but after the lamp", True), ("ok, b goes on top", "b goes on top", True)):
+            with self.subTest(text=text):
+                self.he_writes(text, asked=["Shall `b` go on top?"])
+                world = json.loads(self.text(".work/kit/fake.json"))
+                self.put(".work/kit/fake.json", json.dumps({**world, "commands": {"tidy": "yes, b goes on top\n"}}))
+                out = self.kit("plan", "word", quote, "--rows", "b", "--top", code=0 if found else 1)
+                self.assertEqual(("not found" in out, "nothing changed" in out), (not found, not found), out)
+                if found:
+                    self.assertIn("Before it the agent wrote:\n> Shall `b` go on top?", out)
+                    self.assertEqual("behind the command `/tidy`:\n> but after the lamp" in out, "lamp" in text)
 
     def test_his_word_is_one_on_the_rows_that_he_or_the_question_names(self):
         self.put("docs/BACKLOG.md", FORMS["older"].replace("`a` First", "`a` Sign in once: no second password").replace("`b` Second", "`b` The board (its colours)").replace("`c` Third", "`c-3` Fix: x")
@@ -713,6 +728,33 @@ class Done(Project):
         self.assertIn('git add -A -- "docs/BACKLOG.md" "docs/reports/archive/backlog-merged.md" "docs/specs/done/a.md"', out)
 
 
+class Unseen(Project):
+    def test_docs_that_git_never_sees(self):
+        """The look whether git sees them always failed, and the kit named a commit to make that git refuses."""
+        self.put(".kit/kit.json", '{"engine": "fake", "docs_folder": ".work/docs/"}'), self.commit("where")
+        out = self.kit("plan", "add", "x", "X", "--spec")
+        self.assertNotIn("not committed", out + self.kit("decide", "One file alone", "--why", "w"))
+        files = [self.top / ".work/docs" / x for x in ("BACKLOG.md", "specs/x.md")]
+        self.assertEqual(([x.is_file() for x in files], docs.keep(self.top, files, "again")), ([True, True], ""))
+
+    def test_one_file_that_git_never_sees_holds_up_no_other(self):
+        """Whichever comes first: the others are committed, and that one is no reason to say that they are not."""
+        self.put(".gitignore", ".work/\ndocs/log/\n"), self.kit("plan", "add", "x", "X"), self.commit("where")
+        self.assertNotIn("not committed", self.kit("plan", "word", "Now", "--by", "coordinator", "--rows", "x", "--status", "ready"))
+        log, book = (self.top / "docs" / x for x in ("log/order.md", "BACKLOG.md"))
+        self.assertIn("Now", log.read_text(encoding="utf-8"))
+        self.assertEqual((self.git("status", "--porcelain"), self.git("show", "--format=", "--name-only")), ("", "docs/BACKLOG.md"))
+        for n, files in enumerate(((log, book), (book, log))):
+            had = {x: docs.read(x) for x in files}
+            with self.subTest(n):
+                self.assertEqual(docs.save({x: (text, f"{text}save {n}\n") for x, text in had.items()}, f"save {n}"), "")
+                self.assertEqual((self.git("status", "--porcelain"), self.git("log", "-1", "--format=%s")), ("", f"save {n}"))
+                for x in files:
+                    x.write_bytes(x.read_bytes() + b"more\n")
+                self.assertEqual(docs.keep(self.top, list(files), f"keep {n}"), "")
+                self.assertEqual((self.git("status", "--porcelain"), self.git("log", "-1", "--format=%s"), docs.finish(self.top)), ("", f"keep {n}", ""))
+
+
 class Check(Project):
     def test_names_what_does_not_hold(self):
         row = "| {} | `{}` X | {} | nothing | {} |\n"
@@ -780,11 +822,38 @@ class Decide(Project):
         self.assertIn("DECISION DNEW-my-job-2 in", self.kit("decide", "Two", "--why", "w"))
         self.assertEqual(rows.by_hand(lane), [])
 
+    def test_a_decision_that_begins_an_older_one(self):
+        """It was not written, and the answer named the older one, which says something else."""
+        for why in ("Why | ", ""):  # without that column the reason stands behind the text, in brackets
+            with self.subTest(why=why):
+                self.put("docs/DECISIONS.md", f"# Decisions\n\n| # | Decision | {why}Binds |\n|---|---|{'---|' * bool(why)}---|\n"), self.commit("table")
+                older = ["Exports are CSV files only for admins", "Exports are CSV files (only for admins)"]
+                for n, (text, stands) in enumerate([*((x, "") for x in older), ("Exports are CSV files", ""), ("Exports are CSV files", "nothing changed"), (older[0], "nothing changed")], 1):
+                    out = self.kit("decide", text, "--why", "w")
+                    self.assertIn(stands, out)
+                    self.assertIn(f"DECISION {n if not stands else len(older) + 1 if text not in older else 1} in", out)
+        self.he_writes("pictures last :) please")
+        for n, (text, *why) in enumerate((("Tables first", "--why", "quick (see 3) to read"), ("Pictures last", "--words", "pictures last :) please")), 4):
+            for stands in "", "nothing changed":
+                with self.subTest("the same again, with a reason that `decide` wrote", text=text, stands=stands):
+                    out = self.kit("decide", text, *why)
+                    self.assertIn(stands, out)
+                    self.assertIn(f"DECISION {n} in", out)
+
+    def test_a_decision_that_is_told_in_part_says_so(self):
+        for text, want in [("One thing.", "One thing."), ("**One thing.**", "One thing."), ("**One thing**.", "One thing"), ("One thing. Unless it rains", "One thing. ..."),
+                           ("**One thing** unless it rains", "One thing ..."), ("**One thing** (superseded by decision 3)", "One thing (superseded by decision 3)"),
+                           ("word " * 60, "word " * 39 + "...")]:
+            with self.subTest(text[:40]):
+                told = decisions.sentence(SimpleNamespace(get=lambda _: text))
+                self.assertEqual(told, want)
+                self.assertLessEqual(len(told), decisions.LONG)
+
     def test_for_a_job(self):
         self.put("docs/DECISIONS.md", self.TWO)
         self.put("docs/specs/cites.md", "# What he gets (`cites`)\n\nSee [decisions](../DECISIONS.md) 12 and 40, since decision 2026-01-01.\n")
         self.put("docs/BACKLOG.md", "| # | Batch | Status | Spec |\n|---|---|---|---|\n| 1 | `cites` X | ready | `docs/specs/cites.md` |\n")
-        line = {12: "docs/DECISIONS.md:7: 12: Tiles stay put", 3: "docs/DECISIONS.md:8: 3: A long one.", 40: "docs/DECISIONS.md:14: 40: Amends 3: no longer so",
+        line = {12: "docs/DECISIONS.md:7: 12: Tiles stay put ...", 3: "docs/DECISIONS.md:8: 3: A long one. ...", 40: "docs/DECISIONS.md:14: 40: Amends 3: no longer so",
                 41: "docs/DECISIONS.md:15: 41: Old (superseded by decision 12)."}
         for name, touch, want in [("tiles", "", [12]), ("other-job", "", [40]), ("none", "web/src/board/tile.ts", [12]), ("none", "web\\src", [12, 41]),
                                   ("none", "web/draw/a.ts", [12]), ("none", "api/x/y.py", [3, 40]), ("none", "apiary", []), ("tiles", "web/src/x.ts", [12, 41]), ("none", "web/src/x.ts", [41, 12])]:
@@ -792,6 +861,16 @@ class Decide(Project):
                 self.assertEqual(rows.about(name, [touch] if touch else []), [line[x] for x in want])
         self.assertEqual(rows.about("cites"), ["docs/specs/cites.md:1: the spec: What he gets (`cites`)", line[12], line[40]])
         self.assertIn(line[12], self.kit("plan", "for", "none", "--touch", "x,web/src/board/tile.ts"))
+
+    def test_a_range_of_decisions(self):
+        """A builder was told the first one alone, and nothing said that others are missing."""
+        self.put("docs/DECISIONS.md", docs.form("decisions.md") + "".join(f"| {n} | The {n}. one | y | z |\n" for n in range(1, 13)))
+        self.put("docs/BACKLOG.md", "| # | Batch | Status | Spec |\n|---|---|---|---|\n| 1 | `a` X | ready | `docs/specs/a.md` |\n")
+        for says, want in (("Decisions 3 to 5 hold.", [3, 4, 5]), ("See decisions 3-5.", [3, 4, 5]), ("decision 4 or 6", [4, 6]), ("decisions 1, #3 to #5 and 9", [1, 3, 4, 5, 9]), ("as D007 says", [7]),
+                           ("decision 2 to 900", [2]), ("decisions 7 to 3", [3, 7]), ("since decision 2026-01-03", []), ("since decision 2026-01", []), ("decision 3 to be told", [3]), ("3 to 5 decisions", [])):
+            with self.subTest(says):
+                self.put("docs/specs/a.md", f"# A\n\n{says}\n")
+                self.assertEqual([int(x.split(": ")[1]) for x in rows.about("a")[1:]], want)
 
     def test_numbers_that_nobody_handed_out(self):
         row = lambda n, text="x": f"| {n} | {text} | y | z |\n"

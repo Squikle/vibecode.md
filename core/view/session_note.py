@@ -10,6 +10,7 @@ import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from find.mask import mask
 from view import facts, files, now as page
 from view.try_it import try_line
 
@@ -107,9 +108,9 @@ def _part(report, heading):
 
 
 def _drawing(point):
-    """The lines of a short code block that names no language, for the note to show as they are; [] for all else."""
+    """The lines of a short code block that names no language, for the note to show as they are, but for a key in them; [] for all else."""
     found = re.fullmatch(r" *```(?:te?xt)?[ \t]*\n(.*)\n *```[ \t]*", point, re.S)
-    rows = textwrap.dedent(found[1]).split("\n") if found else []
+    rows = mask(textwrap.dedent(found[1])).split("\n") if found else []
     fits = rows and len(rows) <= 15 and max(map(len, rows)) <= 100
     return ["```", *rows, "```"] if fits and not re.search("<!--|```", found[1]) else []        # no mark of the kit's, no fence
 
@@ -123,7 +124,7 @@ def _ask(a, b, now):
     if not one:
         return f"{ask} Never answered; it ended with the job"
     if one["stands"] != "open":
-        return f"**Question {a['n']}:** {ask} Went on without your answer: {pick}"
+        return f"**Question {a['n']}:** {ask} Went on without your answer: {pick}{page.pick_does(one)}"
     return f"**Question {a['n']}, open:** {ask} " + page.standing(one, {"now": None})
 
 

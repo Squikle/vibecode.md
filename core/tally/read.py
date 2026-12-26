@@ -165,7 +165,7 @@ def _whose(path, main, known):
         for top in (path, path.parent / path.name[:-3]) if path.name.endswith("-wt") else (path,):
             if os.path.exists(top / ".git"):
                 there = common.main_tree(top)  # itself, for a lane that git has forgotten
-                known[path] = "own" if there in (main, common.main_tree(common.place())) or there == top.resolve() and there.parent == Path(f"{main}-wt") else "other"
+                known[path] = "own" if there in (main, common.main_tree(common.place())) or there == top.resolve() and there.parent in common.engine().lanes() else "other"
                 break
         if not known[path] and path.parent != path:
             known[path] = _whose(path.parent, main, known)

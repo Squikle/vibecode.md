@@ -53,6 +53,10 @@ The first batch fills this section with the commands the project already runs; t
 
 The backlog row goes; a "Built so far" row and the report's section come in; `NEW` decisions get numbers; the spec is in `done/`; `docs/ROADMAP.md` gets a dated "What's new" part and its marks.
 
+**A release of the kit** (a tag on `main`) waits for the word of `security`, on the commit that gets the tag: start it with the last tag, that commit and `Result: .work/security/vibecode-<tag>.md`. It looks at the whole difference, not at `core/guard/` alone: a hole of 3.0.0 stood in `machine/command/vibecode_cli.py`. `stop`, or no report on that commit: no tag.
+
+**While this repository runs the older kit, it has no agent `security`:** a fresh agent gets `core/roles/briefs/security.md` as its brief, for a release and for each batch that changes `core/guard/` or `wall()` in the engine (then with the lane, base, head and `Result: .work/<batch>/security.md`). Whoever starts the reviewer of such a batch starts it too. Its `stop`, or no report on these files as they now stand, is a must fix of the review.
+
 ## 6. Unattended runs, cutoffs and wrap-up
 
 - **Start of a session:** `git pull --ff-only` when the repository has a remote; if it cannot fast-forward, stop and tell the owner.

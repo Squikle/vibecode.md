@@ -60,6 +60,8 @@ def _do(what, data):
 
 def _job(name):
     job = shared.need(name)
+    if common.OF:
+        common.refuse(f"{name} changes {common.OF}, not the app", "kit batch lists the open ones; open one that changes the app")
     if job["below"] in OVER:
         common.refuse(f"{name} is {job['below']}, so it is no open work", "look at your own app" if job["below"] == "merged" else "kit batch lists the open ones")
     if not job["tree"] or not job["head"] or shared.in_main(job["head"]):
@@ -68,18 +70,19 @@ def _job(name):
 
 
 def _jobs():
-    return [{"id": b["id"], "commit": b["head"]} for b in state.batches() if b["tree"] and b["head"] and b["below"] not in OVER]
+    """The open jobs with a commit. One of vibecode's own changes the kit, not the app."""
+    return [{"id": b["id"], "commit": b["head"]} for b in state.batches() if b["tree"] and b["head"] and b["below"] not in OVER and not (b["batch"] or {}).get("of")]
 
 
-def _settings(job=None):
-    """The job's own app.json, as `kit walk` takes it; for all together main's."""
-    tree = (state.of(job) or {}).get("tree") if job else None
-    at = walk.Path(tree) / ".kit" / "app.json" if tree else None
+def _settings(job=None, tree=None):
+    """The app.json for the checkout `tree`, or for the job's own folder, as `kit walk` takes it; where that has none, main's."""
+    tree = tree or job and (state.of(job) or {}).get("tree")
+    at = common.desk(tree) / ".kit" / "app.json" if tree else None
     return at if at and at.is_file() else common.home() / ".kit" / "app.json"
 
 
 def _place():
-    return preview.Place(common.home(), common.work() / "preview", walk.walk_copy.folder(), _settings, common.work() / "app" / "here.json", _jobs,
+    return preview.Place(common.project(), common.work() / "preview", walk.walk_copy.folder(), _settings, common.work() / "app" / "here.json", _jobs,
                          [(x, common.main_tree() / x) for x in common.settings()["links"]], shared.link, _keeper, walk.IDLE)
 
 

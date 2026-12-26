@@ -58,7 +58,7 @@ def fault(b: dict, tree: Path, head: str, report: str) -> tuple[str, str] | None
     whys, fixes = [], []
     if not SHOWS.search(said := reason(b["id"], tree)):
         whys.append("nothing says why it was built" if said == NONE else f'its `From:` names nothing that one can look up: "{said[:80]}"')
-        fixes.append('a line of the report: From: <the owner\'s words with their day, as 2026-01-31 14:05: "...">, or `<the spec, the job or the red test>`, or decision <number>')
+        fixes.append('a line of the report: From: <the owner\'s words with their day, as 2026-01-31 14:05: "...">, or the name of the spec, the job or the red test in backticks, as `herb-page`, or decision <number>')
     if lost := unrowed(tree, b["branch"], head, report):
         whys.append("no decision has the name " + shared.names(f"{name} ({at})" for name, at in lost.items()))
         name = next(iter(lost))

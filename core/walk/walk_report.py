@@ -11,6 +11,8 @@ import datetime
 import re
 from pathlib import Path
 
+from walk_copy import hide
+
 LINES = 5  # of a failed step's message, kept beside its reason
 NO_BROWSER = re.compile(r"Executable doesn't exist|browserType\.launch.*(?:not found|is not supported)")
 NO_RUNNER = re.compile(r"npm (?:error|ERR!)|could not determine executable|is not recognized as|command not found|: not found$")
@@ -32,7 +34,7 @@ Did = collections.namedtuple("Did", "report checks code said out came")
 
 
 def _lines(text):
-    return [x.rstrip() for x in re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text or "").splitlines() if x.strip()]
+    return [x.rstrip() for x in re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", hide(text or "")).splitlines() if x.strip()]
 
 
 def _place(path, line, top):

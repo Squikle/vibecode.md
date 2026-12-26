@@ -14,7 +14,7 @@ A start read of `coordinator.md`; each line a conclusion paid for once, binding 
 - [plan] **Numbers** (rows, DECISIONS, lessons) are reserved first, the highest read just before; before a spec's work: `git log -8 --oneline -- <spec>`.
 - [merge] **The main tree:** a planner and the integrator never write it at once (`git status --short` first).
 - [pace merge spawn:reviewer] **Gates:** a check piped into `tail` never stops `&&`: gate on its text. A timed-out wait waits again (`gate.py status`), never a new `run`; stop by the stored pid's tree. A "flake" names where else it is red. An empty pre-review check stops the READY.
-- **No cap, budget or threshold change** without its owner's word (grep it and DECISIONS).
+- **No cap, budget or threshold change** without its owner's word (grep it and DECISIONS). Not so the size of a text: that is a warning, no wall: move the number and say why in the commit; never shorten a sentence for it.
 - [plan] **Three reports on one look in an hour:** stop patching; the look's contract and the architect's audit first. A fact, or a lane stuck two rounds: the web first.
 - **Every background result** gets its action that turn. A new job after `jobs.py sync --apply` gets one `jobs.py run <job>`.
 - **A JSON state file** is edited through its tool or a parser, then read back.

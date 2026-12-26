@@ -8,12 +8,15 @@ checkout:
     <n>/was/   what was moved aside. The next `kit merge` looks at it once more before it goes: this process may be
                killed before it compares, and a program that had the file open still writes into it here
     kept/<n>/  his words whose place was taken: `file.txt`, by a short name that every program can open, and its real
-               one in `name`. Only he removes them, and what he puts beside them stays too"""
+               one in `name`. Only he removes them, and what he puts beside them stays too
+    <n>/held/  while git writes a merge: a second name for each file it replaces or deletes (`hold`)"""
 import contextlib
 import itertools
+import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -23,6 +26,7 @@ from branch import shared
 
 ARGS = 25_000  # signs in the names of one command: Windows ends a line at 32,767
 WRITE_S = 600  # seconds for git to write files
+HELD = "held.json"  # [[file, its sha, when it was written, its size]], in the order of `held/`
 
 
 def own_git() -> Path:
@@ -50,7 +54,9 @@ def look() -> None:
     here, words = long(folder()), []
     if not here.exists():
         return
-    for one in sorted(x for x in here.iterdir() if x.name.isdigit()):
+    for one in _numbered(here):
+        if (one / HELD).exists():  # its git may still be at work: `let_go`
+            continue
         for moved in _files(one / "was"):
             name = moved.relative_to(one / "was").as_posix()
             if not _known(moved, one / "new" / name):
@@ -60,14 +66,93 @@ def look() -> None:
             shutil.rmtree(one, ignore_errors=True)
     if words:
         tell(words)
-    if kept := _kept(here):
-        print(f"kit: {_line(kept)}", file=sys.stderr)
+    if left := waits():
+        print(f"kit: {left}", file=sys.stderr)
+    _tidy(here)
+
+
+def waits() -> str:
+    """The line on his words that are kept here and that he has not taken yet, or ""."""
+    here = long(folder())
+    return _line(kept) if here.exists() and (kept := _kept(here)) else ""
+
+
+def _numbered(here: Path) -> list[Path]:
+    return sorted(x for x in here.iterdir() if x.name.isdigit())
+
+
+def _tidy(here: Path) -> None:
     with contextlib.suppress(OSError):  # each folder goes only when it is empty
         if (here / "kept").exists():
             (here / "kept").rmdir()
         if [x.name for x in here.iterdir()] == [".gitignore"]:
             (here / ".gitignore").unlink()
         here.rmdir()
+
+
+def hold(files: dict[str, str]) -> None:
+    """Before git replaces or deletes these files, {file: its sha there}: it looks at all of them first and writes them then, and
+    what he saves in between is gone with the old file. So each gets a second name here. An editor that writes into the file
+    itself writes into this one as well. One that puts a new file in its place does not, and a disk without hard links has none."""
+    main, here, seen = long(common.main_checkout()), long(folder()), []
+    for name, sha in files.items():
+        with contextlib.suppress(OSError):
+            if not blocked(name) and stat.S_ISREG((at := os.lstat(main / name)).st_mode):
+                seen.append([name, sha, at.st_mtime_ns, at.st_size])
+    if not seen:
+        return
+    with contextlib.suppress(OSError):
+        one = _free(here)
+        (one / "held").mkdir(parents=True)
+        _hide(here)
+        common.write(one / HELD, json.dumps(seen))  # not as it is: a name of Linux may be no UTF-8
+        for n, (name, *_) in enumerate(seen):
+            with contextlib.suppress(OSError):
+                os.link(main / name, one / "held" / str(n))
+
+
+def let_go() -> None:
+    """Once that git has ended: what he saved meanwhile is kept, and said. The rest goes."""
+    here, words = long(folder()), []
+    if not here.exists():
+        return
+    for one in _numbered(here):
+        if not (one / HELD).exists():
+            continue
+        stuck = False
+        for n, (name, sha, *seen) in enumerate(common.read(one / HELD)):
+            moved = one / "held" / str(n)
+            if os.path.lexists(moved) and _saved(moved, name, sha, seen):
+                try:
+                    words.append(_keep(here, moved, name))
+                except OSError:  # a program holds it open: it is named where it is, and the next merge asks again
+                    stuck = True
+                    words.append((name, moved))
+        if not stuck:
+            shutil.rmtree(one, ignore_errors=True)
+    if words:
+        print(f"kit: {_line(words)}", file=sys.stderr)
+    _tidy(here)
+
+
+def _saved(moved: Path, name: str, sha: str, seen: list[int]) -> bool:
+    """Has he written into it, and is that nowhere else? What cannot be read is his."""
+    path = long(common.main_checkout()) / name
+    try:
+        at = os.lstat(moved)
+        if [at.st_mtime_ns, at.st_size] == seen:
+            return False
+        if os.path.lexists(path) and os.path.samestat(at, os.lstat(path)):
+            return False
+        its, now = (shared.git("hash-object", f"--path={name}", plain(x)).stdout.strip() if x.is_file() else "" for x in (moved, path))  # whatever ends their lines
+    except OSError:
+        return True
+    return not its or its not in (sha, now)
+
+
+def _hide(here: Path) -> None:
+    if here.parent == long(common.main_checkout()):
+        (here / ".gitignore").write_text("*\n")
 
 
 def begun(new: str, names: dict[str, str]) -> tuple[Path, list[str]]:
@@ -79,8 +164,7 @@ def begun(new: str, names: dict[str, str]) -> tuple[Path, list[str]]:
     if not names:
         return one, []
     one.mkdir(parents=True)
-    if here.parent == long(common.main_checkout()):
-        (here / ".gitignore").write_text("*\n")
+    _hide(here)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as own:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(own) / "index")}
         shared.told("read-tree", new, env=env)
@@ -186,7 +270,7 @@ def _line(words: list[tuple[str, Path]]) -> str:
     main = long(common.main_checkout())
     both = [(plain(main / name) if (main / name).is_file() else "/dev/null", plain(kept)) for name, kept in words]
     git = "git -c core.longpaths=true" if os.name == "nt" and max(len(x) for two in both for x in two) > 240 else "git"
-    return (f"what you saved in {shared.names(x for x, _ in words)} while half a merge was taken back is kept in a "
+    return (f"what you saved in {shared.names(x for x, _ in words)} while a merge was at work there is kept in a "
             "second file, to be deleted when you have what you need. Both: " +
             "; ".join(f'{git} diff --no-index -- "{a}" "{b}"' for a, b in both))
 
@@ -206,13 +290,17 @@ def _his(one: Path, name: str) -> list[tuple[str, Path]]:
             if not blocked(name) or not os.path.samestat(it, os.lstat(path)):
                 return []
             os.rename(path, moved)  # it went through a link that came in that moment
-    here = _free(one.parent / "kept")
+    return [_keep(one.parent, moved, name)]
+
+
+def _keep(half: Path, moved: Path, name: str) -> tuple[str, Path]:
+    here = _free(half / "kept")
     here.mkdir(parents=True)
     (here / "name").write_bytes(name.encode("utf-8", "surrogateescape"))
     end = Path(name).suffix
     kept = here / f"file{end if re.fullmatch('[.][A-Za-z0-9]{1,10}', end) else ''}"
     os.rename(moved, kept)
-    return [(name, kept)]
+    return name, kept
 
 
 def _kept(here: Path) -> list[tuple[str, Path]]:

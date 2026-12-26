@@ -11,6 +11,7 @@ import common
 from branch import records, shared, state
 
 STARTS_S = 30  # for the wrapper to write its record
+LOOK_S = 0.2  # a look by `common.locked` is over long before
 GATE_S = 12 * 3600  # the gate ends its own waits long before
 KEPT = 20  # finished gates of main
 
@@ -36,7 +37,7 @@ def check(batch: str) -> int:
 
 def launch(batch: str, head: str, tree: Path) -> bool:
     """Starts the wrapper and waits for its record. Not when the head has passed, nor when one is at work."""
-    if (batch != "main" and passed(batch, head)) or common.locked(_lock(batch, head)):
+    if (batch != "main" and passed(batch, head)) or _at_work(_lock(batch, head)):
         return True
     path = _record(batch)
     before = _old(batch)
@@ -51,6 +52,11 @@ def launch(batch: str, head: str, tree: Path) -> bool:
         time.sleep(0.1)
     print(f"gate: the gate of {batch} did not start; fix: read {log}", file=sys.stderr)
     return False
+
+
+def _at_work(lock: str) -> bool:
+    """Asked twice: a mere look takes the lock too, and a gate left out for one would be started by nobody."""
+    return common.locked(lock) and (time.sleep(LOOK_S) or common.locked(lock))
 
 
 def _from(batch: str, head: str) -> str:

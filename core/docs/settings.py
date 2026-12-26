@@ -4,7 +4,7 @@ import json
 import re
 
 import common
-from find.mask import mask
+from find.mask import host, mask
 from roles import roles
 
 PAGE = common.HERE / "guide/parts/settings.md"
@@ -36,8 +36,17 @@ def gaps():
 def _said(name, value):
     if SECRET.search(name):
         return HIDDEN
-    text = mask(json.dumps(_hide(value), ensure_ascii=False))
+    text = mask(json.dumps(_hide(_hosts(value) if name == "let_in" else value), ensure_ascii=False))
     return text if len(text) <= 300 else text[:300] + " ..."
+
+
+def _hosts(value):
+    """A plug-in named by its web address: the host alone, for any part of the address may be a key."""
+    if isinstance(value, dict):
+        return {_hosts(key): _hosts(x) for key, x in value.items()}
+    if isinstance(value, list):
+        return [_hosts(x) for x in value]
+    return f"a web address at {at}" if isinstance(value, str) and (at := host(value)) else value
 
 
 def _hide(value):

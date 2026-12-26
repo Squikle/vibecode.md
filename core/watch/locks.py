@@ -26,6 +26,12 @@ def _held(lock, path):
     return m[1], facts.seconds(m[2]), text
 
 
+def wrote(run, since):
+    """When this test run last wrote to one of its logs, but not before `since`."""
+    folder = common.work() / "ci" / run
+    return max([since, *(mtime(x) for x in (folder.iterdir() if folder.is_dir() else ()))])
+
+
 def holds(w):
     lock, = modules("lock")
     out = []
@@ -45,12 +51,12 @@ def holds(w):
         gate = GATE.fullmatch(one[0]) if one else None
         if not gate:
             continue
-        folder, since = common.work() / "ci" / gate[1], one[1]
-        wrote = max([since, *(mtime(x) for x in (folder.iterdir() if folder.is_dir() else ()))])
-        if w.now - wrote >= SLOT_S:
+        since = one[1]
+        last = wrote(gate[1], since)
+        if w.now - last >= SLOT_S:
             out.append({"key": f"slot-{gate[1]}", "since": since, "mark": str(int(since)), "tell": True,
                         "what": f"the test run of {w.job(gate[1])} holds a slot since {w.clock(since)} and has written nothing since "
-                                f"{w.clock(wrote)}; it hangs: kit gate cancel {gate[1]}"})
+                                f"{w.clock(last)}; it hangs: kit gate cancel {gate[1]}"})
     return out
 
 

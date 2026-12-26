@@ -14,9 +14,9 @@ from datetime import timedelta
 from pathlib import Path
 
 import common
-from view.now import OWNERS, stamp, stop_text, unmarked, waits
+from view.now import OWNERS, SHOWN, stamp, stop_text, unmarked, waits
 
-BY, SHOWN = "kit", 180                  # who a check is by; signs of a pin, the plug-in keeps 200
+BY = "kit"                              # who a check is by
 NEWS = timedelta(hours=24)              # so long a merged job stays news
 WAIT, BUG, TELL = "waits on you", "bug", "news"
 ASKED = re.compile(r"Question \d+\b")   # so begins the pin of a question, and no other

@@ -2,6 +2,7 @@
 import os
 import signal
 import unittest
+from unittest import mock
 
 import common
 from branch import check, shared, state
@@ -31,6 +32,15 @@ class Batch(Working):
         self.kit("check", "a")  # passed: nothing to do
         self.assertEqual(len(self.calls("gate run")), 2)
 
+    def test_a_look_by_another_is_no_gate_at_work(self):
+        """To look, `common.locked` takes the lock for a moment. Whoever asks just then hears yes."""
+        head, asked, real = self.built(), [], common.locked
+        with mock.patch.object(common, "locked", lambda name: asked.append(name) or len(asked) == 1 or real(name)):
+            self.assertTrue(check.launch("a", head, self.wt / "a"))
+        self.assertEqual(set(asked), {f"check-a-{head[:8]}"})
+        self.ended(0)
+        self.assertEqual(len(self.calls("gate run")), 1)
+
     def test_a_killed_wrapper_leaves_its_lock_free(self):
         head = self.built()
         self.put("stub.json", {"gate": [{"sleep": 60}]})
@@ -57,7 +67,7 @@ class Batch(Working):
         for name, before, answers, calls in ("ended", {"sha": head, "mode": "auto", "verdict": "GREEN", "at": 1.0, "since": head}, [green], ["run"]), \
                 ("still at work", None, [{"exit": 4}, {**green, "since": head}], ["run", "wait", "run"]):
             with self.subTest(name):
-                for old in (self.work / "calls").glob("*"):
+                for old in (self.work / "calls").glob("[0-9]*"):
                     old.unlink()
                 self.put(f"ci/{head[:8]}.json", before), self.put("stub.json", {"gate": answers}), self.put("a/gate.json", None)
                 self.kit("check", "a")

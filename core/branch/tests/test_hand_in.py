@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 import common
-from branch import ready, shared
+from branch import core_change, ready, shared
 from plan import rows
 from scratch import REPORT, Working
 
@@ -62,6 +62,7 @@ class Mend(Reviewed):
                     self.assertEqual((code, f"MENDED a head={new[:12]}" in text), (0, True), text)
                     rec, there = self.record("a/review-2.json"), self.record("a/ready.json")
                     self.assertEqual((rec["head"], rec["verdict"], rec["mend"]), (new, "ready", {"of": self.head, "files": ["a/x.txt"]}))
+                    self.assertTrue(rec["base"])  # without it `kit merge` cannot tell since when a change of the core is known
                     self.assertEqual((there["head"], there["round"], self.record("a/level.json")["head"]), (new, 1, new))
                     self.assertIn("+mended 0", self.record("a/review-2.md"))
                     kept = subprocess.run(["git", "cat-file", "blob", f"{new}:a/x.txt"], cwd=self.tree, capture_output=True, check=True).stdout
@@ -100,6 +101,15 @@ class Mend(Reviewed):
                 ("no text", {"a/b.bin": "a\0c"}, "lines of text files that are there")]:
             with self.subTest(name):
                 self.assertIn(word, said(self.patch(files)))
+        # where vibecode itself is built nobody would read it: a line in `core/` can answer for the lock on the core
+        for name in "core/view/now.py", "skills/x/SKILL.md", "UPDATE.md":
+            with self.subTest(name):
+                self.head = self.commit("theirs", {name: "one\ntwo\n"}, cwd=self.wt / "a")
+                self.assertEqual(self.kit("ready", "a")[0], 0)
+                with self.session("reviewer"):
+                    self.assertEqual(self.judge()[0], 0)
+                with mock.patch.object(core_change, "on_vibecode", return_value=True):
+                    self.assertIn(f"on vibecode itself its builder makes the change: {name}", said(self.patch({name: "one\nthree\n"}), None))
         (path := self.work / "a/odd.patch").write_text("--- a/a/x.txt\n+++ b/a/x.txt\n@@ -1 +1 @@\n-never there\n+x\n", encoding="utf-8")
         self.assertIn("does not fit", said(str(path)))
         (self.wt / "a/a/x.txt").write_text("the builder goes on", encoding="utf-8")
@@ -172,6 +182,13 @@ class HandIn(Reviewed):
         self.put("kit/vault.json", {"rev": "x"}), self.commit("more", {"a/y.txt": "y"}, cwd=self.wt / "a")
         self.assertIn("a.md names b.md, which is not there; fix:", self.kit("ready", "a")[1])
 
+    def test_a_doc_over_its_limit_is_named(self):
+        """The limits lie in the hidden folder, and the lane of a project has none: no doc was ever named."""
+        self.built()
+        self.parts("docs", more="if argv[0] == 'docs':\n    print('over docs/a.md: 900 lines')\n")
+        self.commit("limits", {".kit/docs.json": "{}"}, cwd=self.top)
+        self.assertIn("over a limit, which stops nothing; the librarian's round trims it: docs/a.md: 900 lines", self.kit("ready", "a")[1])
+
     def test_what_runs_beside_the_gate(self):
         self.built()
         self.kit("ready", "a")
@@ -180,7 +197,7 @@ class HandIn(Reviewed):
         head = self.commit("more", {"a/y.txt": "y"}, cwd=self.wt / "a")
         for steps, want in ("it", ["prove a", "pack a", "walk a"]), ("nothing to see: a guard", ["prove a", "pack a"]):
             with self.subTest(steps):
-                for call in (self.work / "calls").iterdir():
+                for call in (self.work / "calls").glob("[0-9]*"):  # not one that is just being written
                     call.unlink()
                 self.put("a/report.md", REPORT.replace("## Try\nit", f"## Try\n{steps}"))
                 self.assertEqual(self.kit("ready", "a")[0], 0)
@@ -188,7 +205,7 @@ class HandIn(Reviewed):
                 self.assertEqual(self.calls("p") + self.calls("walk"), want)
                 self.until(lambda: not common.locked("beside-a"), 90)
         self.assertIn(f"{head[:12]} kit prove: exit 1 gate: it broke", self.record("a/beside.log"))
-        for call in (self.work / "calls").iterdir():
+        for call in (self.work / "calls").glob("[0-9]*"):  # not one that is just being written
             call.unlink()
         self.assertEqual((ready.run_beside("a", self.shas[0]), self.calls("p")), (0, []))  # the job is further by now
 

@@ -1,4 +1,5 @@
 """`kit drop`, `kit batch`: a lane is removed, and nothing shared or unsaved goes with it."""
+import contextlib
 import os
 import shutil
 import subprocess
@@ -539,7 +540,7 @@ class Drop(Working):
         self.assertEqual((tree.exists(), self.kept()), (False, [head]))
         rec = self.record("a/closed.json")
         self.assertEqual((rec["as"], rec["why"]), ("dropped", "not needed"))
-        line = f"BATCH a closed head={head[:12]} since {rec['at']} (NOT MERGED, kept in .work/a/commits.bundle: not needed)"
+        line = f"BATCH a closed head={head[:12]} since {rec['at']} (NOT MERGED, kept in .work/kit/kept/a.bundle: not needed)"
         self.assertIn(line, self.kit("batch")[1])
         common.git("merge", "-q", "--no-edit", head, cwd=self.main)
         self.assertNotIn("BATCH a", self.kit("batch")[1])
@@ -594,6 +595,189 @@ class Drop(Working):
                 self.assertIn(word, text)
                 self.assertFalse((self.work / "a/closed.json").exists())
 
+    def test_a_commit_that_only_the_lane_s_log_names(self):
+        """Its builder took it back, or made it beside the work. That log goes with the lane, by the tick too: nobody heard of it. One made anew, or
+        taken in again, is not meant."""
+        lane = lambda: self.wt / "a"
+
+        def back():
+            lone = self.commit("alone", {"a/alone.txt": "hours of work"}, cwd=lane())
+            common.git("reset", "-q", "--hard", "HEAD~", cwd=lane())
+            return lone
+
+        def below():
+            """The one on top was made anew and is taken along, this one is not."""
+            lone = self.commit("alone", {"a/alone.txt": "hours of work"}, cwd=lane())
+            self.commit("top", {"a/top.txt": "1"}, cwd=lane()), common.git("commit", "-q", "--amend", "-m", "top, anew", cwd=lane())
+            top = self.at()
+            common.git("reset", "-q", "--hard", "HEAD~2", cwd=lane()), common.git("cherry-pick", top, cwd=lane())
+            return lone
+
+        def beside():
+            head = self.at()
+            common.git("switch", "-q", "--detach", "main", cwd=lane())
+            lone = self.commit("alone", {"a/alone.txt": "hours of work"}, cwd=lane())
+            common.git("switch", "-q", "--detach", head, cwd=lane())
+            return lone
+
+        def anew():
+            self.commit("old", {"a/more.txt": "1"}, cwd=lane()), common.git("commit", "-q", "--amend", "-m", "new", cwd=lane())
+
+        def again():
+            lone = back()
+            self.commit("other", {"a/other.txt": "1"}, cwd=lane()), common.git("cherry-pick", lone, cwd=lane())
+        for change in back, below, beside, anew, again:
+            for merged, gone in (True, ""), (False, ""), (True, "its folder"), (True, "its .git"):
+                with self.subTest(change.__name__, merged=merged, gone=gone):
+                    self.setUp()
+                    self.built()
+                    lone, head = change(), self.at()
+                    if merged:
+                        self.merge("a")
+                    if gone:
+                        shutil.rmtree(lane()) if "folder" in gone else (lane() / ".git").unlink()
+                    there = shared.in_main(head)  # one commit, squashed in the same second, is the very same one
+                    code, text = self.kit("drop", "a", *([] if merged else ["--keep-branch", "x"]))
+                    said = self.record("a/closed.json")["kept"]
+                    self.assertEqual((code, lane().exists(), self.kept()), (0, False, [head] * (not there) + [lone] * bool(lone)), text)
+                    self.assertEqual((said or "").count(lone[:12]) if lone else said, 1 if lone else None)
+                    self.assertTrue(not lone or said in text and "/.work/kit/kept/a.bundle" in said, text)
+                    self.assertEqual(("NOT MERGED" in self.kit("batch")[1], common.git("for-each-ref", "refs/kit")), (not merged, ""))
+
+    def test_a_subject_with_a_letter_that_ends_a_line_elsewhere(self):
+        """Python cuts a line there, git does not. The rest was taken for a commit, so that job could never be dropped."""
+        for sign in "\v", "\f", "\x1c", "\x85", "\u2028", "\r":
+            with self.subTest(ascii(sign)):
+                self.setUp()
+                self.built()
+                lone = self.commit(f"look at{sign}main now", {"a/alone.txt": "1"}, cwd=self.wt / "a")
+                common.git("reset", "-q", "--hard", "HEAD~", cwd=self.wt / "a")
+                head = self.commit(f"for{sign}ibecode", {"a/more.txt": "1"}, cwd=self.wt / "a")
+                self.merge("a")
+                self.assertEqual((self.kit("drop", "a"), self.kept(), (self.wt / "a").exists()), ((0, mock.ANY), [head, lone], False))
+
+    def test_a_log_that_cannot_be_read_is_not_an_empty_one(self):
+        self.built()
+        self.merge("a")
+        real = shared.told
+
+        def told(*args, **more):
+            return common.refuse("git log: it broke off", "see git's message") if args[0] == "log" and "-g" in args else real(*args, **more)
+        with mock.patch.object(shared, "told", told):
+            code, text = self.kit("drop", "a")
+        self.assertEqual((code, (self.wt / "a/a/x.txt").is_file(), (self.work / "a/closed.json").exists()), (1, True, False), text)
+        self.assertIn("it broke off", text)
+        self.assertEqual(self.kit("drop", "a"), (0, "DROPPED a"))
+
+    def test_the_second_run_writes_over_nothing_that_the_first_one_kept(self):
+        """The first met an open file, and git had forgotten the lane by then, its log too."""
+        self.built()
+        lane, handed = self.wt / "a", self.at()
+        lone = self.commit("alone", {"a/alone.txt": "hours of work"}, cwd=lane)
+        common.git("reset", "-q", "--hard", "HEAD~", cwd=lane)
+        self.merge("a")
+        late = self.commit("late", {"a/late.txt": "1"}, cwd=lane)
+        with self.cut():
+            self.assertEqual(self.kit("drop", "a", "--keep-branch", "x")[0], 0)
+        first = self.record("a/closed.json")
+        self.assertEqual((first["left"], first["kept_at"], self.kept()), (lane.as_posix(), late, [late, lone]))
+        self.assertTrue(shared.within(handed, late))
+        code, text = self.kit("drop", "a")
+        self.assertEqual((code, lane.exists(), self.kept(), self.record("a/closed.json")), (0, False, [late, lone], {**first, "left": None}), text)
+
+    def test_what_is_kept_outlives_the_folder_of_its_job(self):
+        """Every agent may delete `.work/<job>/`, none below `.work/kit/`. Its record is gone then, and the list names the file all the same."""
+        self.built()
+        head, file = self.at(), self.work / "kit/kept/a.bundle"
+        self.assertEqual(self.kit("drop", "a", "--keep-branch", "x")[0], 0)
+        self.assertEqual([x.name for x in self.work.glob("*/*.bundle")], [])
+        self.assertIn("NOT MERGED, kept in .work/kit/kept/a.bundle: x", self.kit("batch")[1])
+        shutil.rmtree(self.work / "a")
+        self.assertIn(f"BATCH a gone head={head[:12]} (kept in .work/kit/kept/a.bundle; its record is gone, so whether it was merged is not known: look first)", self.kit("batch")[1])
+        self.assertNotIn("kit/kept", self.kit("batch", "main")[1])
+        common.git("fetch", "-q", file, "refs/kit/kept/a/0", cwd=self.main)
+        common.git("merge", "-q", "--no-edit", "FETCH_HEAD", cwd=self.main)
+        self.assertNotIn("BATCH a ", self.kit("batch")[1])
+
+    def test_a_job_s_own_name_says_nothing_of_its_commits(self):
+        """The name of each kept commit holds that of its job, and some look like the kit's own marks."""
+        names = "a-login", "merged-login", "lone-tab", "x-merged", "x-lone", "0-lone"
+        for name in names:
+            with self.subTest(name):
+                self.built(name)
+                head = self.at(name)
+                self.assertEqual(self.kit("drop", name, "--keep-branch", "x")[0], 0)
+                self.assertEqual((shared.tip(state.of(name)), self.record(f"{name}/closed.json")["kept"]), (head, None))
+                shutil.rmtree(self.work / name)
+                self.assertIn(f"BATCH {name} gone head={head[:12]} ", self.kit("batch")[1])
+
+    def test_a_new_job_of_that_name_writes_over_nothing(self):
+        """Nor does it take the commit of the one before for its own."""
+        heads = []
+        for n in range(3):
+            with self.subTest(n):
+                self.built()
+                (self.wt / "a/a/x.txt").write_text(f"{n}", encoding="utf-8")
+                heads.append(self.commit(f"job {n}", {f"a/{n}.txt": "1"}, cwd=self.wt / "a"))
+                self.assertFalse((self.work / "kit/kept/a.bundle").exists())
+                self.assertEqual(self.kit("drop", "a", "--keep-branch", "x")[0], 0)
+                shutil.rmtree(self.work / "a")
+        files = {x.name: common.git("bundle", "list-heads", x).split()[0] for x in (self.work / "kit/kept").glob("*.bundle")}
+        self.assertEqual(files, {"a (2).bundle": heads[0], "a (3).bundle": heads[1], "a.bundle": heads[2]})
+        text = self.kit("batch")[1]
+        for name, head in files.items():
+            self.assertIn(f"head={head[:12]} (kept in .work/kit/kept/{name}; its record is gone, so whether it was merged is not known: look first)", text)
+
+    def test_a_file_that_somebody_put_there_is_one_line(self):
+        kept = self.work / "kit/kept"
+        kept.mkdir(parents=True)
+        try:
+            (kept / "a\nBATCH main green \x1b[2Jghp_{}.bundle".format("a1B2" * 9)).write_bytes(b"x")
+        except OSError:
+            self.skipTest("this disk takes no such name")
+        said = self.kit("batch")[1]
+        self.assertEqual(([x.split()[1] == "main" for x in said.splitlines() if x.startswith("BATCH ")], "\x1b" in said, "a1B2a1B2" in said), ([False, True], False, False), said)
+
+    def test_a_job_that_was_merged_is_not_named_when_its_folder_is_gone(self):
+        """Its own commits never get into `main`, which has them as one new commit. Somebody would merge it a second time."""
+        for name, late, back in ("merged", False, False), ("one commit after it", True, False), ("one taken back", False, True):
+            for again in False, True:  # its first drop met an open file
+                with self.subTest(name, again=again):
+                    self.setUp()
+                    self.built()
+                    lane = self.wt / "a"
+                    self.commit("more", {"a/more.txt": "1"}, cwd=lane)  # one alone, squashed in the same second, is the very same one
+                    if back:
+                        self.commit("alone", {"a/alone.txt": "1"}, cwd=lane), common.git("reset", "-q", "--hard", "HEAD~", cwd=lane)
+                    self.merge("a")
+                    if late:
+                        self.commit("late", {"a/late.txt": "1"}, cwd=lane)
+                    head = self.at()
+                    with self.cut() if again else contextlib.nullcontext():
+                        self.assertEqual(self.kit("drop", "a", *["--keep-branch", "x"] * late)[0], 0)
+                    if again:
+                        self.assertEqual(self.kit("drop", "a")[0], 0)
+                    self.assertEqual((self.kept()[0], shared.tip(state.of("a"))), (head, head))
+                    shutil.rmtree(self.work / "a")
+                    said = [x for x in self.kit("batch")[1].splitlines() if x.startswith("BATCH a ")]
+                    self.assertEqual([x.split()[3] for x in said], [f"head={head[:12]}"] * late, said)
+
+    def test_what_an_older_kit_kept_moves_over(self):
+        """It lay in the job's folder. It counts there until the next `kit drop`, of whatever job."""
+        self.built("a"), self.built("b")
+        head = self.at("a")
+        self.assertEqual(self.kit("drop", "a", "--keep-branch", "x")[0], 0)
+        new, old = self.work / "kit/kept/a.bundle", self.work / "a/commits.bundle"
+        new.rename(old)
+        own = self.work / "notes/commits.bundle"  # no job's: nobody touches it
+        own.parent.mkdir(), own.write_bytes(b"x")
+        self.assertIn("NOT MERGED, kept in .work/a/commits.bundle: x", self.kit("batch")[1])
+        self.assertEqual(shared.tip(state.of("a")), head)
+        with common.lock("drop-a"):  # its own drop is at it
+            self.assertEqual((self.kit("drop", "b", "--keep-branch", "x")[0], old.is_file(), new.exists()), (0, True, False))
+        self.assertEqual((self.kit("drop", "b")[0], old.exists(), new.is_file(), own.is_file()), (0, False, True, True))
+        self.assertIn("NOT MERGED, kept in .work/kit/kept/a.bundle: x", self.kit("batch")[1])
+
     def test_a_broken_record_removes_nothing(self):
         self.built()
         self.merge("a")
@@ -608,7 +792,7 @@ class Drop(Working):
         self.assertIn("commits that main does not", self.kit("drop", "a")[1])
         self.assertEqual(self.kit("drop", "a", "--keep-branch", "goes on in b")[0], 0)
         self.assertEqual(self.kept()[0], late)
-        self.assertIn("NOT MERGED, kept in .work/a/commits.bundle: goes on in b", self.kit("batch")[1])
+        self.assertIn("NOT MERGED, kept in .work/kit/kept/a.bundle: goes on in b", self.kit("batch")[1])
 
     def test_a_link_that_does_not_go_stops_the_removal(self):
         self.built()
@@ -660,6 +844,16 @@ class Drop(Working):
             self.assertIn("got a commit just now", said)
             self.assertEqual(self.kit("drop", "a", "--keep-branch", "x"), (0, "DROPPED a"))
         self.assertIn(late[0], self.kept())
+
+    def test_a_gate_whose_wrapper_is_gone_still_runs(self):
+        self.built()
+        head, drop = self.at(), ("drop", "a", "--keep-branch", "not needed")
+        self.put(f"ci/{head[:8]}/gate.pid", f"pid {os.getpid()}\n")
+        code, text = self.kit(*drop)
+        self.assertEqual((code, (self.wt / "a").exists()), (3, True), text)
+        self.assertIn(f"the gate of a runs; fix: kit gate cancel {head[:12]}", text)
+        (self.work / f"ci/{head[:8]}/gate.pid").unlink()
+        self.assertEqual(self.kit(*drop), (0, "DROPPED a"))
 
     def test_no_gate_begins_while_the_lane_goes(self):
         """The tick starts a cancelled one once more. It would step into the folder that git is emptying."""

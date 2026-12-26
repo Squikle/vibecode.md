@@ -141,14 +141,16 @@ test("held here: footer timer text, and a `flush now` row only while this slot h
   assert.equal(heldHere(held({ due: NOW - 1 }), "ses_A", NOW).when, "flushing…")
   assert.equal(heldHere(held({ busy: true }), "ses_A", NOW).when, "flush after this turn")
   assert.equal(heldHere(held({ held: null }), "ses_A", NOW), null); assert.equal(heldHere(held(), null, NOW), null)
-  assert.equal(footerText(JSON.stringify(held()), "ses_A", NOW), "pacer: 2 held · flush in 23s")
+  assert.equal(footerText(JSON.stringify(held()), "ses_A", NOW), "pacer  2  23s")
+  for (const [o, want] of [[{ due: NOW + 107e3 }, "pacer  2 107s"], [{ due: NOW + 1_570_000 }, "pacer  2  27m"], [{ busy: true }, "pacer  2 turn"], [{ due: NOW - 1 }, "pacer  2  now"],
+    [{ held: { ids: Array(12).fill("x") }, due: NOW + 9e3 }, "pacer 12   9s"]]) assert.equal(footerText(JSON.stringify(held(o)), "ses_A", NOW), want)
   assert.equal(footerText(JSON.stringify(held()), "ses_B", NOW), "", "another session: empty")
   assert.equal(footerText("{bad", "ses_A", NOW), ""); assert.equal(footerText("", "ses_A", NOW), "")
-  // nothing held: the slot's flags show, so the footer proves the pacer is live; no slot here = empty
+  // nothing held: its bare name, as wide, says the pacer is live here and stays a place to click; no slot here = empty
   const tgs = JSON.stringify({ slots: { main: { sid: "ses_A", batch: true, period: 60 }, off: { sid: "ses_C" } } })
-  assert.equal(footerText(JSON.stringify(held({ held: null })), "ses_A", NOW, tgs), "pacer: batch 60s · nothing held")
-  assert.equal(footerText("", "ses_A", NOW, tgs), "pacer: batch 60s · nothing held", "no state file yet")
-  assert.equal(footerText(JSON.stringify(held()), "ses_A", NOW, tgs), "pacer: 2 held · flush in 23s", "held wins")
+  assert.equal(footerText(JSON.stringify(held({ held: null })), "ses_A", NOW, tgs), "pacer        ")
+  assert.equal(footerText("", "ses_A", NOW, tgs), "pacer        ", "no state file yet")
+  assert.equal(footerText(JSON.stringify(held()), "ses_A", NOW, tgs), "pacer  2  23s", "held wins")
   assert.equal(footerText("", "ses_B", NOW, tgs), "", "no slot here")
   assert.equal(footerText("", "ses_C", NOW, tgs), "", "a slot with nothing on")
   assert.equal(footerText("", "ses_A", NOW, "{bad"), "")

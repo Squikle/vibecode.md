@@ -22,8 +22,10 @@ trouble: Nothing moves any more
 
 | What happens | What you see, and what to do |
 |---|---|
-| You just put the kit in | all its rules are off. Switch them on: [step 4](../start-here.md) |
+| You just put the kit in | all its rules are off. Switch them on: [step 3](../start-here.md) |
 | The clock is dead | the date in the first line of `Now.md` has passed. After 15 minutes your next message in a chat also brings a line `TICK DEAD`. Run `kit tick once`; it says what is wrong |
+| The clock dies again and again, and `kit tick once` finds nothing wrong | does `shell` in OpenCode's own settings name `cmd`? The clock cannot run there. Name PowerShell or Git's bash, or take the line out, then say "restart OpenCode" |
+| `TICK DEAD` says that the kit in `.vibecode` differs from its last commit | the timer starts it only as it was committed there, for a pull may have changed it. Did you change those files? Commit them in `.vibecode`, with `VIBECODE_MAIN=1` set for that one command. You did not? Tell the coordinator to take them back. Only then run `kit tick once`: it says whether your project's own git holds files in `.vibecode` too, and how to take them out |
 | OpenCode is closed | no agent works and no message is sent. Nothing counts as failed; it goes on when OpenCode runs |
 | A job was stopped | it stands under **Stuck**. The coordinator ends the stop when the cause is gone |
 

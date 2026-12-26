@@ -190,7 +190,7 @@ async function shot() {
       await ways.fresh();
       if (r.startsWith("states:")) { const got = await states(page, r.slice(7), `states-${view}-${list.length}`); list.push(...got.map((x) => ({ ...x, view }))); if (got[0].state === "missing") tally.skip("states", `${r} ${view}`, "not there or not shown"); continue; }
       await ways.act(recipe(r)); await ways.blind();
-      const png = `shot-${file_name(r)}-${view}.png`; await picture(page, { path: join(O.out, png) }); list.push({ recipe: r, view, png });
+      const png = `shot-${list.length + 1}-${file_name(r)}-${view}.png`; await picture(page, { path: join(O.out, png) }); list.push({ recipe: r, view, png });
     }
     await browser.close();
   }

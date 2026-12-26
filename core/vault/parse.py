@@ -2,6 +2,7 @@
 merge log, and the label of a batch. Each gives plain dicts and names a row of an unknown shape through `miss(text)`."""
 import re
 
+from plan.rows import OWED
 from vault.text import STATE, cells, clip, ids, one_line, sections
 
 SPEC_TRY = re.compile(r"^\*\*Try:\*\*[ \t]*(.*?)[ \t\r]*$", re.M)
@@ -323,6 +324,8 @@ def label(bid, row, theme, done, open_ids):
         return ("4 Building" if mark == "building" else "5 In review"), []
     if any(k in low or k in mtext for k in PARKED):
         return "Parked", []
+    if low.startswith(OWED):
+        return "2 Planned, waits", [OWNER]
     if "needs grooming" in low or low.startswith("research") or (not row and mark == "grooming"):
         return "1 Needs planning", []
     if low.startswith(("ready", "starts with")) or (not row and mark in ("ready", "owner")):  # a spec's "starts with a spike"
@@ -331,7 +334,7 @@ def label(bid, row, theme, done, open_ids):
     return None, []
 
 
-LABELLED = ("a status starting `merged`, `ready`, `starts with` or `research`, or holding `needs grooming`, "
+LABELLED = (f"a status starting `merged`, `ready`, `starts with`, `research` or `{OWED}`, or holding `needs grooming`, "
             + ", ".join(f"`{p}`" for p in PARKED) + "; or a ROADMAP mark")
 
 

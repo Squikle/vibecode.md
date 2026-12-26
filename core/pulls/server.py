@@ -27,20 +27,20 @@ def marked(text, numbers=False):
 
 
 def _env():
-    return {**os.environ, **send.ENV, "GH_NO_UPDATE_NOTIFIER": "1"}
+    return {**os.environ, **send.ENV, "GH_NO_UPDATE_NOTIFIER": "1", "GH_TELEMETRY": "0"}  # it asks and tells GitHub nothing but our question
 
 
-def _gh(*args):
+def _gh(*args, wait=send.TOOL_S):
     """(exit code, what it printed, the last line of what went wrong)"""
     exe = send._tool("gh") or common.refuse("no `gh` on the path, or only a batch file, which would read a title as commands",
                                             "the owner installs GitHub's `gh` and signs in: gh auth login", 2)
     place = send.place(send._url()) or common.refuse("`origin` is a folder, no address on GitHub", "nobody can send a pull request there", 2)
-    done = common.run([exe, *args, "--repo", "/".join(place)], send.TOOL_S, cwd=common.main_checkout(), env=_env())
+    done = common.run([exe, *args, "--repo", "/".join(place)], wait, cwd=common.main_checkout(), env=_env())
     return done.returncode, done.stdout, plain(shared.said(done), 200)
 
 
-def _asked(*args):
-    code, out, said = _gh(*args)
+def _asked(*args, wait=send.TOOL_S):
+    code, out, said = _gh(*args, wait=wait)
     try:
         if not code:
             return json.loads(out)
@@ -58,8 +58,8 @@ def _pull(row):
             "files": [str(x.get("path")) for x in row.get("files") or []]}
 
 
-def every():
-    return [_pull(x) for x in _asked("pr", "list", "--state", "open", "--limit", str(MOST), "--json", FIELDS)]
+def every(fields=FIELDS, wait=send.TOOL_S):
+    return [_pull(x) for x in _asked("pr", "list", "--state", "open", "--limit", str(MOST), "--json", fields, wait=wait)]
 
 
 def one(n, more=""):

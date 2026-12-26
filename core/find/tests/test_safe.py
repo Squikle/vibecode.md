@@ -224,6 +224,17 @@ class Chats(World):
             with self.subTest(name):
                 self.assertEqual(f" ses_{name} |" in self.find("quokka", "-n", "20"), name not in ("foreign", "theirs"))
 
+    def test_a_lane_that_is_gone_by_either_kit(self):
+        """The older kit had its lanes beside the project, the hidden folder has its own. The chats of both are the project's."""
+        git(self.main, "init", "-q", "-b", "main", ".vibecode")
+        for sid, folder, own in (("ses_old", self.main.with_name("pro ject-wt") / "gone", True), ("ses_new", self.main / ".vibecode/jobs/gone", True), ("ses_his", self.top / "gone", False)):
+            self.session(sid, folder)
+            self.say(sid, "user", f"quokka {sid}")
+            with self.subTest(sid):
+                self.assertEqual(f" {sid} |" in self.find("quokka", "-n", "20"), own)
+        git(self.top, "init", "-q", "-b", "main")  # the folder around them is a repository too: that lane is no part of it
+        self.assertIn(" ses_old |", self.find("quokka", "-n", "20"))
+
     def test_a_broken_record_is_named_and_ends_nothing(self):
         self.session("ses_a")
         self.say("ses_a", "user", "a bilby")
@@ -277,6 +288,9 @@ class Mask(unittest.TestCase):
                 ("sshpass -p zebra ssh me@host", "zebra"), ("docker login -u me -p 'zebra' host", "zebra"), ("mysqldump -u me -pzebra db", "zebra"),
                 ("ConvertTo-SecureString 'zebra gnu' -AsPlainText", "zebra"), ("Passwort: zebra", "zebra"), ("Kennwort: zebra", "zebra"), ('{"pin": 83749201}', "8374"), ("psql --password zebra", "zebra"), ("\u043c\u043e\u0439 \u043f\u0430\u0440\u043e\u043b\u044c: zebra", "zebra"),
                 ("sk-" + "ant-api03-Ab1_cd-Ef2gh3ij4kl5", "Ab1_cd"),
+                ('{"auths": {\n  "https://x.example/v1/": {\n    "auth": "emVicmE6Z251"\n  }}}', "emVicmE6"), ('{"identitytoken": "zebra"}', "zebra"),  # Docker's `config.json`
+                ('{\\"auth\\": \\"emVicmE6Z251\\"}', "emVicmE6"), ("//x.example/:_auth=emVicmE6Z251", "emVicmE6"),
+                ('"auth": "emVicmE6CmdudQ=="', "emVicmE6"),  # a line break in it, as Google's registry has
                 ("DB_PASS=hunter2222", "hunter"), ("pwd: hunter2222", "hunter"),
                 ("password is hunter2222", "hunter"), ("password=correcthorse", "correct"),
                 ("password = correcthorse", "correct"), ("password: correcthorse\nnext", "correct"),
@@ -386,6 +400,23 @@ class Mask(unittest.TestCase):
                     got = mask.mask(f"no {name}{own[:cut]}\n     | ~{own[cut:]} here")
                     self.assertFalse([own[i:i + 10] for i in range(size - 10) if own[i:i + 10] in got], got)
 
+    def test_a_macs_own_temp_folder_is_no_key(self):
+        """Its names are made up by the system, and as a key may hold a `/`, many such paths were taken for one. A key in such a path still goes.
+        One that holds `pwd` by chance is left to the rule for passwords: about one in 2,000."""
+        rnd, low = random.Random(7), string.ascii_lowercase + string.digits + "_"
+        own = "/private/var/folders/xk/hfkw4m283qz_xb_p7dgwt51s0000gn/T/tmp3imq8m8o"
+        tops = [own, f"/System/Volumes/Data{own}", *("/var/folders/{}/{}0000gn/T/tmp{}".format(*("".join(rnd.choices(low, k=n)) for n in (2, 24, 8))) for _ in range(300))]
+        for text in (f"{top}{end}" for top in tops if "pwd" not in top for end in ("", "/garden shop", "/garden shop/.vibecode/jobs/a", "/shop2/.vibecode/jobs/b12", "/Shop2")):
+            self.assertEqual(mask.mask(text), text)
+        for text in (f"my token {own}/{{}}", f"{own}/{{}} token"):  # beside such a name a short one is a key too
+            self.assertNotIn("Zebr1a", mask.mask(text.format("Zebr1aZebr1aZe")))
+        for key in (KEY, MIX, SLASH, "bPxR3fiCYz" + "/K7mDENg9/qL2wJ8alrXUt", "Ab1cd2Ef3gh4Ij5k", "ZbyStAaVElDk" + "LgosmnQO", HEX):
+            for text in (f"{own}/{key}", f"{own}/{key}/a.json", f"{own}/garden/{key}", f"{key}{own}/shop", f"{own.rpartition('/')[0]}/{key}"):
+                with self.subTest(text):
+                    self.assertNotIn(key, mask.mask(text))
+        cut = "/var/folders/p2/nsmtkmkq4gn8l5kpym2ze9pw0000gn/T/tmpnc52x8od/Vf9I0xf6B4Is" + "0LN5QQvmdZqJ"  # `pw` and `Is` by chance: a rule takes the end alone
+        self.assertNotIn("Vf9I0x", mask.mask(cut))
+
     def test_what_the_console_breaks_and_is_no_key_stays(self):
         for text in ("Get-Content: x.ps1:3\n     |  Cannot find path 'C:\\Projects\\shop\\web\\OrderListView2Han\n     | dler\\page.txt' because it does not exist.",
                      "Line |\n   3 |  npm run build2\n     |  ~~~~~~~~~~~~~~\n     | The term 'npm' is not\n     | recognized as a name of a cmdlet", "a list\n    | one\n    | two2\n    | three",
@@ -404,7 +435,8 @@ class Mask(unittest.TestCase):
     def test_prose_with_such_a_name_stays(self):
         for text in ("the key point is that reviews are slow", "token count: 1200", "120k tokens: 30",
                      "pass the file: it is big", "write key: value in the config", "key: value", "the key is to ask first",
-                     "the secret is that nobody reads", "this pass is only for the docs", "monkey: brown", "hotkey: F4",
+                     "the secret is that nobody reads", "this pass is only for the docs", "monkey: brown", "hotkey: F4", "author: ann", "oauth: on", "auth: add the login page", "fix(auth): keep the session",
+                     "the auth is broken since Friday", "auth = require('./auth')", "auth: false", "auth: required", "auth: c29tZSB3b3Jkcw==", '"auth": "authorization-code"', "auth: 0123456789abcdef0123456789abcdef01234567",
                      "a compass = a tool", "keys: up, down",
                      "the token goes to the other side", "pwned: no", "`key: value` in a config", "`key = value`",
                      "key: value, one a line", '{"key": "value"}',
@@ -416,7 +448,7 @@ class Mask(unittest.TestCase):
         """Each took 14 s to over 25 s, or grew with the square of its length. Now under a second."""
         for text in ("password" + " " * 40000, "password" * 5000, "pwd" * 100000, "login -p" * 5000, "--password " * 4000, "login " * 8000, "sshpass -p " * 4000, "\u043f\u0430\u0440\u043e\u043b\u044c" * 5000, "password: " * 4000, "password is " * 4000,
                      "http://a:b/" * 4000, "http://a:b@" * 4000, "://" + "a:" * 20000, "eyJaaaaaaaa-" * 4000, "--user" * 6000,
-                     "token" * 8000, "gh" + "p_a1" * 6000 + ".", "gh" + "p_a1" * 6000 + " " * 20000 + ".", "eyJ" * 9000, ("eyJ" + "a" * 199) * 200, "token" + " " * 40000 + "x", "key for " * 5000, "password" + "\"" * 40000, "bearer " * 6000,
+                     "token" * 8000, "auth " * 8000, "auth:" * 8000, "auth: " + "a1" * 20000, "gh" + "p_a1" * 6000 + ".", "gh" + "p_a1" * 6000 + " " * 20000 + ".", "eyJ" * 9000, ("eyJ" + "a" * 199) * 200, "token" + " " * 40000 + "x", "key for " * 5000, "password" + "\"" * 40000, "bearer " * 6000,
                      "a1\n     | " * 8000, "a1 " * 20000 + "\n     | " * 4000, "gh" + "p_\n" * 9000, ("sk-" + "ant-") * 6000 + "1", "pin " * 9000, "x\n" + " " * 40000 + "| y", ("b1" * 200 + "\n     | ") * 100, "x\n     | " + "/sk-" * 25000 + ":" + KEY,
                      "x\n     | " + "[0m" * 14000, "[1;" * 14000,
                      "basic " * 6000, f"{BEGIN} PRIVATE KEY-----" + " " * 40000 + ".",

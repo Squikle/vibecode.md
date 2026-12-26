@@ -229,9 +229,11 @@ def note(config: dict, result: dict, planned: list[dict], before=()) -> int:
     """The run's reds into `<sha8>.red` (`core.reds`), a line per part, their count returned; and one that closes those of
     `before`, the reds at the run's start, whose part passed (`settled`). A part's error counts, a red no run alone judged,
     and a blind test that is red, for each part that skipped it. Not a `setup` or a checkout that broke, nor a part that
-    never reached its machine (`unsent`): nothing ran. A part with old reds only is noted as `old`, unless it is already."""
+    never reached its machine (`unsent`): nothing ran. A part with old reds only is noted as `old`, unless it is already.
+    Each line names the `parts` of its gate: a later one tells by that which are new (`gate.heirs`)."""
     path, names, rows = core.out_dir(config) / f"{result['sha'][:8]}.red", {p["name"] for p in planned}, []
     said = {"sha": result["sha"], "at": result["at"], "run": result.get("run")}
+    of = {**said, "parts": [p["name"] for p in config.get("parts") or []]}
     for part in result["parts"]:
         red = any(part.get(k) for k in ("new", "error", "unjudged"))
         if part["name"] in names and not part.get("unsent") and (red or part.get("old")):
@@ -239,12 +241,12 @@ def note(config: dict, result: dict, planned: list[dict], before=()) -> int:
                 files = None if part.get("error") else red_files(part, gate_history.tracked(result["sha"], config["main"]))
             except (SystemExit, OSError):
                 files = None
-            row = {**said, "part": part.get("of") or part["name"], "files": sorted(files) if files else None}
+            row = {**of, "part": part.get("of") or part["name"], "files": sorted(files) if files else None}
             if red or not any(e["open"] and e["old"] and e["part"] == row["part"]
                               and (not e["files"] or files and files <= set(e["files"])) for e in before):
                 rows.append(row if red else {**row, "old": True})
     for test in (result.get("blind") or {}).get("ids", []):
-        rows += [{**said, "part": name, "files": None, "blind": test["id"], "suite": test["suite"]}
+        rows += [{**of, "part": name, "files": None, "blind": test["id"], "suite": test["suite"]}
                  for name in test["reasons"] if test["red"]]
     count = len(rows)
     if closes := settled(config, result, planned, before):

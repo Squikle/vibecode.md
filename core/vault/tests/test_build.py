@@ -11,6 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 import common
+from plan import rows
+from preview import preview
 from vault import app, build, cli, history, keep, source, views
 from vault.tests.test_notes import FILES, front
 
@@ -81,13 +83,35 @@ class Build(Project):
         self.assertEqual(page.read_bytes(), b"now\n")
         self.assertIn("as `main` is", self.kit("status")[1])
 
+    def preview(self, state="on"):
+        """The record of a preview with the job `rain` in it, as the preview itself makes it. Gives the job's commit."""
+        main = self.git("rev-parse", "main")
+        self.git("switch", "-q", "-C", "rain", main)
+        self.commit("Rain", {"src/rain.py": "wet = 1\n"})
+        job = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "main")
+        made = preview.compose(self.top, main, [{"id": "rain", "commit": job}])
+        common.write(self.top / ".work/preview/state.json", {"state": state, **made})
+        return job
+
+    def test_a_job_that_a_preview_runs_has_a_note_that_says_so(self):
+        self.kit("build")
+        for state in ("on", "starting", "failed", "ending"):
+            with self.subTest(state):
+                job = self.preview(state)
+                self.assertEqual(self.kit("build")[0], 0)
+                self.assertEqual((self.vault / "preview/rain.md").is_file(), state == "on")
+                if state == "on":
+                    said = front((self.vault / "preview/rain.md").read_bytes())[0]
+                    self.assertEqual((said["batch"], said["where"], said["preview"], said["sha"]), ("rain", "preview", True, job[:8]))
+
     def test_if_changed_looks_at_all_that_a_note_is_made_of(self):
         self.kit("build")
         self.assertIn("nothing new", self.kit("build", "--if-changed")[1])
         self.assertIn(" 0 written", self.kit("build")[1])
         for name, change in (("a commit", lambda: self.commit("More", {HANDOVER: "# New\n"})),
                              ("a log", lambda: common.write(self.top / ".work/log/a.md", "- 2026-01-02 GATE x\n")),
-                             ("a preview", lambda: common.write(self.top / ".work/preview/state.json", {"included": [{"branch": "x", "sha": "a" * 40}]})),
+                             ("a preview", self.preview),
                              ("another folder", lambda: common.write(self.top / ".work/kit/owner.json", {"set": {"vault": {"value": ".work/notes"}}}))):
             with self.subTest(name):
                 change()
@@ -110,6 +134,44 @@ class Build(Project):
         self.assertEqual(self.kit("build", "--if-changed")[0], 0)
         self.assertNotIn("[!warning]", self.text("my project.md"))
         self.assertIn("always or at times", self.text(HANDOVER))
+
+    def test_a_note_whose_doc_is_gone_is_the_owners_once_they_say_so(self):
+        self.kit("build")
+        self.edit(HANDOVER, "See ", "My own words.\n\nSee ")
+        self.git("rm", "-q", HANDOVER)
+        self.commit("Gone", {})
+        self.assertIn(f"makes it yours:\n    {HANDOVER}", self.kit("build")[1])
+        self.kit("resolve", HANDOVER)
+        self.assertNotIn("makes it yours", self.kit("status")[1])
+
+    def test_a_project_named_like_the_file_of_rules_has_both_notes(self):
+        for name in ("agents", "AGENTS"):
+            with self.subTest(name):
+                self.commit("Name", {".kit/kit.json": json.dumps({"name": name})})
+                self.assertEqual(self.kit("build")[0], 0)
+                self.assertIn("![[Now]]", self.text(build.record()["hub"]))
+                self.assertIn("# Agents", self.text("AGENTS.md"))
+
+    def test_a_hub_of_before_gives_its_name_to_the_file_of_rules(self):
+        """A vault of the kit before, in a project named `agents` that got its `AGENTS.md` only later."""
+        rules = self.top / "AGENTS.md"
+        text = rules.read_text(encoding="utf-8")
+        rules.unlink()
+        self.commit("No rules", {".kit/kit.json": json.dumps({"name": "agents"})})
+        with mock.patch.object(views, "style", lambda *_: {"tag": "older", "views": "views/", "hub": "agents.md"}):
+            self.assertEqual(self.kit("build")[0], 0)
+        self.assertIn("older/hub", self.text("agents.md"))
+        self.commit("Rules", {"AGENTS.md": text})
+        self.assertEqual(self.kit("build")[0], 0)
+        self.assertIn("older/hub", self.text("agents hub.md")), self.assertIn("# Agents", self.text("AGENTS.md"))
+
+    def test_what_a_job_left_out_waits_for_the_owners_word(self):
+        """Its row is the merge's own, and no build may ask somebody to mend it."""
+        rows.missing(self.top, "alpha", [{"row": "alpha-missing-1", "what": "a blue one", "why": "no paint"}])
+        self.commit("Its rows", {})
+        self.assertEqual(self.kit("build")[0], 0)
+        p, _ = front((self.vault / "batches/alpha-missing-1.md").read_bytes())
+        self.assertEqual((p["status"], p["waits_on"]), ("2 Planned, waits", "the owner's word"))
 
     def test_a_row_that_cannot_be_read_is_named_and_the_rest_is_built(self):
         self.commit("Bad", {"docs/DECISIONS.md": FILES["docs/DECISIONS.md"].replace("| 2 |", "| two |")})
@@ -303,6 +365,15 @@ class Check(Project):
                 self.git("reset", "-q", "--hard", first)
                 self.git("branch", "-q", "-D", "lane")
 
+    def test_a_conflict_in_a_folder_of_another_language(self):
+        self.git("config", "core.quotepath", "on")                   # git's own default, whatever this computer has
+        path, row = "Заметки/BACKLOG.md", "| 9 | `{}` A row | it | ready | - | - | - |\n"
+        old = FILES["docs/BACKLOG.md"].replace("docs/", "Заметки/")
+        self.commit("Docs", {".kit/kit.json": '{"docs_folder": "Заметки/"}', path: old})
+        self.branch({path: old + row.format("x")})
+        self.commit("Main", {path: old + row.format("y")})
+        self.assertEqual(self.kit("check", "lane"), (0, f"not judged, it conflicts with `main`: {path}\nvault: the docs of lane read well\n"))
+
     def test_a_batch_by_its_branch_and_a_name_that_is_none(self):
         self.branch({"docs/DECISIONS.md": FILES["docs/DECISIONS.md"].replace("| 2 |", "| two |")}, "work/lane")
         lane = self.top / ".work/b1/tree"
@@ -320,7 +391,7 @@ class Hidden(Project):
         """In a repository of their own. What a job changed stands in the project's, whose commit names no job."""
         base, project = self.git("rev-parse", "--short=8", "HEAD"), self.top
         (project / ".git/info/exclude").write_text(f"/{common.HIDDEN}/\n", encoding="utf-8")
-        sha = self.commit("A plain commit", {"src/a.py": "a = 3\n"})
+        sha = self.commit("A plain commit", {"src/a.py": "a = 3\n", "AGENTS.md": "# Ours, not that of the hidden folder\n", HANDOVER: "# Ours too\n"})
         self.top = project / common.HIDDEN
         self.top.mkdir()
         self.git("init", "-q", "-b", "main")
@@ -333,7 +404,7 @@ class Hidden(Project):
             self.assertEqual(self.kit("check", "alpha"), (0, "vault: the docs of alpha read well\n"))
         self.kit("build")
         p, _ = front((self.vault / "batches/alpha.md").read_bytes())
-        self.assertEqual((p["files"], p["base"]), (["src/a.py"], base), sha)
+        self.assertEqual((p["files"], p["base"], p.get("docs")), (["AGENTS.md", HANDOVER, "src/a.py"], base, None), sha)
         self.assertEqual((self.git("status", "--porcelain", at=project), (project / ".work").exists()), ("", False))
         self.assertIsNone(build.build(if_changed=True))
         self.top = project

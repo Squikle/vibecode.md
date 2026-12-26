@@ -3,10 +3,12 @@ merge touched, that merge's base, the other batches it names (`related`) and its
 import functools
 import re
 
+from vault.text import noted
+
 # A cause's ref : a backticked docs path or batch id, or a person's dated word (`Owner
 # 2026-11-24: "<quote>"`, `Owner, 2026-11-24 19:4x: ..`; any capitalized name).
-REF = re.compile(r'`(docs/[\w./-]+?\.md(?:#\d+)?)`|`([A-Za-z0-9][A-Za-z0-9-]*)`|\b([A-Z][\w-]*),? (\d{4}-\d\d-\d\d)'
-                 r'(?: \d\d:\d[\dx])?:')
+REF = (r'`((?:%s|docs/)[\w./-]+?\.md(?:#\d+)?)`|`([A-Za-z0-9][A-Za-z0-9-]*)`|\b([A-Z][\w-]*),? (\d{4}-\d\d-\d\d)'
+       r'(?: \d\d:\d[\dx])?:')            # %s: the docs' folder
 TICKED = re.compile(r"`([a-z0-9][a-z0-9-]+)`")
 MAP_COLS = ("File", "File or folder", "Where", "Path")     # a code map's column of files and folders
 FILES_KEPT = 40                    # a note lists this many changed paths at most; `files_n` counts them all
@@ -50,13 +52,13 @@ def areas_of(files, amap) -> list:
     return sorted({a for f in files for a in _areas(f, amap)})
 
 
-def cause_refs(text) -> list:
+def cause_refs(text, folder="docs/") -> list:
     """A `From:` text's refs, each once: a docs path or an id as backticked, a person's word as `<Name> <day>`;
     `unknown` when it says so (the docs it searched stay in the note's body only)."""
     if (text or "").strip().lower().startswith("unknown"):
         return ["unknown"]
     out = []
-    for m in REF.finditer(text or ""):
+    for m in re.finditer(REF % re.escape(folder), text or ""):
         ref = f"`{m.group(1) or m.group(2)}`" if not m.group(4) else f"{m.group(3)} {m.group(4)}"
         if ref not in out:
             out.append(ref)
@@ -90,30 +92,32 @@ def report_head(bid, texts):
     return None
 
 
-def linker(known, out):
+def linker(known, out, folder="docs/"):
     """A backticked ref -> its note's link when the vault has it (a batch, a mirrored doc), else as written."""
     def link(ref):
         name = ref.strip("`")
         if name in known:
             return f"[[batches/{name}]]"
-        doc = name.split("#", 1)[0]
+        doc = noted(name.split("#", 1)[0], folder)
         if doc.startswith("docs/specs/") and doc.rsplit("/", 1)[-1][:-3] in known:     # a spec is in its batch's note
             return f"[[batches/{doc.rsplit('/', 1)[-1][:-3]}]]"
         return f"[[{doc[:-3]}]]" if doc.endswith(".md") and doc in out else ref
     return link
 
 
-def cheap(bid, entry, land, known, out, amap, reports=None):
+def cheap(bid, entry, land, known, out, amap, reports=None, folder="docs/"):
     """(properties, body lines) of a batch note. `entry`: its MERGES entry's fields (`From`, `text`); `land`: its
-    `source.lands` record (`files`, `base`, `ids`) or {}; `known`: every batch id; `out`: the build's notes so far;
-    `reports`: {`docs/reports/*.md`: its text}."""
-    link = linker(known, out)
-    cause = cause_refs(entry.get("From"))
+    `source.lands` record (`files`, `base`, `ids`; `beside`: of a project whose docs lie in
+    another repository, so none of its files is one of them) or {}; `known`: every batch id; `out`: the build's notes so far;
+    `reports`: {`docs/reports/*.md`: its text}; `folder`: where the docs really are, as in `From` and `files`."""
+    link = linker(known, out, folder)
+    cause = cause_refs(entry.get("From"), folder)
     files = sorted(land.get("files", []))
     rel = related(bid, [entry.get("text", "")] + [f"`{i}`" for i in land.get("ids", [])], known,
                   {c.strip("`") for c in cause})
     props = {"from": [link(c) for c in cause] or None, "areas": areas_of(files, amap) or None,
-             "docs": [link(f"`{f}`") for f in files if f.endswith(".md") and f in out] or None,
+             "docs": [link(f"`{f}`") for f in files if f.endswith(".md") and noted(f, folder) in out and not land.get("beside")
+                      and (f == "AGENTS.md" or f.startswith(folder))] or None,
              "files": files[:FILES_KEPT] or None, "files_n": len(files) or None,
              "related": [link(f"`{i}`") for i in rel] or None, "base": land.get("base")}
     head = report_head(bid, reports or {})

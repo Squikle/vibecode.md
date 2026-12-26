@@ -10,7 +10,7 @@ trouble: A job is left out, or the preview does not start
 
 **You look at open work in the browser before it is merged. Your own app and its data stay as they are.**
 
-`kit preview on` opens all open jobs together, `kit preview <job>` one alone, `kit preview status` tells the address, `kit preview off` ends it. It ends by itself after 4 hours.
+`kit preview on` opens all open jobs together, `kit preview <job>` one alone, `kit preview status` tells the address, `kit preview off` ends it. It ends by itself after 4 hours. It needs `second` in `.kit/app.json`, how a second copy of your app starts: ask the coordinator to set it up.
 
 - **A job is left out:** the line names the file and the job it clashes with. Open it alone with `kit preview <job>`.
 - **"moved since":** newer commits are there. Open it again to take them in.

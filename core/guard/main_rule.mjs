@@ -4,13 +4,13 @@
 // merge and passes. `main_hook.mjs` guards the same at the ref, for a call no reader understands.
 import { existsSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path"
-import { commits } from "./git_argv.mjs"
-import { runSync } from "./program.mjs"
+import { commits, onDisk } from "./git_argv.mjs"
+import { ask as asked, isOpen } from "./patient.mjs"
 import { isMain, root } from "./root.mjs"
 
 const UNREAD = "main-guard: a `git commit` or `git merge` after a `cd` this check cannot read (a variable, `~`, " +
-  "`popd`, or inside `( )`, `{ }` or a quoted script), or told its tree by `--git-dir`, `--work-tree` or " +
-  "`GIT_DIR`: give the shell call `workdir` set to that tree instead"
+  "`popd`, on Windows a folder that begins with `/` and is no `/c/...`, or inside `( )`, `{ }` or a quoted script), or told its " +
+  "tree by `--git-dir`, `--work-tree`, `GIT_DIR`, `env -C` or `CDPATH`: give the shell call `workdir` set to that tree instead"
 
 const SAYS = /^(symbolic-ref|check-ref-format|rev-parse (?!--show-prefix))/  // each answer has words in it
 const CLOSES = /^(check-ref-format|rev-parse --symbolic-full-name)/  // 128 is a plain "none", and "none" is refused below
@@ -39,9 +39,10 @@ function ask(dir, a, lost) {  // git's words; it throws on git's own "no", and w
   for (let t = 0; ; t++) {
     let x = "said nothing"
     if (!lost.length) try {
-      const out = runSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
+      const out = asked("git", ["-C", dir, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
       if (out.trim() || !SAYS.test(a.join(" "))) return out
     } catch (e) {
+      if (isOpen(e)) throw e
       // in a repository 128 is a failure too: a file git could not read just now
       if (e.status === 1 || (e.status === 128 && (CLOSES.test(a.join(" ")) || !stands(dir)))) throw e
       x = e.code ?? e.signal ?? `exit ${e.status}`
@@ -79,11 +80,10 @@ function ruled(command, main, workdir, ffOnly, lost) {
   const cs = commits(command, (dirs) => {
     const is = (p) => !!statSync(p, { throwIfNoEntry: false })?.isDirectory()
     let at = resolve(workdir, ...dirs)
-    // not read here, so no word that it is missing: a pattern (`../lan*`) and git bash's `/c/x`
-    if (/[*?[]/.test(dirs.at(-1)) || (process.platform === "win32" && /^\/[a-z](\/|$)/i.test(dirs.at(-1))) || is(at)) return ""
+    if (/[*?[]/.test(dirs.at(-1)) || is(at)) return ""  // a pattern (`../lan*`) is not read here, so no word that it is missing
     do at = dirname(at); while (!is(at) && dirname(at) !== at)
     return at
-  })
+  }, workdir)
   const stayed = cs.gone && ` (\`cd ${cs.gone}\` leads to no such folder, so what follows it runs where the shell stood)`
   // `main_merge_ff_only`: a hand merge into `main` skips `kit merge`'s checks (TEST GONE, NO GATE ON HEAD), so by
   // hand `main` only catches up with its upstream (kit-trial-fixes-3 review: `--ff-only lane` and `pull . lane` passed)
@@ -149,7 +149,7 @@ function ruled(command, main, workdir, ffOnly, lost) {
     const lines = (...a) => git(dir, ...a).split("\n").map((l) => l.trim()).filter(Boolean)
     const top = git(dir, "rev-parse", "--show-toplevel").trim()  // git's real path: macOS `/var` is `/private/var`
     const real = (p) => { try { return realpathSync.native(p) } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)) } }
-    const path = (at, p) => (isAbsolute(p)  // an absolute path: from the top, its folder's real path (git commits a link file itself)
+    const path = (at, typed, p = onDisk(typed) ?? typed) => (isAbsolute(p)  // an absolute path: from the top, its folder's real path (git commits a link file itself)
       ? relative(real(top), join(real(dirname(p)), basename(p))).replace(/\\/g, "/")
       : posix.normalize((git(at, "rev-parse", "--show-prefix").trim() + p).replace(/\\/g, "/")))
     // no pathspec: the staged files and each `git add <path>` of this command; every changed one when `-a` or
@@ -162,7 +162,7 @@ function ruled(command, main, workdir, ffOnly, lost) {
         ...(more ? [] : (cs.adds ?? []).flatMap((a) => a.paths.map((p) => path(resolve(workdir, ...a.dirs), p))))]
     // a program of this call may write, and has not run: a clean tree says nothing, so what the call stages counts by its name
     if (!c.paths.length && cs.writes) for (const a of c.all ? [null] : c.named) for (const p of a?.paths ?? [""]) {
-      const at = a ? path(dir, resolve(workdir, ...a.dirs, p)) || "." : "any changed file"
+      const at = a ? path(dir, resolve(workdir, ...a.dirs, onDisk(p) ?? p)) || "." : "any changed file"
       if (!/^(\.\.(\/|$)|[a-z]:)/i.test(at)) files.push(at)  // else in another tree
     }
     const bad = [...new Set(files.filter((p) => !ok(p)))]

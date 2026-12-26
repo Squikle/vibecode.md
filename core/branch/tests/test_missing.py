@@ -62,7 +62,7 @@ class HandIn(Working):
         table = "# D\n\n| # | Decision |\n|---|---|\n" + "".join(f"| {x} | It holds. |\n" for x in ("DNEW-a", "DNEW-a-2", "DNEW-b"))
         self.commit("rows", {"docs/DECISIONS.md": table}, cwd=self.top)
         self.put("a/report.md", REPORT + "\nFrom: a good idea\n")
-        self.refused(['its `From:` names nothing that one can look up: "a good idea"'])
+        self.refused(['its `From:` names nothing that one can look up: "a good idea"', "in backticks, as `herb-page`"])  # "the job herb-page" lost three tries (smoke 2026-12-24)
         self.put("a/report.md", REPORT + "\nas DNEW-a-3 says\nFrom: `docs/specs/a.md`\n")
         self.refused(["no decision has the name DNEW-a-3 (report.md)"])
         self.put("a/report.md", REPORT + "\nFrom: `docs/specs/a.md`\n")
@@ -79,13 +79,13 @@ class HandIn(Working):
                 self.assertEqual(why.reason("a", self.top), want)
 
     def test_the_lessons_of_merges_before(self):
+        """None is told at the hand-in. It keeps the name it had in v3.0.0: that version's `kit deploy` brings this one in, and stops at a name that is gone."""
         self.built()
         stub = (self.top / KIT / "kit.py").read_text("utf-8") + "if argv[0] == 'lesson':\n    print('L7. keep both sides')\n"
         self.commit("the part", {f"{KIT}/lesson/cli.py": "", f"{KIT}/kit.py": stub}, cwd=self.top)
-        self.put("a/report.md", "")
-        self.assertIn("L7. keep both sides", self.kit("ready", "a")[1])  # also when it is refused: there is time still
-        self.assertNotIn("L7", self.kit("ready", "a")[1])
-        self.assertEqual(self.calls("lesson"), ["lesson for merge --job a"])
+        code, said = self.kit("ready", "a")
+        self.assertEqual((code, "L7" in said), (0, False), said)  # a lesson is no rule: who wants one looks it up
+        self.assertEqual(self.calls("lesson"), [])
 
 
 class Left(Books):

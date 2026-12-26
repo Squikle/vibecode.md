@@ -18,8 +18,7 @@ def main(argv):
         return 0
     if len(argv) != 2 or argv[1] not in ("kick", "run", "status"):
         common.refuse(f"kit app does not know {' '.join(argv[1:]) or 'what to do'}", HOW, 2)
-    top = common.main_checkout()
-    place = follow.Place(top, top / ".kit" / "app.json", common.work() / "app")
+    place = follow.Place(common.project(), common.home() / ".kit" / "app.json", common.work() / "app")
     try:
         return follow.do(argv[1], place, follow.walk(follow.settings(place), Path(common.kit_cmd()[-1])))
     except follow.Wrong as e:

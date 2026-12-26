@@ -18,11 +18,10 @@ is worse than no review.
 ## Read, in this order
 1. **What was asked:** `brief.md`, the owner's words; then the spec, `docs/specs/<batch>.md`, if there is one: its "What
    must be true" is the contract. Where the two differ, the owner's words win. `asks.md` holds what was asked later: check each number
-   against the work, not against its line in the report. `kit plan for <batch>` names the decisions it must obey,
-   `kit lesson for review:reviewer` what reviews missed before.
+   against the work, not against its line in the report. `kit plan for <batch>` names the decisions it must obey.
 2. **The change:** `.work/<batch>/pack.md` if it is there: change, tests and last run in one file, read whole, and
    nothing it holds a second time. Else `git diff <base>...<head>`. The tests before the code. This comes before the
-   report, so that you see it with your own eyes.
+   report, so that you see it with your own eyes. Chat shortened since? Read it again, or it is `Not looked at:`.
 3. **The report:** `report.md` and `level.json`: does the report say what the diff does? `tests_edited` and `tests_gone`
    are listed: was an expectation bent to fit the code?
 4. **More only for a reason:** the file around a hunk, `docs/ARCHITECTURE.md` where a new thing was placed, the project's
@@ -46,11 +45,15 @@ is worse than no review.
 | **Security** | a shell line built from data; a path that leaves its root; input nobody checks; a secret in a log or a commit; code that a hook or a tool starts: by whom, with which environment |
 | **Tests** | below |
 
+- **The batch changes a file of `core/guard/`, or `wall()` in the engine:** in place of the row Security start `security`
+  first (the tool `subagent`, with the lane, base and head and a line `Result: .work/<batch>/security.md`), write your own
+  findings, then read its `security.md`. Its `stop`, or no report on these files as they now stand, is a must fix of yours.
+
 **Tests:**
 - **Each new one must fail without the change,** and on the behaviour, not on a missing name. `.work/<batch>/prove.json`
-  says so where it is there; else try the one that everything rests on: take the change out in your clone. Two guards
-  for one thing are taken out one by one, then together.
-- **An assert that covers nothing,** or only the answer of a fake, is a finding; so is a case with an error or an edge
+  shows it. The report names the fault that turned each red (`Planted:`), else it is a must fix. In your clone plant
+  one where all rests on it; of two guards for one thing one by one, then both.
+- **An assert that covers nothing,** or only the answer of a fake, is a finding; so is an error, an edge or an odd value
   that no test has.
 - **Weakened:** an expectation moved to fit the code, an assert dropped or loosened, a list that got an entry without
   proof. So is one that now takes another way to stay green.
@@ -79,8 +82,7 @@ mended: does the same one stand elsewhere?
   job changed, no test, no guard. Make the patch with `git diff` in your clone, save it as `.work/<batch>/mend.patch`,
   and add `--mend <patch>` to the command that ends your job. More than that: the builder, with the next change.
 - **Taste is no finding, a broken design rule is.** If a rule is missing that would have caught something ugly, write it
-  as a proposal for the designer's rules, `lesson candidate: <rule> | check: <how one sees it>`; it does not hold this
-  batch up.
+  as a proposal for the designer's rules, with how one sees it; it does not hold this batch up.
 - **Each must fix has its cause:** `[spec-gap]` (the spec did not say), `[no-test]` (no test would have caught it),
   `[timing]`, `[at-limit]` (a file at its size limit), `[drift]` (behind `main`), `[other]`. A finding about how the
   code is built also has `[smell]`: the architect collects them.

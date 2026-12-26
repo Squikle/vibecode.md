@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import time
 import uuid
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -198,9 +199,9 @@ class ShipError(Exception):
         self.step, self.reason = step, " ".join(reason.split())[:200]
 
 
-def ship(sha: str, a, config: dict) -> str:
+def ship(sha: str, a, config: dict, secret=lambda sha, there: "") -> str:
     """`main` published at this very sha, which has passed its gate; HEAD may have moved on. In order: fetch, the
-    refusals (`latest`, `not_ready`, `elsewhere`), the push of the sha (never forced, no other ref), the deploy (not for a
+    refusals (`latest`, `not_ready`, `elsewhere`, last a `secret`, by `cli.secret`), the push of the sha (never forced, no other ref), the deploy (not for a
     docs-only diff) and its health check, or the one restart of the app that follows `main` (`follows`), the remote's
     fast-forward. What follows the push is owed (`owed`) from before the push until it worked, by whichever ship comes
     next. One line, its third word the outcome (`exit_of_ship`)."""
@@ -209,8 +210,9 @@ def ship(sha: str, a, config: dict) -> str:
     os.environ["VIBECODE_MAIN"] = "1"  # main_hook.mjs's permit for the push of `main`
     out, branch, result = core.out_dir(config), core.trunk(tree), None
     path, there = out / f"{short}.json", f"refs/remotes/origin/{branch}"
+    logs = out / "deploy.log", out / "deploy.err.log"
 
-    def step(name: str, args, check=True, shell=False, env=None) -> str:
+    def step(name: str, args, check=True, shell=False, env=None, logs=(None, None)) -> str:
         steps.append(name)
         if a.dry_run:
             print(f"  would run ({name}): {args if isinstance(args, str) else ' '.join(map(str, args))}")
@@ -219,11 +221,13 @@ def ship(sha: str, a, config: dict) -> str:
         if wait:  # a hook, a credential prompt or a dead network held the ship for good: bounded, no stdin, no prompt
             env = {**(env or os.environ), "GIT_TERMINAL_PROMPT": "0"}
         done = core.run(args, cwd=str(tree), shell=shell, env=env, timeout=wait or 30 * 60,
-                        stdin=subprocess.DEVNULL if wait else None)
+                        stdin=subprocess.DEVNULL if wait else None, log=logs[0], errors=logs[1])
         if wait and done.returncode == -9 and done.stderr == "timed out":
             raise ShipError(name, f"timed out after {wait}s (a hook, a prompt or the network)")
         if check and done.returncode != 0:
-            said = (done.stderr or done.stdout or f"exit {done.returncode}").strip().splitlines()
+            told = [done.stderr, done.stdout, *(x.read_text(encoding="utf-8", errors="replace") for x in reversed(logs) if x)]  # its errors first
+            said = next((x for x in told if x.strip()), f"exit {done.returncode}")
+            said = core.hide(said).strip().splitlines()
             why = [ln for ln in said if ln.startswith(("remote: ", " ! "))]  # a refused push: git's last line is a hint
             raise ShipError(name, " ".join(why) or said[-1])
         return done.stdout
@@ -250,7 +254,7 @@ def ship(sha: str, a, config: dict) -> str:
         return (f"SHIP {short} CONFIG: {config['_unread']}, so its deploy is not known: nothing pushed; correct that file "
                 f"there, then ship again")
     try:
-        app, later = follows(tree, Path(config["main"]))
+        app, later = follows(tree, core.home(config))
     except Exception as e:  # noqa: BLE001 - its own `Wrong`, or what else keeps that file from being read
         return f"SHIP {short} CONFIG: {e}: nothing pushed"
     publish, wrong = ("", "") if app else publishes(cfg.get("deploy"), sha, tree, config)
@@ -305,6 +309,11 @@ def ship(sha: str, a, config: dict) -> str:
                 if late := late_red(sha, result, config, tree):
                     return late
                 owe(out, [*debts, *([("deploy", sha)] if due else []), *([("remote", sha)] if has_remote(config) else [])])
+            if why := secret(sha, there):  # what is owed is noted by now, so after a push by hand the next ship does it
+                return (f"SHIP {short} SECRET: {why}; nothing pushed; fix: tell the owner. It is theirs to take it out of the commits. If it "
+                        f"holds none, as a `.env.example` with made-up values, they push it: git -C \"{tree.as_posix()}\" push origin "
+                        f"{sha[:12]}:refs/heads/{branch} ; then `kit gate ship {short}` once more"
+                        + (", for only that brings the app to it" if due else ""))
             step("push", [*core.PUSH, "origin", f"{sha}:refs/heads/{branch}"], env=core.git_env())
             step("look", look, env=core.git_env())  # the push itself moved `there`, also when it went to a `pushurl`
             if not a.dry_run and not under(sha, there, tree):
@@ -318,7 +327,8 @@ def ship(sha: str, a, config: dict) -> str:
                 raise ShipError("deploy", said)
             paid("deploy")
         elif due:
-            step("deploy", publish, shell=isinstance(publish, str))
+            # into files: a server that it started holds its output, and a pipe would wait for that one
+            step("deploy", publish, shell=isinstance(publish, str), logs=logs)
             if cfg.get("health") and not a.dry_run:
                 healthy(cfg["health"])
             paid("deploy")
@@ -327,6 +337,7 @@ def ship(sha: str, a, config: dict) -> str:
             paid("remote")
     except ShipError as e:
         also = f"; it is in origin/{branch}, its deploy still owed: ship it again" if e.step in ("deploy", "health") else ""
+        also += f"; all it said: {', '.join(x.as_posix() for x in logs)}" if e.step == "deploy" and not app else ""
         return f"SHIP {short} FAIL {e.step}: {e.reason}{also}"
     deployed = "yes" if due else "no"
     flaky = (result or {}).get("new_flaky") or []
@@ -496,7 +507,7 @@ def not_ready(sha: str, tree: Path, result: dict | None, config: dict, machine: 
     return ""
 
 
-def follows(tree: Path, main: Path):
+def follows(tree: Path, home: Path):
     """The owner's app has its own way to start (`up` in `.kit/app.json`): the call that has it run at least a given sha,
     in one restart with the one that a merge asked for. It gives (0, "" or a word more), (1, why not) or (3, why it is not sure).
     None: `ship.deploy` does it, as ever.
@@ -507,7 +518,7 @@ def follows(tree: Path, main: Path):
     spec = importlib.util.spec_from_file_location("app_follow", file)
     follow = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(follow)
-    place = follow.Place(tree, tree / ".kit" / "app.json", main / ".work" / "app")
+    place = follow.Place(tree, (core.kit.HOME or tree) / ".kit" / "app.json", home / ".work" / "app")
     if not (conf := follow.settings(place)):
         return None, False
     then = follow.walk(conf, file.parents[1] / "kit.py")
@@ -540,25 +551,37 @@ def publishes(command: str | None, sha: str, tree: Path, config: dict) -> tuple[
 
 
 def newest(sha: str, tree: Path, config: dict) -> tuple[str, str]:
-    """(the job, what it brings) of the top entry in the sha's list of merges; without one the commit speaks for itself."""
-    try:
-        docs = json.loads((tree / ".kit" / "kit.json").read_text(encoding="utf-8-sig")).get("docs_folder") or "docs"
-    except (OSError, ValueError):
-        docs = "docs"
-    file = docs.replace("\\", "/").strip("/") + "/MERGES.md"
-    text = core.run(["git", "show", f"{sha}:{file}"], cwd=str(tree)).stdout or ""
-    if file.startswith(".work/") and (core.home(config) / file).is_file():  # docs that git never sees
-        text = (core.home(config) / file).read_text(encoding="utf-8", errors="replace")
-    if (entry := re.search(r"^### [^\n]* · (\S+) · \w{7,40}\s*$(.*?)(?=^### |\Z)", text, re.M | re.S)) and \
-            (what := re.search(r"^- \*\*What:\*\*[ \t]*(\S.*?)\s*$", entry[2], re.M)):
+    """(the job, what it brings) of the top entry in the sha's list of merges; without one the commit speaks for itself. The hidden
+    folder's list is in no commit of the project, and may be ahead of the sha: there the top entry is the first whose commit the sha holds.
+    That is the one which `kit merge` made of the job, by its record: an entry names the job's own last commit, and no history holds that."""
+    def landed(entry) -> str:
+        rec = core.kit.read(core.home(config) / ".work" / entry[1] / "merged.json") or {}
+        return rec["merge"] if str(rec.get("head")).startswith(entry[2]) else entry[2]
+    if core.kit.HOME:
+        file = core.kit.docs("MERGES.md")
+        text = file.read_text(encoding="utf-8", errors="replace") if file.is_file() else ""
+    else:
+        try:
+            docs = json.loads((tree / ".kit" / "kit.json").read_text(encoding="utf-8-sig")).get("docs_folder") or "docs"
+        except (OSError, ValueError):
+            docs = "docs"
+        file = docs.replace("\\", "/").strip("/") + "/MERGES.md"
+        text = core.run(["git", "show", f"{sha}:{file}"], cwd=str(tree)).stdout or ""
+        if file.startswith(".work/") and (core.home(config) / file).is_file():  # docs that git never sees
+            text = (core.home(config) / file).read_text(encoding="utf-8", errors="replace")
+    entries = re.finditer(r"^### [^\n]* · (\S+) · (\w{7,40})\s*$(.*?)(?=^### |\Z)", text, re.M | re.S)
+    if (entry := next((x for x in entries if not core.kit.HOME or under(landed(x), sha, tree)), None)) and \
+            (what := re.search(r"^- \*\*What:\*\*[ \t]*(\S.*?)\s*$", entry[3], re.M)):
         return entry[1], what[1]
     return sha[:8], core.run(["git", "log", "-1", "--format=%s", sha, "--"], cwd=str(tree)).stdout.strip()
 
 
 def healthy(url: str) -> None:
+    here = urllib.parse.urlsplit(url).hostname in ("127.0.0.1", "::1", "localhost")  # no proxy knows this machine's own
+    ask = urllib.request.build_opener(*[urllib.request.ProxyHandler({})] * here)
     for _ in range(10):
         try:
-            with urllib.request.urlopen(url, timeout=5) as r:
+            with ask.open(url, timeout=5) as r:
                 if r.status == 200:
                     return
         except OSError:

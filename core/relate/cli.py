@@ -31,6 +31,7 @@ kit relate stats | build             numbers | anew
 At the end of a line: ! written by hand, * counted, ~ learned."""
 HOW = "kit relate <topic>, or kit relate --help"
 SHOWN, NAMES = 15, 12
+TODAY = "The docs were read as they are today: this project's git has no older ones. What was written into them since that commit counts as if it stood there then."
 OPTIONS = {"list": ("--kind", "--group", "--names"), "path": (), "impact": ("-n",), "near": (), "miss": ("--why",), "check": ("--all", "--last"),
            "learn": ("--batch",), "review": ("--undo", "--why", "-n"), "stats": (), "build": (), "export": ("--rev",)}
 WANTS = {"list": 1, "path": 2, "impact": 1, "near": 1, "miss": 2, "check": 0, "learn": 1, "review": 0, "stats": 0, "build": 0, "export": 1}
@@ -83,6 +84,8 @@ def main(argv):
         return 0 if rest else 2
     command = rest[0] if rest[0] in WANTS else None
     a, root = options(command).parse_args(rest[1:] if command else rest), common.root()
+    if common.place() and root == common.home():  # it holds the docs; the code they speak of is the project's
+        root = common.project()
     if getattr(a, "n", 1) < 1 or getattr(a, "depth", 1) not in (1, 2, 3):
         common.refuse("-n takes 1 or more, --depth 1 to 3", HOW, 2)
     if command == "learn" or getattr(a, "last", 0):
@@ -96,6 +99,8 @@ def main(argv):
         said = COMMANDS[command](g, root, a)
     for line in [said] if isinstance(said, str) else said:
         print(line)
+    if (command == "learn" or getattr(a, "last", 0) or getattr(a, "rev", "")) and store.docs_folder(root)[1]:
+        print(TODAY)
     return int(command == "check" and not a.last and bool(g.about["faults"]))
 
 

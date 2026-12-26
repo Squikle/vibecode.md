@@ -4,6 +4,7 @@ The server may take commits as they are or squash them. One that rebases is not 
 its copies, and the next request may clash with them there. `take_in` brings its `main` into ours and keeps what was merged
 here meanwhile. With the rule `merge` not live nothing is merged here at all (`alone`): `kit merge` then only
 records what the server has taken."""
+import functools
 import itertools
 import os
 
@@ -17,6 +18,7 @@ JOIN = "refs/kit/server"  # the server's `main`, joined with the commit of ours 
 FETCH_S = 120
 LOOKS = 400  # merges tried to find that commit
 TRIES = 3
+EMPTY = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"  # git's tree with nothing in it: the server has no `main` yet
 
 
 def on() -> bool:
@@ -106,6 +108,20 @@ def push(b: dict) -> str:
     return f"git push origin {b['ready']['head'][:12]}:refs/heads/{b['branch']}"
 
 
+@functools.lru_cache(maxsize=64)
+def look_first(sha: str) -> str:
+    """What the owner reads before the line with which they push this commit by hand; "" when nothing in it looks like a secret. `kit send` and the
+    asked push look for the same. The line stays: a name like `.env.example` holds none, and only they know. No answer of git's is no "nothing"."""
+    from branch import send
+    try:
+        there = shared.sha(ORIGIN)
+        new = [sha, *(["--not", there] if there else [])]
+        odd = [*send._secrets(new, there or EMPTY), *send._keys(new, there or EMPTY)]
+    except common.Refused as e:
+        return f"LOOK FIRST, whether a password or key is in it: that could not be read here ({e.why}). "
+    return f"LOOK FIRST: a password or key may stand in {shared.names(odd)}, and once it is out git keeps it for good. Only if it opens nothing: " if odd else ""
+
+
 def refuse_missing(b: dict, head: str) -> None:
     """The server lacks the work: what is missing, and the one step that brings it there."""
     tree, clash = shared.compose(land.MAIN, head)
@@ -119,5 +135,5 @@ def refuse_missing(b: dict, head: str) -> None:
     if shared.sha(f"refs/remotes/origin/{b['branch']}") == head:
         common.refuse(f"the server's main lacks {lacks} of {b['id']}",
                       f"the owner merges its request there, a new one if that is closed; then {again}")
-    common.refuse(f"the server's main lacks {lacks} of {b['id']}", f"the owner sends it: {push(b)}, and a "
+    common.refuse(f"the server's main lacks {lacks} of {b['id']}", f"{look_first(b['ready']['head'])}the owner sends it: {push(b)}, and a "
                   f"merge request; once that is in, {again}")

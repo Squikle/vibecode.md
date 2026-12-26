@@ -5,7 +5,7 @@ import { createHash } from "node:crypto"
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
-import { runSync } from "./program.mjs"
+import { ask } from "./patient.mjs"
 import { branchOf, hostOf, mainTree, root as rootOf } from "./root.mjs"
 
 export const real = (p) => {  // links resolved; a missing tail kept as is
@@ -62,7 +62,7 @@ const ID = /^[a-z0-9][a-z0-9._-]{0,59}$/  // a batch id
 
 function trees(first) {  // the real path of every tree `git worktree list` names; null: git failed
   try {
-    return runSync("git", ["-C", first, "worktree", "list", "--porcelain"],
+    return ask("git", ["-C", first, "worktree", "list", "--porcelain"],
       { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 })
       .split("\n").filter((l) => l.startsWith("worktree ")).map((l) => real(l.slice(9).trim()))
   } catch { return null }

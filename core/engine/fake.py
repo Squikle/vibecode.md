@@ -5,7 +5,8 @@
  "models": {id: {"input": n, "efforts": [names]}} | null, "guards": [names that did not load], "away": true: the server is off,
  "spend": {sid: as `spend()`}, "timer": true: there is one, "older_jobs": [names of the older kit's timers],
  "timers": [as `timers()` gives them, "off": true when it rests],
- "depth": how deep children start children, or null, "free_gb": free memory, or null}"""
+ "depth": how deep children start children, or null, "free_gb": free memory, or null, "unasked": as `unasked()` gives it,
+ "waiting": [the chats with a message of the owner that they were not given yet], or null: nobody can say}"""
 import copy
 import datetime
 import hashlib
@@ -16,7 +17,7 @@ from engine import said
 
 OWN = {"guarded": [".fake/plugins/"], "generated": [".fake/agents/", ".fake/wall.json"]}
 LOADS = [".fake/", "*/.fake/*"]
-EMPTY = {"sessions": [], "messages": {}, "models": None, "lists": [], "guards": [], "away": False, "spend": {}, "timer": False, "older_jobs": [], "timers": [], "depth": 3, "free_gb": 99}
+EMPTY = {"sessions": [], "messages": {}, "models": None, "lists": [], "guards": [], "away": False, "spend": {}, "timer": False, "older_jobs": [], "timers": [], "depth": 3, "free_gb": 99, "unasked": [], "waiting": []}
 
 
 def _path():
@@ -47,8 +48,8 @@ def _asked(world):
     return world
 
 
-def _say(world, session, text, key):
-    """Brings the session back and gives it the text, once per key."""
+def _say(world, session, text, key, wake=True):
+    """Brings the session back and gives it the text, once per key. `wake` False: it starts no turn."""
     session["closed"] = False
     texts = world["messages"].setdefault(session["id"], [])
     for m in texts:
@@ -57,7 +58,8 @@ def _say(world, session, text, key):
     at = _now()
     texts.append({"id": f"msg{len(texts) + 1}", "at": at, "who": "code", "text": text, "tools": [], "aborted": False,
                   "failed": None, "key": key})
-    session.update(busy=True, idle_since=None, last=at, updated=at)
+    if wake:
+        session.update(busy=True, idle_since=None, last=at, updated=at)
 
 
 def sessions(since_h=24):
@@ -69,6 +71,11 @@ def sessions(since_h=24):
 def messages(sid, since=None):
     return [m if m["who"] != "owner" else {**m, "text": text} if (text := said.own(m["text"])) else {**m, "who": "code"}
             for m in _load()["messages"].get(sid, []) if not since or m["at"] >= since]
+
+
+def waits(sid):
+    there = _load()["waiting"]
+    return None if there is None else sid in there
 
 
 def session_id(role, batch):
@@ -100,13 +107,13 @@ def start(role, batch, text, key, model, effort, agent=None):
     return sid
 
 
-def send(sid, text, key):
+def send(sid, text, key, wake=True):
     with common.lock("fake"):
         _awake()
         world = _load()
         session = _find(world, sid)
         if session:
-            _say(world, session, text, key)
+            _say(world, session, text, key, wake)
             common.write(_path(), world)
     return bool(session)
 
@@ -141,6 +148,10 @@ def foreign_agents(names):
     return [path for path in files if (common.desk() / path).is_file() and "text" not in common.read(common.desk() / path)]
 
 
+def version(most=60):
+    return _load().get("version", "")
+
+
 def check():
     pass
 
@@ -152,10 +163,11 @@ def owner_said(words, days=7):
 def owner_texts(days=7, kit=False, sid=None, live=None):
     world = _load()
     since = (datetime.datetime.now() - datetime.timedelta(days=days)).isoformat(timespec="seconds")
-    return sorted(({"sid": s["id"], "at": m["at"], "text": m["text"], "question": m.get("question", ""),
-                               **({"id": f"{s['id']}.{i}"} if kit else {}), **({"seen": m["seen"]} if kit and "seen" in m else {})}
+    return sorted(({"sid": s["id"], "at": m["at"], "text": text, "question": m.get("question", ""),
+                               **({"id": f"{s['id']}.{i}"} if kit else {}), **({"seen": m["seen"]} if kit and "seen" in m else {}), **({"command": of} if of else {})}
                              for s in world["sessions"] if (kit or not s["ours"]) and not s["parent"] and sid in (None, s["id"])
-                             for i, m in enumerate(messages(s["id"])) if m["who"] == "owner" and m["at"] >= since), key=lambda t: t["at"])
+                             for i, m in enumerate(messages(s["id"])) if m["who"] == "owner" and m["at"] >= since
+                             for text, of in [(m["text"], "") if m.get("question") else said.typed(m["text"], world.get("commands", {}))] if text), key=lambda t: t["at"])
 
 
 def commands():
@@ -169,6 +181,10 @@ def models():
         if world["lists"]:
             common.write(_path(), {**world, "lists": world["lists"][1:]})
     return None if world["away"] else (world["lists"] or [world["models"]])[0]
+
+
+def window(model):
+    return ((_load()["models"] or {}).get(model) or {}).get("input")
 
 
 def depth():
@@ -187,6 +203,10 @@ def left_out():
     return _load().get("left_out", {})
 
 
+def unasked(top=None):
+    return _load()["unasked"]
+
+
 def deepen(levels):
     world = _load()
     if world["depth"] >= levels:
@@ -196,11 +216,17 @@ def deepen(levels):
     return ".fake/settings.json"
 
 
+def runs():
+    return not _load()["away"]
+
+
 def guards(also=()):
     return _asked(_load())["guards"]
 
 
-def timer():
+def timer(there=False):
+    if there:
+        return None
     with common.lock("fake"):
         world = _asked(_load())
         common.write(_path(), {**world, "timer": True})
@@ -225,7 +251,7 @@ def older_jobs(prefix, off=False):
 
 
 def timers():
-    return [{key: one[key] for key in ("id", "name", "kind", "said", "folder")} for one in _asked(_load())["timers"] if not one.get("off")]
+    return [{key: one.get(key, "") for key in ("id", "name", "kind", "said", "folder", "when")} for one in _asked(_load())["timers"] if not one.get("off")]
 
 
 def timer_turn(one, on):

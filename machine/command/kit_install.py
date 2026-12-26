@@ -214,7 +214,6 @@ def install_global(args: list) -> int:
         print("\ncoordinator: an agent in every folder (Tab); default_agent is left as it is.")
         print("  A project's own .opencode/agents/coordinator.md replaces it there.")
     print("\nprompt-polish: set POLISH_MODEL and ONLY_PROVIDERS at the top of plugins/prompt-polish/index.js.")
-    print("rtk (not vendored): install rtk, then `rtk init -g --opencode`.")
     if (kit / "plugins" / "pacer").is_dir():
         print("pacer: no cli.json line (its TUI files load from beside index.js); restart OpenCode, then the TUI.")
         print("  Everything is off until `/pacer`. Needs python (python3 off Windows; $PACER_PYTHON overrides).")

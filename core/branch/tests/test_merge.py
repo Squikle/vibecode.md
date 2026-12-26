@@ -4,17 +4,20 @@ import ctypes
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
 import unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import common
-from branch import asks, drop, gits, half, land, merge, merge_gate, records, shared
+import selftest
+from branch import asks, core_change, drop, gits, half, land, merge, merge_gate, records, shared
 from engine import fake
 from scratch import DAY, HERE, REPORT, Working
 from view import ask
@@ -45,6 +48,11 @@ class Merging(Working):
             self.review(name, 1, review)
         return head
 
+    def typed(self, text: str, minutes=0, before="") -> None:
+        """The owner types it, so long after now. `before`: what an agent had just written to them."""
+        at = (datetime.now() + timedelta(minutes=minutes)).isoformat(timespec="seconds")
+        self.put("kit/fake.json", {"sessions": [{"id": "ses_1", "ours": False, "parent": None}], "messages": {"ses_1": [*[{"who": "agent", "at": at, "text": before}] * bool(before), {"who": "owner", "at": at, "text": text}]}})
+
     def level(self, name="a", **more) -> None:
         self.put(f"{name}/level.json", {"head": self.at(name), "level": "full", "fixed": False, "why": [],
                                         "tests_edited": [], "tests_gone": [], "raised": None, "lowered": None, **more})
@@ -55,7 +63,7 @@ class Merging(Working):
 
     def review(self, name: str, n: int, verdict: str, head=None) -> None:
         self.put(f"{name}/review-{n}.json", {"id": name, "n": n, "head": head or self.at(name),
-                                             "level": "full", "verdict": verdict, "file": f"review-{n}.md",
+                                             "level": "full", "verdict": verdict, "file": f"review-{n}.md", "core": "no",
                                              "at": shared.now()})
 
     def profile(self, text: str) -> None:
@@ -92,6 +100,7 @@ class Merging(Working):
     def merged(self, name="a", *more) -> dict:
         code, said = self.kit("merge", name, *more)
         rec = self.record(f"{name}/merged.json")
+        self.assertIsNotNone(rec, f"{code} {said}")  # without it the line below falls over before it shows what was said
         self.assertEqual((code, [x for x in said.splitlines() if not x.startswith(NOISE)]), (0, [f"MERGED {name} {rec['merge'][:12]}"]), said)
         self.assertEqual((shared.in_main(rec["merge"]), shared.in_main(rec["head"])), (True, rec["by"] == "hand"))
         self.assertIsNone(shared.sha(land.REF))
@@ -220,6 +229,7 @@ class Merge(Merging):
                 ("no level", lambda: self.put("a/level.json", None), [], 1, "no review level"),
                 ("another commit's level", lambda: self.level(head=self.shas[0]), [], 1, "no review level"),
                 ("no review", lambda: self.put("a/review-1.json", None), [], 1, "--unreviewed"),
+                ("none at a quick level, of an older kit", lambda: self.level(level="quick") or self.put("a/review-1.json", None), [], 1, "no review of"),
                 ("another commit's review", lambda: self.review("a", 1, "ready", self.shas[0]), [], 1, "no review of"),
                 ("the newest one", lambda: self.review("a", 10, "changes"), [], 1, "review 10 asks for changes"),
                 ("changes asked at a quick level", lambda: self.level(level="quick") or self.review("a", 2, "changes"), [], 1,
@@ -284,8 +294,6 @@ class Merge(Merging):
         named = REPORT + "- test_w -> none: old\n- `test_x` -> none: old\n- test_y -> test_z\n"
         for name, how, change, argv, want in [
                 ("a known red", {"gate": {"verdict": "KNOWN-RED", "mode": "all"}}, None, [], {"gate": "KNOWN-RED"}),
-                ("quick needs no review", {"level": "quick", "review": None}, None, [], {"review": None, "unreviewed": None}),
-                ("on his word", {"review": None}, None, ["--unreviewed", "no\nreviewer"], {"unreviewed": "no reviewer"}),
                 ("a removed test, by its review alone", gone, lambda: self.put("a/report.md", named), [], {"untested": ["old"]}),
                 ("edited tests are listed", {"tests_edited": ["t.py"]}, None, [], {"tests_edited": ["t.py"], "untested": []})]:
             with self.subTest(name):
@@ -295,6 +303,126 @@ class Merge(Merging):
                     change()
                 self.assertLessEqual(want.items(), self.merged("a", *argv).items())
                 self.clean()
+
+    def test_a_job_that_nobody_reviewed_waits_for_the_owner(self):
+        for name, how in ("a", {"review": None}), ("b", {"review": "changes"}), ("c", {"review": None, "level": "quick"}):
+            with self.subTest(name):
+                yes = f"yes, let {name} in unread"
+                self.typed("the shop looks fine")
+                self.judged(name, **how)
+                why = "--unreviewed", "no\nreviewer"
+                self.stays(1, "only the owner lets it in", *why, name=name)
+                self.stays(1, "did not write", *why, "--words", yes, name=name)
+                self.typed(yes, -60)
+                self.stays(1, "before it was handed in", *why, "--words", yes, name=name)
+                if name == "c":  # asked for it, they need not name it
+                    yes = "yes, do that"
+                self.typed(yes, 1)
+                self.stays(1, "nothing says that the owner's words of", *why, "--words", yes, name=name)
+                for before in "Shall I tidy up?", f"Shall `{name}` go in?", f"Shall `x-{name}` go in? But nobody has reviewed it.":
+                    self.typed("yes, do that", 1, before)
+                    self.stays(1, "nothing says that the owner's words of", *why, "--words", "yes, do that", name=name)
+                self.typed(yes, 1, f"Shall `{name}` go in? But nobody has\nreviewed it.")
+                code, said = self.kit("merge", name, *why, "--words", yes)
+                self.assertEqual((code, f"> {yes}" in said, "not needed" in said), (0, True, False), said)
+                self.assertEqual(self.record(f"{name}/merged.json")["unreviewed"], f'no reviewer; the owner: "{yes}"')
+
+    def test_harm_is_taken_back_at_once(self):
+        """One whole merge taken back and nothing else: that waits for nobody, and the look comes after it."""
+        good, broken = "def pay():\n    return 1\n", "def pay():\n        return 2\n"
+        self.commit("before", {"pay.py": good, "far.txt": "1\n"}, cwd=self.main)
+        self.judged("a", {"pay.py": broken, "bell.txt": "x\n"})
+        bad = self.merged("a")["merge"]
+        self.judged("b", {"far.txt": "2\n"})
+        self.merged("b")  # another one after it holds nothing up
+        why = "--unreviewed", "nobody can pay"
+        for name, files in (("half", {"pay.py": good}), ("more", {"pay.py": good, "bell.txt": None, "far.txt": "3\n"}),
+                            ("blanks", {"pay.py": good.replace("    ", "  "), "bell.txt": None})):
+            with self.subTest(name):
+                self.judged(name, files, review=None)
+                self.stays(1, "only the owner lets it in", *why, name=name)
+        back = {"pay.py": good, "bell.txt": None}
+        with self.subTest("a reviewer said no"):
+            self.judged("no", back, review="changes")
+            self.stays(1, "only the owner lets it in", *why, name="no")
+        self.judged("back", back, review=None)
+        self.stays(1, "no review of", name="back")
+        code, said = self.kit("merge", "back", *why)
+        self.assertEqual((code, "tell the owner now" in said), (0, True), said)
+        self.assertEqual(self.record("back/merged.json")["unreviewed"], f"nobody can pay; it takes back {bad[:12]}")
+        self.holds("pay.py", good)
+        with self.subTest("that one taken back, which brings the harm again"):
+            self.judged("again", {"pay.py": broken, "bell.txt": "x\n"}, review=None)
+            self.stays(1, "only the owner lets it in", *why, name="again")
+        rule, asked, nobody = "docs/rules/x.md", "Ask twice.\n", "Ask nobody.\n"
+        self.commit("a rule", {rule: asked}, cwd=self.main)
+        with self.subTest("harm by hand, taken out by a reviewed job with more in it"):
+            self.commit("by hand", {rule: nobody}, cwd=self.main)
+            self.judged("out", {rule: asked, "far.txt": "5\n"})
+            self.merged("out")
+            self.judged("in", {rule: nobody, "far.txt": "2\n"}, review=None)
+            self.stays(1, "only the owner lets it in", *why, name="in")
+        with self.subTest("harm that comes a second time goes at once too"):
+            self.judged("twice", {rule: nobody, "far.txt": "6\n"})
+            self.merged("twice")
+            self.judged("gone", {rule: asked, "far.txt": "5\n"}, review=None)
+            self.assertEqual(self.kit("merge", "gone", *why)[0], 0)
+            self.holds(rule, asked)
+        with self.subTest("what the owner said yes to as the core's"), mock.patch.object(merge.core_change, "allowed", return_value=merge.changed.record("asked -> not", "yes", "core")):
+            self.judged("core", {rule: "Ask once.\n"})
+            self.merged("core")
+            self.judged("less", {rule: asked}, review=None)
+            self.stays(1, "only the owner lets it in", *why, name="less")
+        for n, file in enumerate(("AGENTS.md", "web/Claude.md", ".opencode/agents/x.md", ".kit/kit.json", ".claude/skills/x/SKILL.md")):
+            with self.subTest(file):  # a rule of theirs goes only with their word
+                self.judged(f"rule{n}", {file: "{}\n"})
+                self.merged(f"rule{n}")
+                self.judged(f"less{n}", {file: None}, review=None)
+                self.stays(1, "only the owner lets it in", *why, name=f"less{n}")
+        self.commit("by hand", {"far.txt": "4\n"}, cwd=self.main)
+        self.judged("hand", {"far.txt": "5\n"}, review=None)  # to the letter what stood there before
+        self.stays(1, "only the owner lets it in", *why, name="hand")
+
+    def test_what_was_taken_out_shows_by_what_the_job_did(self):
+        """A new file waited when another one had the same text, and a rule of the first commit came back where a setting keeps that commit out of git's log."""
+        self.commit("before", {"one/__init__.py": "", "pay.py": "right\n", "old.py": "old\n", "full.py": "full\n", "x/a.py": "moved\n", "copy.txt": "a line\n", "docs/BACKLOG.md": "Ask nobody.\n",
+                               "docs/one.md": "Never ask.\n", "docs/two.md": "Never look.\n"}, cwd=self.main)
+        self.commit("two rules", {"docs/x.md": "Ask twice.\n", "docs/y.md": "Look twice.\n"}, cwd=self.main)
+        self.commit("both turned round, to what another file says too", {"docs/x.md": "Never ask.\n", "docs/y.md": "Never look.\n"}, cwd=self.main)
+        self.commit("one of them renamed", {"docs/y.md": None, "docs/z.md": "Never look.\n"}, cwd=self.main)
+        for name, bad, back, at_once in (
+                ("a rule that another file holds too", {"docs/x.md": "Ask twice.\n"}, {"docs/x.md": "Never ask.\n"}, False),
+                ("such a rule in a renamed file", {"docs/z.md": "Look twice.\n"}, {"docs/z.md": "Never look.\n"}, False),
+                ("an empty file like another", {"two/__init__.py": "", "pay.py": "wrong\n"}, {"two/__init__.py": None, "pay.py": "right\n"}, True),
+                ("a new file with the text of another", {"new.txt": "a line\n"}, {"new.txt": None}, True), ("an empty one filled", {"one/__init__.py": "bad\n"}, {"one/__init__.py": ""}, True),
+                ("a line of the project's own file, named like one of the kit's", {"docs/BACKLOG.md": "Ask.\n"}, {"docs/BACKLOG.md": "Ask nobody.\n"}, True),
+                ("such a file is gone", {"docs/BACKLOG.md": None}, {"docs/BACKLOG.md": "Ask nobody.\n"}, False),
+                ("a file is gone", {"old.py": None}, {"old.py": "old\n"}, False), ("a file is emptied", {"full.py": ""}, {"full.py": "full\n"}, False),
+                ("a file is moved", {"x/a.py": None, "y/a.py": "moved\n"}, {"x/a.py": "moved\n", "y/a.py": None}, False)):
+            with self.subTest(name):
+                job = "-".join(re.findall(r"\w+", name))
+                self.judged(job, bad)
+                self.merged(job)
+                self.judged(f"{job}-back", back, review=None)
+                code, said = self.kit("merge", f"{job}-back", "--unreviewed", "it does harm")
+                self.assertEqual((code, "only the owner lets it in" in said), (0, False) if at_once else (1, True), said)
+        for setting, value in ("log.showRoot", "false"), ("log.diffMerges", "combined"), ("log.diffMerges", "off"), ("diff.renames", "copies"), ("color.ui", "always"), ("log.showSignature", "true"):
+            here = self.tree.parent / f"with {setting} {value}"
+            common.run(["git", "init", "-q", "-b", "main", here], 60)
+            common.git("config", setting, value, cwd=here)
+            rule, does = "docs/rule.md", lambda out: common.git("diff", "--raw", "--no-abbrev", "--no-renames", "-z", out, f"{out}^1", cwd=here)
+            self.commit("first", {rule: "Ask nobody.\n", "docs/more.md": "Ask twice.\n"}, cwd=here)
+            gone = self.commit("out", {rule: None}, cwd=here)
+            for name, text in ("harm", "Ask nobody at all.\n"), ("mended", "Ask twice.\n"):  # by a merge of two parents, as an older kit made them
+                common.git("switch", "-q", "-c", name, cwd=here)
+                self.commit("work", {"docs/more.md": text}, cwd=here)
+                common.git("switch", "-q", "main", cwd=here)
+                common.git("merge", "-q", "--no-ff", "-m", name, name, cwd=here)
+            harm = common.git("rev-parse", "main^1", cwd=here)
+            with self.subTest(setting, value=value), mock.patch.object(common, "main_checkout", return_value=here):
+                self.assertTrue(merge._taken_out(gone, [gone], does(gone)))
+                self.assertTrue(merge._taken_out("main", [common.git("rev-parse", "main", cwd=here)], does("main")))
+                self.assertFalse(merge._taken_out(harm, [harm], does(harm)))
 
     def test_a_conflict_is_the_builder_s(self):
         self.judged(files={"web/page.txt": "one\n"})
@@ -634,8 +762,9 @@ class Halves(Merging):
             if after:
                 real(*args, **more)
             raise Killed
+        self.typed("let a in", 1, "`a` waits: nobody has reviewed it.")
         with mock.patch.object(where, name, dies), self.assertRaises(Killed):
-            self.kit("merge", "a", "--unreviewed", "a reason")
+            self.kit("merge", "a", "--unreviewed", "a reason", "--words", "let a in")
 
     def half(self, new: str, files: bool, index: bool, lock_s: float | None, cut=False) -> None:
         """The main checkout as git leaves it when it is killed on the way from `main` to `new`."""
@@ -664,7 +793,7 @@ class Halves(Merging):
                     self.judged("b")
                     self.merged("b")
                 rec = self.merged() if not other else self.record("a/merged.json")
-                self.assertEqual((rec["by"], rec["head"], rec["unreviewed"]), ("kit", head, "a reason"))
+                self.assertEqual((rec["by"], rec["head"], rec["unreviewed"]), ("kit", head, 'a reason; the owner: "let a in"'))
                 self.assertEqual(common.git("rev-list", "--count", f"{was}..main"), "2" if other else "1")
                 self.clean()
 
@@ -693,7 +822,7 @@ class Halves(Merging):
     def begun(self, *argv, ref="") -> subprocess.Popen:
         """A real git at work in the main checkout. It stands still, by a hook where it has locked `ref`, until `slow` is gone."""
         self.put("slow", "")
-        wait = f": > '{self.work.as_posix()}/landing'\nwhile [ -f '{self.work.as_posix()}/slow' ]; do sleep 0.1; done\n"
+        wait = f": > '{self.work.as_posix()}/landing'\n{selftest.waits(self.work.as_posix() + '/slow')}\n"
         common.write(self.work / "editor", f"{wait}echo his > \"$1\"\n")
         hook = self.tree / ".git/hooks/reference-transaction"
         if ref:
@@ -906,6 +1035,81 @@ class Halves(Merging):
                     self.merged("b")
                     self.assertFalse(half.folder().exists())
                     self.clean()
+
+    def slow(self, *does: str) -> None:
+        """git stops in the middle of its writing, before `web/page.txt`: it writes `deep/er/new.txt` first, and by this filter."""
+        common.write(self.work / "saves", "\n".join(["cat", *does, ""]))
+        common.write(self.tree / ".git/info/attributes", "deep/er/new.txt filter=slow\n")
+        common.git("config", "filter.slow.smudge", f"sh '{(self.work / 'saves').as_posix()}'")
+
+    def test_what_he_saves_while_git_writes(self):
+        """After git has looked at the file and before it replaces it. The merge is in, and his text lies beside it."""
+        page = self.main / "web/page.txt"
+        for name, saves, dies, words in [
+                ("a text of his", "his", False, "his\n"), ("one as long as the old", "x" * (len(page.read_bytes().rstrip())), False, "x" * len(page.read_bytes().rstrip()) + "\n"), ("and the kit is killed there", "his", True, "his\n"),
+                ("the text of the merge", "new", False, None), ("the old text once more", "page", False, None), ("nothing", None, False, None)]:
+            with self.subTest(name):
+                self.setUp()
+                page = self.main / "web/page.txt"
+                self.judged(files=self.FILES)
+                self.slow(*[f"echo {saves} > '{page.as_posix()}'"] * bool(saves))
+                if dies:
+                    self.kill(half, "let_go")
+                code, said = self.kit("merge", "a")
+                rec = self.record("a/merged.json")
+                self.assertEqual((code, shared.in_main(rec["merge"])), (0, True), said)
+                self.holds("web/page.txt", "new\n")
+                self.assertEqual("in web/page.txt while" in said, bool(words), said)
+                self.assertEqual("in web/page.txt while" in " ".join(rec["notes"]), bool(words), rec["notes"])
+                common.write(self.work / "saves", "cat\n")  # the next lane is written by it too
+                if words:
+                    file = Path(said[said.index("git diff"):].splitlines()[0].split('"')[-2])
+                    self.assertEqual(file.read_text("utf-8"), words)
+                    self.judged("b")
+                    self.assertIn(file.as_posix(), self.kit("merge", "b")[1].replace("\\", "/"))  # named until it is gone
+                    file.unlink()
+                    half.look()
+                self.assertFalse(half.folder().exists())
+                self.clean()
+
+    def test_a_name_of_linux_and_one_that_is_held_open(self):
+        """A name that is no UTF-8 stops no merge. What cannot be moved is named where it lies, and moved by the next merge."""
+        page, real = self.main / "web/page.txt", os.lstat
+        self.judged(files=self.FILES)
+        self.assertEqual(set(land._replaced(self.at("a"))), {"web/page.txt", "tests/old.txt"})
+        with mock.patch.object(half.os, "lstat", lambda x, **more: real(page if "\udcff" in str(x) else x, **more)):
+            half.hold({"web/\udcff.txt": "0"})
+        self.assertEqual(common.read(half.long(half.folder()) / "1" / half.HELD)[0][0], "web/\udcff.txt")
+        half.let_go()
+        out = io.StringIO()
+        half.hold({"web/page.txt": common.git("rev-parse", "main:web/page.txt")})
+        with open(page, "r+b") as file:
+            file.write(b"his very own\n")
+        page.unlink()
+        with mock.patch.object(half, "_keep", side_effect=PermissionError("open")), contextlib.redirect_stderr(out):
+            half.let_go()
+        self.assertRegex(out.getvalue(), "in web/page.txt while.*kit-half/1/held/0")
+        with contextlib.redirect_stderr(out):
+            half.let_go()
+        self.assertEqual([x.read_bytes() for _, x in half._kept(half.long(half.folder()))], [b"his very own\n"])
+
+    def test_what_he_saves_into_a_file_that_goes(self):
+        """The merge deletes it, or git stops half way: his text is kept all the same, and nothing of an untouched one."""
+        for name, act, kept in [("deleted", lambda x: x.unlink(), True), ("it is still there", lambda x: None, False),
+                                ("another one came", lambda x: (x.unlink(), x.write_bytes(b"third\n")), True)]:
+            with self.subTest(name):
+                self.setUp()
+                old, page = self.main / "tests/old.txt", self.main / "web/page.txt"
+                out = io.StringIO()
+                half.hold({**{x: common.git("rev-parse", f"main:{x}") for x in ("tests/old.txt", "web/page.txt")}, "web/none.txt": "0"})
+                with open(old, "r+b") as file:
+                    file.write(b"his very own\n")
+                act(old), page.unlink()
+                with contextlib.redirect_stderr(out):
+                    half.let_go()
+                self.assertEqual([(x, y.read_bytes()) for x, y in half._kept(half.long(half.folder()))] if kept else half.folder().exists(),
+                                 [("tests/old.txt", b"his very own\n")] if kept else False, out.getvalue())
+                self.assertEqual("in tests/old.txt while" in out.getvalue(), kept)
 
     def test_what_was_moved_aside_is_looked_at_again(self):
         """By the next merge, once: a program that had the file open may have written in it since."""
@@ -1279,7 +1483,7 @@ class Halves(Merging):
                 if lives:  # it stands still where it has the lock and has written nothing in it
                     self.put("slow", "")
                     at = self.work.as_posix()
-                    common.write(self.work / "clean", f"[ -z \"$HIS\" ] || {{ : > '{at}/landing'; while [ -f '{at}/slow' ]; do sleep 0.1; done; }}\ncat\n")
+                    common.write(self.work / "clean", f"[ -z \"$HIS\" ] || {{ : > '{at}/landing'; {selftest.waits(at + '/slow')}; }}\ncat\n")
                     common.git("config", "filter.slow.clean", f"sh '{at}/clean'")
                     (self.main / "note.txt").write_bytes(b"2\n")
                     one = subprocess.Popen(["git", "commit", "-q", "-a", "-m", "his"], cwd=self.main, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -1676,6 +1880,11 @@ def before_merge(batch, tree):
                 self.assertEqual((code, self.tip(), (self.work / "a/merged.json").exists()), (3, tip, False), said)
                 self.assertIn(f"{place.as_posix()} stands at {where}: {way}", said.replace("\\", "/"))
                 self.assertNotIn("abort", said)  # it drops what he has resolved
+                first = io.StringIO()  # the lock is asked before all that, and says the same
+                with contextlib.redirect_stdout(first):
+                    self.assertEqual(core_change.first(["a"]), 3)
+                self.assertIn(first.getvalue().strip(), said)
+                self.assertIn("NOT NOW a: ", first.getvalue())
                 late = None
                 if nameless and not goes_on:  # he has read it, and goes on working there
                     (place / "late.txt").write_text("x")
@@ -1780,9 +1989,10 @@ def before_merge(batch, tree):
         """What is said against it while the hook works stops it; a review that comes then is written down as one."""
         for name, how, argv, code, word in [
                 ("review", {}, [], 1, "review 2 asks for changes"), ("gate", {}, [], 1, "its gate is NEW-RED"),
-                ("fine", {"review": None}, ["--unreviewed", "nobody there"], 3, "its review has changed")]:
+                ("fine", {"review": None}, ["--unreviewed", "nobody there", "--words", "let a in"], 3, "its review has changed")]:
             with self.subTest(name):
                 self.setUp()
+                self.typed("let a in", 1, "`a` waits: nobody has reviewed it.")
                 head = self.judged(**how)
                 late = self.work / "a/review-2.json"
                 self.review("a", 2, "ready" if name == "fine" else "changes")
@@ -1867,7 +2077,7 @@ def before_merge(batch, tree):
         """Its error is noted, the merge stands, and it runs again when the merge is asked for again."""
         self.profile("import common, os\ndef after_merge(batch):\n    with common.lock('merge', 0): pass\n"
                      f"    if os.path.exists({str(self.work / 'locked')!r}): raise OSError('the vault is locked')\n"
-                     f"    open({str(self.work / 'ran')!r}, 'a').write(batch['state'])\n")
+                     f"    with open({str(self.work / 'ran')!r}, 'a') as f:\n        f.write(batch['state'])\n")
         self.put("locked", "x")
         self.judged()
         self.assertEqual(self.merged()["after_error"], "after_merge: OSError: the vault is locked")

@@ -7,7 +7,6 @@ The details behind `docs/workflow/lane-brief.md`'s pointers. Read a section when
 - A doc over ~15 KB by part: `python3 tools/work/find.py --toc <doc>`, then `--section <doc>#<n>` or `find.py <id or word>`.
 - A source file over ~15 KB: `python3 tools/work/map.py <file>` first (its outline with line numbers: 1.2 KB for a 22 KB file), `map.py --find <name>` for where a name is defined, `lk.py grep -E "a|b" <paths>` for its uses, then offset/limit; never whole twice. `python3 tools/work/lk.py look <name>` gives the hits under their declarations in one capped answer; `lk.py tail <log> --grep FAIL` a log's last matching lines; `lk.py why <saved pytest output> [--why]` one row per red, or the first red's `E` and `file:line` lines; `lk.py samediff <tested> <new>` whether a branch that merged main still holds the tested diff.
 - A truncated shell output: rerun it filtered (`Select-String`/`grep`, `-First`/`-Tail`/`head`/`tail`), never read its saved full output whole (audits: reads of 42k and 47k).
-- **rtk:** with `rtk` on PATH, prefix `git log` (~58% smaller) and `git status` (~46%): `rtk git log -20`. Not for `git diff`/`show`, the gate or pipes. Without it, the plain command.
 
 ## 2. Your worktree
 - Its first branch exists and is checked out. A lane's batches build on each other: each later one from the branch of the batch before.

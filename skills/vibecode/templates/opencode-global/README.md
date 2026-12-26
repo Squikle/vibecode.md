@@ -11,7 +11,6 @@ files), prints what to add to your configs, and **never edits `opencode.jsonc` o
 | `plugins/prompt-polish/` | `plugins/prompt-polish/` | server plugin + TUI part (`/polish` pop-up), one folder, no `cli.json` line | misread prompts: a cheap model fixes typos and translates before the main model reads it |
 | `tui-plugins/ctxpick/` | `tui-plugins/ctxpick/` (outside `plugins/`) | TUI plugin, listed in `cli.json` | context re-read every turn after a compaction |
 | `opencode.snippet.jsonc` | printed, you merge it | config | compaction at ~70% of a per-model `limit.input`, a small kept tail, lane aliases |
-| rtk | its own install | server plugin | ~58% of `git log`, ~46% of `git status` output |
 | `plugins/pacer/` | `plugins/pacer/` | server plugin + TUI part (`/pacer`), one folder, no `cli.json` line | model calls: wake-ups in a busy session wait and go out as one call; usage paced against the plan's limits |
 | `plugins/news/` | `plugins/news/` | server plugin + TUI part (`/todo`), one folder, no `cli.json` line | your attention: what waits on you is a list with a footer count, not something to dig out of a long chat; 0 model tokens |
 | `reply-style.md` | never copied: you copy it as `AGENTS.md` (below) | your global rules for every session | replies you must dig through: the answer on line 1, `Next:` last, plain words, `Off your words:`, `UNVERIFIED`, 📌 pins |
@@ -115,12 +114,6 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
 - **Never have an agent read the metrics data or the page.** They are for your eyes; an agent reading them pays
   tokens for numbers the pacer's one-line status already gives it.
 - Tests stay in the kit: `python3 -I -X utf8 -m unittest discover -s tests/metrics`.
-
-## rtk
-
-A third-party command rewriter (its own license; not vendored here). Install the `rtk` binary by its own docs, then
-`rtk init -g --opencode` writes its OpenCode plugin into `plugins/`. Briefs say when to prefix `rtk` (`git log`,
-`git status`); never for `git diff`/`show` or pipes.
 
 ## reply-style
 

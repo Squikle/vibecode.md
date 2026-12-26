@@ -4,7 +4,7 @@ git writes the files first, then its index, then moves `main`. Killed on the way
 program holds open, it leaves the first without the last. So the commit stands under `REF` from before git begins until
 the batch's record is written: `settle` finds it there, and either `main` holds it, or git's half work is taken back.
 A file that is neither the old one, nor the new one or its first part, is the owner's and stays as it is; `half.py`
-takes the others out without a write over what he saves meanwhile.
+takes the others out without a write over what he saves meanwhile, and `half.hold` keeps what he saves while git writes.
 
 A killed git leaves its lock files as well, and each later one stops at them. Only those go that this merge's git surely
 made (`_left`, `_ref_locks`): his own git may hold one where nobody sees it, in a container or in WSL, and without its lock
@@ -22,19 +22,15 @@ import common
 from branch import gits, half, records, shared
 
 REF = "refs/kit/merging"
-MAIN = "refs/heads/main"
+MAIN, _inside = shared.MAIN, shared.inside
 LANDS = "landing.json"  # in the job's record from before `main` moves: whose commit that is, for the commit itself does not say it
 LAND_S = 600  # seconds for git to write the files of one merge
-OPEN = {"MERGE_HEAD": "merge", "CHERRY_PICK_HEAD": "cherry-pick", "REVERT_HEAD": "revert", "rebase-merge": "rebase",
-        "rebase-apply": "rebase"}
-ENDS = {"rebase-apply/applying": "am", **OPEN}  # git switches no branch while one of these is open
-HOLDS = {"rebase-merge/head-name": MAIN, "rebase-apply/head-name": MAIN, "BISECT_START": "main"}  # `main`, for its end
 
 
 def busy() -> str:
     """Why nothing at all may land in the main checkout now."""
     main = common.main_checkout()
-    if what := next((what for path, what in zip(_inside(*OPEN), OPEN.values()) if path.exists()), None):
+    if what := next((what for path, what in zip(_inside(*shared.OPEN), shared.OPEN.values()) if path.exists()), None):
         return f"a {what} is open in {main}"
     if held := _held():
         return held
@@ -75,77 +71,29 @@ def refuse_edits(new: str) -> None:
         shared.refuse_open(main, files, f"open edits in {main}, in what this merge writes", "commit them there, or move them away", 3)
 
 
-def elsewhere() -> str:
-    """What the main checkout stands at when he has switched it: git moves whatever is checked out there."""
-    ref = shared.git("symbolic-ref", "-q", "HEAD", cwd=_place()).stdout.strip()
-    return "" if ref == MAIN else ref.removeprefix("refs/heads/") or "a detached HEAD"
-
-
-def refuse_elsewhere() -> None:
-    if where := elsewhere():
-        common.refuse(f"{_place()} stands at {where}: {_way_back()}", "then run this again", 3)
-
-
-def _place() -> Path:
-    """The main checkout. While `main` is checked out nowhere: the worktree in the middle of a rebase or a bisect of it,
-    as git gives it to no other one, else the main tree."""
-    try:
-        return common.main_checkout()
-    except common.Refused:
-        tree = common.main_tree()
-        if not shared.sha(MAIN, tree):  # there is no such branch: that refusal has a way out of its own
-            raise
-        own = tree / shared.told("rev-parse", "--git-common-dir", cwd=tree).strip()
-        for at in own.glob("worktrees/*"):
-            if any((common.read(at / name) or "").strip() == held for name, held in HOLDS.items()):
-                return (at / (at / "gitdir").read_text("utf-8").strip()).resolve().parent
-        return tree
-
-
-def _way_back() -> str:
-    """To `main` in that place, by what git lets through there: lines to be pasted, in PowerShell as in sh."""
-    place = _place()
-    there = f'git -C "{place.as_posix()}"'
-    is_open = (what for path, what in zip(_inside(*ENDS, tree=place), ENDS.values()) if path.exists())
-    if what := next(is_open, None):
-        # not `--abort`: it drops what he has resolved
-        return f"end the {what} ({there} {what} --continue, once it is resolved), then {_leave(place)}"
-    with contextlib.suppress(common.Refused):  # past the cache: that answer is from before he switched
-        return f"main is checked out in {common._on_main.__wrapped__(common.main_tree())} now"
-    if f"branch {MAIN}" in shared.told("worktree", "list", "--porcelain", cwd=place).splitlines():  # its folder is gone
-        return f"{there} worktree prune; {_leave(place)}"
-    return _leave(place)
-
-
-def _leave(place: Path) -> str:
-    """`switch main`. From a detached HEAD a branch first: he may commit there also after he has read this. A rebase of a
-    branch goes back to that one by itself."""
-    there, named = f'git -C "{place.as_posix()}"', _inside("rebase-merge/head-name", "rebase-apply/head-name", tree=place)
-    new = None if any((common.read(x) or "").startswith("refs/heads/") for x in named) else common.unnamed(place)
-    return f"{there} switch -c {new}, then " * bool(new) + f"{there} switch main"
-
-
 def land(new: str) -> bool:
     """Did it land? No: `main` has moved, compose again. Whatever else stops git is a refusal, and the main checkout is
     as it was."""
     main = common.main_checkout()
     _ref(REF, new)
-    if elsewhere():
+    if shared.elsewhere():
         forget()
-        refuse_elsewhere()
+        shared.refuse_elsewhere()
+    half.hold(_replaced(new))
     done = shared.git("merge", "--ff-only", "--no-overwrite-ignore", "--no-squash", "--no-autostash", "--no-stat", "-q",
                       new, cwd=main, env={**os.environ, "VIBECODE_MAIN": "1"}, wait=LAND_S)
     # One that ended by itself has freed its own locks: it says why, and its code is not that of the time limit or a signal
     ended = 0 <= done.returncode != 124 and re.search(r"(?m)^(fatal|error): |\.lock'", done.stderr)
     if done.returncode and not ended:  # it may have been killed, also after `main` moved
         _past(new)
+    half.let_go()
     if shared.in_main(new):  # not is: a commit of his may stand on it already
         return True
-    if (where := elsewhere()) and shared.within(new, "HEAD"):  # he switched between the question and git
+    if (where := shared.elsewhere()) and shared.within(new, "HEAD"):  # he switched between the question and git
         forget()
         before, there = shared.sha("HEAD@{1}") or _base(new), f'git -C "{main.as_posix()}"'
         new_one = common.unnamed(main)  # not `reset`: with the old value git refuses once he has a commit on it
-        back = f'{_leave(main)}, then {there} update-ref ' + (
+        back = f'{shared.leave(main)}, then {there} update-ref ' + (
             f'-d "refs/heads/{new_one}" {new[:12]}' if new_one else f'"refs/heads/{where}" {before[:12]} {new[:12]}')
         common.refuse(f"{where} got this merge, main did not: {main} was switched to it in that very moment. To take it "
                       f"back: {back}", "then run this again", 3)
@@ -166,6 +114,7 @@ def settle() -> str | None:
     new = shared.sha(REF)
     if _past(new):
         new = shared.sha(REF)
+    half.let_go()
     if not new:
         return None
     if shared.in_main(new):
@@ -277,13 +226,13 @@ def _locks(ref: str) -> list[Path]:
 
 def _take_back(new: str) -> bool:
     """Was there anything to take back? With another branch checked out nothing is touched, and `REF` stays."""
-    refuse_elsewhere()
+    shared.refuse_elsewhere()
     main, tip = common.main_checkout(), shared.sha(MAIN)
     want, was, have = _tree(new), _tree(tip), _index(main)
     names = [x for x in _changed(_base(new), new) if have.get(x) in (was.get(x), want.get(x))]
     staged = [x for x in names if have.get(x) == want.get(x) != was.get(x)]
     one, ours = _begun(new, was, want, names)
-    refuse_elsewhere()  # reading all that takes a moment
+    shared.refuse_elsewhere()  # reading all that takes a moment
     if staged:
         _reset(staged)
     words, stuck = half.aside(one, ours, {x for x in ours if x not in was})
@@ -324,17 +273,16 @@ def _reset(names: list[str]) -> None:
                       "close what holds those files", 3)
 
 
-def _inside(*names: str, tree: Path | None = None) -> list[Path]:
-    """Files of git's own for the main checkout, or for `tree`."""
-    main = tree or common.main_checkout()
-    asked = (x for name in names for x in ("--git-path", name))
-    return [main / x for x in shared.told("rev-parse", *asked, cwd=main).splitlines()]
-
-
 def _changed(old: str, new: str) -> dict[str, str]:
     """{file: A, M, D or T}. By the plumbing, which no setting of his changes."""
     rows = shared.told("diff-tree", "-r", "-z", "--no-renames", "--name-status", old, new).split("\0")
     return dict(zip(rows[1::2], rows[0::2]))
+
+
+def _replaced(new: str) -> dict[str, str]:
+    """{file: its sha in `main`} of the files that git takes away on the way to `new`, or puts another one in their place."""
+    rows = shared.told("diff-tree", "-r", "-z", "--no-renames", MAIN, new).split("\0")
+    return {name: what.split()[2] for what, name in zip(rows[0::2], rows[1::2]) if what.startswith(":100")}
 
 
 def _tree(commit: str) -> dict[str, tuple[str, str]]:

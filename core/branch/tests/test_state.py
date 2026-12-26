@@ -7,7 +7,7 @@ import os
 import shutil
 import time
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -170,6 +170,69 @@ class Batch(Looked):
         self.look()
         self.put("kit/asks.json", [{"n": 1, "batch": "a", "ask": "How far?", "answer": "10%", "unheard": True, "closed_at": f"{DAY}21:09:00"}])
         self.assertEqual([x["why"] for x in steps._new(state.batches())], ['the owner answered "How far?" with "10%"'])
+
+    def test_a_wait_for_the_provider_begins_and_ends_in_the_trace(self):
+        """Each row: the minutes since when and until when, what else the chat's file says, the lines that come: from, to, minutes ago."""
+        path, chat = self.work / "kit/events.jsonl", common.engine().session_id("builder", "a")
+        ago = lambda minutes: int(time.time() - 60 * minutes) * 1000 + 700
+        said = lambda kind: [x for x in map(json.loads, path.read_text(encoding="utf-8").splitlines()) if x["kind"] == kind]
+        rec = lambda since, until, **more: {"chat": chat, "provider": "acme", "model": "m", "case": "limit", "says": "x", "since": ago(since), "until": ago(until), **more}
+        acme, other = "provider:acme", "provider:other"
+        self.look(ready=None)
+        for file in rec(40, -60), rec(40, 20):                # its turn ended, and nobody took the file away: over when it asked
+            self.put(f"kit/waits/{chat}.json", file)
+            steps.note()
+        self.assertEqual([round((time.time() - datetime.fromisoformat(x["time"]).timestamp()) / 60) for x in said("wait")], [40, 20])
+        path.unlink()
+        for name, file, want in [
+                ("too short to count", rec(3, -60), []),
+                ("40 minutes", rec(40, -60), [(None, acme, 40)]),
+                ("a second look", rec(40, -60), []),
+                ("it asks again just now", rec(40, 1), []),
+                ("half a file", '{"chat": "', []),
+                ("no time in it", {**rec(40, -60), "since": None}, []),
+                ("another wall there, just now", rec(2, -60, case="away"), []),
+                ("and for a while", rec(10, -60, case="away"), [(acme, acme, 10)]),
+                ("no credit ends the chat", {**rec(1, 0, case="no-credit"), "until": None}, [(acme, None, 0)]),
+                ("still", {**rec(9, 0, case="no-credit"), "until": None}, []),
+                ("it waits again: not before the last end", rec(40, -60, case="busy"), [(None, acme, 0)]),
+                ("its turn ended, and nobody took the file away", rec(40, 20, case="busy"), [(acme, None, 0)]),
+                ("still there", rec(400, 380), []),
+                ("over before it counted", rec(7, 3), []),
+                ("elsewhere", rec(40, -60, provider="other"), [(None, other, 0)]),
+                ("the file is gone", None, [(other, None, 0)]),
+                ("waits", rec(40, -60), [(None, acme, 0)])]:
+            with self.subTest(name):
+                before = len(said("wait")) if path.is_file() else 0
+                self.put(f"kit/waits/{chat}.json", None if file is None else file)
+                self.batch(f"b{before}", tree=None)
+                self.assertEqual(steps.note(), [])
+                self.assertIn(f"job:b{before}", [x["about"][0] for x in said("state")])      # whatever the file is like
+                new = said("wait")[before:]
+                self.assertEqual([(x["from"], x["to"]) for x in new], [x[:2] for x in want])
+                for x, (_, to, minutes) in zip(new, want):
+                    self.assertEqual((x["about"], x["why"] is None), (["job:a", f"chat:{chat}"], to is None))
+                    self.assertAlmostEqual(datetime.fromisoformat(x["time"]).timestamp(), time.time() - 60 * minutes, delta=20)
+        whole = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
+        there = lambda x: datetime.fromisoformat(x["time"]).astimezone(timezone(timedelta(hours=-11))).isoformat()
+        path.write_text("".join(json.dumps({**x, "time": there(x)} if x["kind"] == "wait" else x) + "\n" for x in whole), encoding="utf-8")
+        self.assertEqual(steps._new(state.batches()), [])     # the computer has moved to another zone
+        self.put("a/merged.json", {"id": "a", "head": self.head, "merge": self.shas[4], "at": f"{DAY}21:08:00", "unreviewed": None, "after_error": None})
+        self.assertEqual(steps.note(), [])
+        self.assertEqual((len(said("wait")), said("wait")[-1]["to"]), (len([x for x in whole if x["kind"] == "wait"]) + 1, None))      # the job owes nothing any more
+
+    def test_a_wait_ends_by_the_file_of_its_own_chat(self):
+        """The reviewer's file of an earlier round still lies there when the builder, who waited, hands in."""
+        ago = lambda minutes: int(time.time() - 60 * minutes) * 1000
+        self.look(ready=None)
+        for role, since, until in ("builder", 40, -60), ("reviewer", 500, 490):
+            self.put(f"kit/waits/{common.engine().session_id(role, 'a')}.json", {"provider": "acme", "case": "limit", "since": ago(since), "until": ago(until)})
+        self.assertEqual(steps.note(), [])
+        self.put("a/ready.json", self.ready()), self.put("a/review-1.json", None)
+        self.assertEqual((state.of("a")["owes"][0], steps.note()), ("reviewer", []))
+        began, over = [x for x in map(json.loads, (self.work / "kit/events.jsonl").read_text(encoding="utf-8").splitlines()) if x["kind"] == "wait"]
+        self.assertEqual((began["to"], over["to"]), ("provider:acme", None))
+        self.assertAlmostEqual(datetime.fromisoformat(over["time"]).timestamp(), time.time(), delta=20)
 
     def test_who_owes_what_and_the_mark(self):
         builder, ready = "builder", "kit ready a"

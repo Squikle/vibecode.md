@@ -93,7 +93,7 @@ class Whole(Project):
         self.assertIn("main-guard", (self.home / ".git/hooks/reference-transaction").read_text(encoding="utf-8"))
         self.assertNotIn("not committed", self.kit("plan", "question", "Which colour?", "--choice", "blue"))  # docs alone pass, by the kit's own hand too
         self.assertIn("docs/QUESTIONS.md", self.git("show", "--name-only", "--format=", "HEAD", cwd=self.home))
-        words = "let the reviewer think less"
+        words = "put the reviewer on medium"
         self.world(lambda w: w["messages"].update(ses_chat=[{"id": "m", "at": datetime.now().isoformat(timespec="seconds"), "who": "owner", "text": words, "tools": []}]))
         self.kit("owner", "role", "reviewer", "--effort", "medium", "--words", words)
         self.assertIn("by the owner's word", self.git("log", "-1", "--format=%s", cwd=self.home))

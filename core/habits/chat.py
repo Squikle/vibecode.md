@@ -31,13 +31,18 @@ def _kind(c):
     return next((name for name, says in KINDS if says.search(c.text)), "other commands")
 
 
-def chat(name):
+def chat(name, finds=False):
     with read.database() as db:
         some = {k: c for k, c in calls.chats(db, 0).items() if k == name or len(name) > 6 and k.startswith(name)}
         if len(some) != 1:
             common.refuse(f"{len(some) or 'no'} chats of this project are called {name!r}", "its whole id: `kit tally cost --role <role>` lists them", 2)
         (sid, c), = some.items()
         asked, did = [r for r in read.requests(db, sid=sid) if r.step], calls.of(db, sid)
+    found = sorted(waste.hits(c["role"], did).items(), key=lambda x: -x[1][0])
+    least = "\n".join(f"- {n} x {waste.RULES[rule].what}, e.g. \"{calls.short(example)}\". Do: {waste.RULES[rule].do}" for rule, (n, example) in found)
+    if finds:
+        print(least or "none")
+        return 0
     full = [r.tokens[0] + r.tokens[2] + r.tokens[3] for r in asked if r.tokens]
     print(f"{sid}, {c['role']}: {calls.short(c['title'])}")
     if not full:
@@ -68,8 +73,7 @@ def chat(name):
         for name, n in collections.Counter(name for name, _ in wrong).most_common(5):
             print(f"- {n} x {name}: {calls.short(dict(reversed(wrong))[name])}")
     print("\nWhat costs less:")
-    print("\n".join(f"- {n} x {waste.RULES[rule].what}, e.g. \"{calls.short(example)}\". Do: {waste.RULES[rule].do}"
-                    for rule, (n, example) in sorted(waste.hits(c["role"], did).items(), key=lambda x: -x[1][0])) or "- nothing stands out")
+    print(least or "- nothing stands out")
     return 0
 
 

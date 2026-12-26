@@ -19,11 +19,13 @@ CORE = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(CORE), str(CORE / "app")]
 import follow  # noqa: E402
 import running  # noqa: E402
+import selftest  # noqa: E402
+from gate import lock  # noqa: E402
 
 PY = f'"{sys.executable}" -I'
 # The app: it reads its version once, as it starts, and notes each start. `slow` holds the start as long as it is there, `broken` ends it.
 # /commit gives what `up` was told, or what stands in the file `says`.
-SERVE = """import http.server, os, sys, time
+SERVE = selftest.ENDS + """import http.server, os, sys, time
 from pathlib import Path
 here = Path(__file__).parent
 notes, port, text = Path(sys.argv[1]), int(sys.argv[2]), (here / "src/version.txt").read_text()
@@ -50,10 +52,10 @@ S(("127.0.0.1", port), H).serve_forever()
 # An `up` that ends, as `docker compose up -d`: it puts a new server in the place of the old one.
 REPLACE = """import os, signal, subprocess, sys, time
 from pathlib import Path
-notes, here = Path(sys.argv[1]), Path(__file__).parent
+""" + selftest.END + """notes, here = Path(sys.argv[1]), Path(__file__).parent
 if (here / "src/broken").exists(): sys.exit("the build failed")
 if (notes / "pid").exists():
-    try: os.kill(int((notes / "pid").read_text()), signal.SIGTERM)
+    try: end(notes / "pid")
     except OSError: pass
     time.sleep(1.5)
 new = {"creationflags": 0x08000200} if sys.platform == "win32" else {"start_new_session": True}
@@ -81,8 +83,12 @@ class App(unittest.TestCase):
         self.place = follow.Place(self.top, self.top / ".kit/app.json", self.out)
 
     def clear(self):
-        for pid in {self.state().get("pid"), int(self.note("pid") or 0)} - {None, 0}:
-            follow.stop(pid, follow.born(pid))
+        was, note = self.state(), self.notes / "pid"
+        follow.stop(was.get("pid"), was.get("born"))
+        with contextlib.suppress(OSError, ValueError):  # no app wrote its number
+            pid, when = int(note.read_text()), follow.born(int(note.read_text()))
+            if not lock.gone(f"pid {pid}", note.stat().st_mtime):  # else the number may be another program's by now
+                follow.stop(pid, when)
         for _ in range(50):  # Windows holds the folder of a program for a moment
             for at in self.dir.glob("my shop/.git/**/*"):  # git writes its objects read-only, which Windows does not delete
                 with contextlib.suppress(OSError):
@@ -231,6 +237,30 @@ class App(unittest.TestCase):
         self.commit(src__broken=None), self.merged()  # what still runs is right again
         self.assertEqual((self.page(), self.state()["word"], len(self.starts())), ("one", "skip", 3))
 
+    def test_no_password_of_its_log_goes_on(self):
+        """`status` and the coordinator's message show the last line up to its sign 160: a password that lies across it is hidden before the cut."""
+        for name, line in (("in an address", "x" * 130 + " postgres://shop:%s@db/shop is away" % "Zebr1aGnu4Okapi7Zebr1aGnu4Okapi7"), ("by its name", "DB_PASSWORD=Zebr1aGnu4")):
+            with self.subTest(name):
+                self.put("up.py", f"print({line!r}); raise SystemExit(3)")
+                self.say(up=f"{PY} up.py")
+                self.assertNotIn("Zebr", self.call("run", code=1))
+                said = self.call("status", code=1)
+                self.assertRegex(said, f"`up` ended with 3: {line[:12]}.*; http://127.0.0.1:{self.port}/health does not answer 200 now")  # what follows it stays
+                self.assertIn("Zebr1a", (self.out / "up.log").read_text(encoding="utf-8"))  # the app's own file stays as it is
+                for file in ("state.json", "app.log"):
+                    self.assertNotIn("Zebr", (self.out / file).read_text(encoding="utf-8"))
+                self.assertNotIn("Zebr", said)
+                old = json.loads((self.out / "state.json").read_text(encoding="utf-8"))  # as an older kit left it
+                (self.out / "state.json").write_text(json.dumps({**old, "tail": [line], "why": f"cannot start {line}"}), encoding="utf-8")
+                self.assertNotIn("Zebr", self.call("status", code=1) + str(self.state()))
+        self.put("up.py", "print('a=' + 'y' * 70000 + ' token=Zebr1aGnu4' + 'x' * 65520); raise SystemExit(3)")  # what is read begins in the middle of a line
+        self.commit()
+        self.assertNotIn("Gnu4", self.call("run", code=1) + self.call("status", code=1))
+        self.say(up=f"{PY} up.py", url=f"http://shop:{'Zebr1aGnu4'}@127.0.0.1:{self.port}")
+        said = self.call("run", code=1) + self.call("status", code=1)
+        self.assertIn("/health does not answer 200 now", said)
+        self.assertNotIn("Zebr", said)
+
     def test_what_answered_before_is_never_taken_for_the_app(self):
         other = subprocess.Popen([sys.executable, "-I", self.top / "serve.py", self.notes, str(self.port)])
         self.addCleanup(lambda: (other.kill(), other.wait()))
@@ -336,9 +366,19 @@ class App(unittest.TestCase):
         self.commit(a="newer"), self.call("kick")
         self.until(lambda: self.note("tries") == "xxx" and not follow.held(self.place))
 
+    def test_settings_that_no_commit_holds(self):
+        """In a real project they lie in the hidden folder, so git names no change of them; it counts all the same."""
+        self.version("one"), self.merged()
+        for name, up, starts, word in (("as they were", self.stays, 1, "skip"), ("another way to start", f"{self.stays} ", 2, "ok"), ("one that fails", f'{PY} -c "raise SystemExit(1)"', 2, "fail"),
+                                       ("the same, not tried again", f'{PY} -c "raise SystemExit(1)"', 2, "fail"), ("mended", self.stays, 3, "ok")):
+            with self.subTest(name):
+                self.put(".kit/app.json", json.dumps({"follows": True, "url": f"http://127.0.0.1:{self.port}", "answers": "/health", "up": up}))
+                self.merged(code=int(word == "fail"))
+                self.assertEqual((len(self.starts()), self.state()["word"]), (starts, word))
+
     def test_the_app_tells_its_own_version(self):
         conf = {"up": self.stays, "version": "/commit"}
-        self.say(**conf), self.commit(docs__a="x")
+        self.say(**conf), self.commit(src__a="x")
         one = self.version("one")
         self.merged()
         self.assertIn(f"app: ok {one[:8]}", self.call("status"))
@@ -588,6 +628,10 @@ class App(unittest.TestCase):
                 self.put(".kit/app.json", "{" if conf is None else json.dumps(conf))
                 for name in ("kick", "run", "status"):
                     self.assertRegex(self.call(name, code=1), rf"gate: .*app\.json.*{said}.*; fix: ")
+        for wrong in ("http://127.0.0.1:3000/x?token=Zebr1aGnu4", "http://shop:%s@127.0.0.1:3000/x" % "Zebr1aGnu4", "Zebr1aGnu4" * 500):
+            with self.subTest(wrong[:40]):  # what stands there may be a key, and goes into a chat
+                self.put(".kit/app.json", json.dumps({"up": "x", "url": wrong}))
+                self.assertNotIn("Zebr", self.call("status", code=1))
         self.assertEqual(self.starts(), [])
 
     def test_may_a_merge_go_without_the_walk(self):
@@ -603,10 +647,11 @@ class App(unittest.TestCase):
     def test_which_files_never_change_the_app(self):
         some, ours = ["docs/a.md", "tools/kit/kit.py", ".kit/ci.json", ".opencode/agents/x.md", "src/read.md"], [*follow.IDLE]
         for patterns, changed, want in ((ours, some, True), (ours, [*some, "src/a.py"], False), (ours, [], False), (ours, ["docs2/a.py"], False),
-                                        (ours, [".kit/app.json"], False), (["web/VERSION", "tests/**"], ["web/VERSION", "tests/a/b.py"], True),
-                                        (["web/VERSION"], ["web/VERSIONS"], False), ([], ["a.md"], False)):
+                                        (["web/VERSION", "tests/**"], ["web/VERSION", "tests/a/b.py"], True),
+                                        (["web/VERSION"], ["web/VERSIONS"], False), ([], ["a.md"], False),
+                                        (["web/[id]/*.txt"], ["web/[id]/a.txt"], True), (["web/[id]/*.txt"], ["web/i/a.txt"], False)):
             with self.subTest(patterns=patterns, changed=changed):
-                self.assertEqual(follow.idle(changed, patterns, ".kit/app.json"), want)
+                self.assertEqual(follow.idle(changed, patterns), want)
 
     def test_no_port_of_anybody_s_app(self):
         """Tests ask the system for a free one; a fixed number is the port of an app that somebody has open."""

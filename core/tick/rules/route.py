@@ -19,7 +19,7 @@ def look(batches, engine, now):
         if x["review"] and x["review"]["verdict"] == "changes":
             due[f"changes:{x['review']['n']}"] = f"CHANGES NEEDED. Read {common.work() / x['id'] / x['review']['file']}"
         if x["state"] == "conflict":
-            due[f"conflict:{x['conflict']['main'][:8]}"] = f"CONFLICT with main in {', '.join(x['conflict']['files'])}. Run git merge main in your lane"
+            due[f"conflict:{x['conflict']['main'][:8]}"] = f"CONFLICT with main in {', '.join(map(facts.plain, x['conflict']['files']))}. Run git merge main in your lane"
         for kind, text in due.items():
             text = f"Batch {x['id']}, head {x['head'][:8]}: {text}{end}"
             out.append({"key": f"route:{x['id']}:{x['mark']}:{kind}", "what": f"{kind.split(':')[0]} sent to the builder",

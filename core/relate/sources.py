@@ -3,13 +3,13 @@ modules of `kmap/modules.md`, and the jobs in `.work/<id>/`."""
 import fnmatch
 import re
 
+from plan.decisions import cited
 from relate.graph import BY_HAND, TICK
 
 TITLE = re.compile(r"^#\s+(.+?)\s*$")
 HEAD = re.compile(r"^(Status|Depends on|Same files as|Fit|Tech|Links):\s*(.*?)\s*$")
 TITLE_IDS = re.compile(r"\s*\((?:`[^`]+`[,;\s]*(?:and\s+)?)+\)\s*$")  # a spec's title ends (`a`, `b`)
 ID = re.compile(r"(?:(?:spec|mod|dec|area|feat|job):)?[a-z0-9][a-z0-9-]*")
-CITE = re.compile(r"\b(?:decisions?|DECISIONS)\s+#?(\d+(?:\s*(?:,|and|or|&|to)\s*#?\d+)*)|\bD(\d{3})\b", re.I)
 AMENDS = re.compile(r"\b(?:amends|replaces|supersedes)\s+(?:decision\s+)?#?(\d+)", re.I)
 GONE = re.compile(r"^\s*(?:\*\*)?\s*→\s*(\d+)")  # a decision's row that starts `→ 12` is replaced by 12
 ENTRY = re.compile(r"^### (\d{4}-\d\d-\d\d) \S+ · ([\w-]+) · (\w{7,40})$", re.M)  # of MERGES.md
@@ -20,16 +20,6 @@ UNDER = 300  # files of a folder that one row of the code map names
 
 def ids(text):
     return [t for t in TICK.findall(text) if ID.fullmatch(t)]
-
-
-def cited(line):
-    """The decisions a line names: "decision 12", "decisions 3, 4 and 7", "365 to 372", "D382"."""
-    for m in CITE.finditer(line):
-        if m[2]:
-            yield str(int(m[2]))
-            continue
-        for a, b in re.findall(r"(\d+)(?:\s*to\s*#?(\d+))?", m[1]):
-            yield from map(str, range(int(a), int(b) + 1)) if b and 0 < int(b) - int(a) <= 20 else filter(None, (a, b))
 
 
 def tables(text):
@@ -202,7 +192,7 @@ class Docs:
                     self.g.edge(sid, "touches-file", f"file:{f}", f"{path}:{i}")
                 elif body and f"spec:{t}" in self.g.nodes:
                     self.g.edge(sid, "mentions", f"spec:{t}", f"{path}:{i}")
-            for d in cited(line) if body else ():
+            for d in sorted(cited(line)) if body else ():
                 self.g.edge(sid, "cites", f"dec:{d}", f"{path}:{i}")
 
     def questions(self):

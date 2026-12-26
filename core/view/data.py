@@ -6,9 +6,10 @@ from find.mask import mask
 from view import now as page
 
 FORM = 1                                                    # one more when a field goes or means something else; a new field changes nothing
-CODE = {"id", "batch", "key", "red"}                        # ids of the kit and of git, never words of anybody's
+CODE = {"id", "batch", "key", "red", "by", "chat"}          # ids of the kit and of git, never words of anybody's
 JOB = ("id", "title", "goal", "state", "since", "who", "why", "testing", "reviewing", "held", "expected", "merged_at", "after_error", "unreviewed", "untested")
-QUESTION = ("n", "batch", "title", "ask", "pick", "others", "stands", "at", "until", "answer", "why")
+QUESTION = ("n", "batch", "title", "ask", "pick", "others", "stands", "at", "until", "answer", "why",
+            "by", "asked", "answers", "holds", "open", "again", "say")
 MAIN = ("red", "running", "lost", "ship_error", "stop", "behind", "ready", "unshipped")
 
 
@@ -32,9 +33,33 @@ def data(f):
     return {"form": FORM, "at": f["now"], "jobs": [job(b) for b in f["batches"]],
             "questions": [{k: a.get(k) for k in QUESTION} for a in (*f["asks"], *f["went_on"], *f["lost"])],
             "waits": [{"key": key, "text": page.unmarked(text)} for key, _, text in page.waits(f)],
-            "main": _main(f["main"]),
+            "main": _main(f["main"]), "chat": f.get("chat"), "folder": f.get("folder"),
             "at_work": [{k: x[k] for k in ("role", "topic", "since")} for x in f["at_hand"]] if f["at_hand_known"] else None,
             "trouble": f["trouble"], "whole": not f["partial"]}
+
+
+def told(x):
+    """The same facts in words, out of the file itself: `kit view --print`, for an agent and for who has no window of OpenCode."""
+    def clock(at):
+        return at[11:16] if at else "?"
+
+    def part(name, rows):
+        return [f"{name} ({len(rows)})", *("\n   ".join(row) for row in rows)]
+
+    def waiting(one):
+        q = asked.get(one["key"])
+        if not q:
+            return [one["text"]]
+        stands = "It is not done until the owner answers" if page.undone(q) else (f"The work waits until {clock(q['until'])}, then goes on" if q["until"] else "The work goes on") + f" with \"{q['pick']}\""
+        about = f' (about "{q["title"]}")' if q["title"] else ""
+        return [f"{q['n']}. {q['ask']}{about} asked {clock(q['asked'])}", *page.block(q, stands)]
+    asked = {f"question:{q['n']}": q for q in x["questions"] if q["stands"] == "open"}
+    at_work = [[f"{one['role']} {one['topic'] or ''}".strip() + f", since {clock(one['since'])}"] for one in x["at_work"] or []]
+    return "\n".join([f"read {clock(x['at'])}", *part("ON YOU", [waiting(one) for one in x["waits"]]), *([] if x["whole"] else ["maybe more: a record cannot be read"]),
+                      *part("TO TRY", [[f"{j['title']}: {j['try']}"] for j in x["jobs"] if j["merged_at"] and j["try"]]),
+                      *(part("AT WORK", at_work) if x["at_work"] is not None else ["AT WORK (nobody knows)"]),
+                      *part("JOBS THAT WAIT", [[f"{j['title']}: {j['wait'] or j['why']}"] for j in x["jobs"] if not j["merged_at"] and (j["wait"] or j["why"])]),
+                      *part("STUCK", [[t] for t in x["trouble"]])])
 
 
 def _plain(x, key=None):

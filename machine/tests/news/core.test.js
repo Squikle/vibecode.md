@@ -201,14 +201,16 @@ test("parseStore: bad / missing JSON -> empty defaults, ok flag false", () => {
 test("footer + sidebar text", () => {
   const items = applyMarkers({}, parseMarkers("📌 [w] waits on you: approve\n📌 [b] bug: crash"), meta(), T0).items
   assert.equal(footerText({}, {}), "")
-  assert.equal(footerText(items, {}), "📌 1 waits on you") // the bug is FYI: not counted
+  assert.equal(footerText(items, {}), " 1 /todo") // the bug is FYI: not counted
   const lines = sidebarLines(items, {}, 5)
   assert.deepEqual(lines, ["📌 Todo: 1 waits on you", "🟠 [w]", "  approve", "FYI: 1 bug (/todo)"])
   const many = applyMarkers({}, parseMarkers([1, 2, 3, 4, 5, 6, 7].map((n) => `📌 [n${n}] waits on you: x`).join("\n")), meta(), T0).items
   assert.equal(sidebarLines(many, {}, 5).at(-1), "… +2 more (/todo)")
   // only FYI left: no count anywhere, the footer stays clickable
   const fyi = applyMarkers({}, parseMarkers("📌 [b] bug: crash\n📌 [n] news: a\n📌 [m] news: b"), meta(), T0).items
-  assert.equal(footerText(fyi, {}), "📌 FYI")
+  assert.equal(footerText(fyi, {}), "FYI     ")
+  const lots = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`w${i}`, { tag: `w${i}`, kind: "waits on you", text: "x" }]))
+  assert.deepEqual([1, 9, 10, 99].map((n) => footerText(lots(n), {}).length), [8, 8, 8, 8]) // its neighbours stay where they are
   assert.deepEqual(sidebarLines(fyi, {}, 5), ["📌 Todo: nothing waits on you", "FYI: 1 bug, 2 news (/todo)"])
   assert.deepEqual(sidebarLines({}, {}, 5), ["📌 Todo: none open"])
 })

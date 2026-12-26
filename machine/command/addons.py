@@ -14,7 +14,7 @@ if sys.version_info < (3, 10):
     print(f"needs Python 3.10 or later, found {sys.version.split()[0]}: run it with python3", file=sys.stderr)
     sys.exit(2)
 
-import hashlib, importlib.util, json, os, pathlib, shlex, subprocess
+import hashlib, importlib.util, json, os, pathlib, re, shlex, subprocess
 
 _spec = importlib.util.spec_from_file_location("where", pathlib.Path(__file__).with_name("home.py"))
 where = importlib.util.module_from_spec(_spec)
@@ -23,6 +23,7 @@ copies = where.load("copies")
 
 ADDONS = {  # name: (its place in machine/ and in the config folder, what it does, what is left to do by hand)
     "news": ("plugins/news", "/todo: what waits on you, as a list with a count in the footer", ""),
+    "now": ("plugins/now", "a pop-up by the command NAME in its tui.js: what waits on you, the links you were given, which chats work, wait or are quiet, live, without a model", ""),
     "pacer": ("plugins/pacer", "/pacer: the limits, and wake-ups of a busy chat go out as one call", "off until you type `/pacer`"),
     "prompt-polish": ("plugins/prompt-polish", "/polish: typos fixed and translated before the main model reads it",
                       "set POLISH_MODEL and ONLY_PROVIDERS at the top of its index.js"),
@@ -38,20 +39,21 @@ class Refused(Exception):
     """Why nothing was done."""
 
 
-def run(cmd: list) -> subprocess.CompletedProcess:
+def run(cmd: list, env=None) -> subprocess.CompletedProcess:
     """The one seam to OpenCode."""
-    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=env)
 
 
 def api(method: str, path: str, body=None):
     try:
-        exe = where.load("oc_cli").opencode()
+        oc_cli = where.load("oc_cli")
+        cmd, env = oc_cli.api(exe) if (exe := oc_cli.opencode()) else ([], None)
     except SystemExit as e:
         raise Refused(str(e)) from None
     if not exe or exe.lower().endswith((".cmd", ".bat")):  # a batch file would lose the quotes of the body
         raise Refused(f"no OpenCode program to ask on PATH ({exe or 'none'})")
     try:
-        done = run([exe, "api", method, path, *([] if body is None else ["-d", json.dumps(body)])])
+        done = run([*cmd, method, path, *([] if body is None else ["-d", json.dumps(body)])], env)
         out = json.loads(done.stdout.strip() or "{}")
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         raise Refused(f"OpenCode does not answer: {e}") from None
@@ -73,10 +75,19 @@ def data_folder() -> pathlib.Path:
 
 
 def timer_on(config: pathlib.Path) -> str:
-    if there := timers():
-        return f"its timer is there already (`{there[0].get('name')}`): left as it is"
     call = [sys.executable, "-I", "-X", "utf8", str(config / "scripts/metrics/metrics.py"), "--page", str(data_folder() / "metrics.md")]
-    line = "& " + " ".join("'" + x.replace("'", "''") + "'" for x in call) if os.name == "nt" else shlex.join(call)
+    line = shlex.join(call)
+    if os.name == "nt":  # as `_line` of core/engine/opencode.py: PowerShell and Git's bash both read it
+        call = [x.replace("\\", "/") for x in call]
+        line = "& " + " ".join("'" + x.replace("'", "''") + "'" for x in call)
+        if not re.search('[$`"\u201c-\u201f]', line):
+            plain = re.fullmatch(r"[\w./:-]+", call[0], re.A)
+            line = " ".join([call[0], *(f'"{x}"' for x in call[1:])]) if plain else f'powershell -NoProfile -NonInteractive -Command "{line}"'
+    if there := timers():
+        if there[0].get("name") == TIMER and (there[0].get("action") or {}).get("command") != line:
+            api("PATCH", f"{AUTO}/{there[0]['id']}", {"action": {"type": "shell", "command": line}})
+            return "its timer is there already, with an older line: that one is renewed"
+        return f"its timer is there already (`{there[0].get('name')}`): left as it is"
     sid = "ses_kit" + hashlib.sha256(f"{config.as_posix()}|metrics".encode()).hexdigest()[:24]
     api("POST", "/api/session", {"id": sid, "title": TIMER, "location": {"directory": str(config)},
                                  "metadata": {"kit": {"role": "timer"}},

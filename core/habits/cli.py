@@ -13,7 +13,7 @@ a line is for the coordinator to propose and for the owner to say.
   kit habits refusals                  rules that refuse, and how often the same was passed within 15 minutes: a wrong rule
   kit habits doubt [--top 10]          code that two builders or more doubted, as a job for the architect
   kit habits reads [--role <role>]     what a job of each role reads, by kind and size
-  kit habits chat <id>                 where the tokens of one chat went
+  kit habits chat <id> [--finds]       where the tokens of one chat went; --finds: only what costs less, or `none`
 
 Each takes --since: 3d, 12h, 90m (before now), 2026-12-01 or 2026-12-01T10:30."""
 WORDS = ("routines", "refusals", "doubt", "reads", "chat")
@@ -38,13 +38,14 @@ def main(argv, now=None):
     args.add_argument("--top", type=_count, default=10)
     args.add_argument("--role")
     args.add_argument("--all", action="store_true")
+    args.add_argument("--finds", action="store_true")
     args.add_argument("-h", "--help", action="store_true")
     got, now = args.parse_args(argv[1:]), now or time.time()
     if got.help:
         print(HELP)
         return 0
     for bad, why in (((got.word == "chat") != bool(got.id), "an id goes with `chat`, and `chat` with an id"), (got.role and got.word != "reads", "--role goes with `reads`"),
-                     (got.all and got.word, "--all goes with `kit habits` alone")):
+                     (got.all and got.word, "--all goes with `kit habits` alone"), (got.finds and got.word != "chat", "--finds goes with `chat`")):
         if bad:
             common.refuse(why, "kit habits --help", 2)
     from tally.read import moment
@@ -59,7 +60,7 @@ def main(argv, now=None):
         return doubt.doubt(since, got.top)
     if got.word in ("reads", "chat"):
         from habits import chat
-        return chat.chat(got.id) if got.word == "chat" else chat.reads(since, got.role, got.top)
+        return chat.chat(got.id, got.finds) if got.word == "chat" else chat.reads(since, got.role, got.top)
     from habits import look
     return look.look(since, now, got.all)
 

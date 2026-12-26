@@ -66,7 +66,7 @@ def parse_junit(paths: list[Path]) -> dict:
         for case in root.iter("testcase"):
             bad = case.find("failure") if case.find("failure") is not None else case.find("error")
             if bad is not None:
-                text = (bad.get("message") or bad.text or "").strip().splitlines()
+                text = core.hide(bad.get("message") or bad.text or "").strip().splitlines()
                 out["failed"] += 1
                 red = {"id": f"{case.get('classname', '')}::{case.get('name', '')}", "name": case.get("name", ""),
                        "classname": case.get("classname", ""), "file": case.get("file", ""),
@@ -241,7 +241,7 @@ def run_part(part: dict, config: dict, tree: Path, logs: Path, sha: str) -> dict
             pushed = core.run([*core.PUSH, "-f", r["git"], f"{sha}:refs/heads/ci/{sha[:8]}"],
                               cwd=config["main"], env=core.git_env(), timeout=core.GIT_NET_S)
             if pushed.returncode != 0:
-                return {**got, "error": f"push to the remote failed: {(pushed.stderr or '').strip()[:150]}", "rc": pushed.returncode,
+                return {**got, "error": f"push to the remote failed: {core.hide(pushed.stderr or '').strip()[:150]}", "rc": pushed.returncode,
                         "unsent": True}
         # an ordered part (`order_part`): one run per group of files, the likeliest red first; else the one `cmd`
         cmds = ([part["files_cmd"].replace("{files}", " ".join(fs)) for fs in part["runs"]]

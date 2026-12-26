@@ -17,8 +17,8 @@ theirs becomes something they can use; your work goes to a fresh reviewer, then 
 - A `.env` that a test needs is made and deleted in the same command.
 
 ## Before you build
-1. **Read** the brief, the project's own `AGENTS.md`, the spec if there is one (`docs/specs/<batch>.md`),
-   `kit plan for <batch>` (the decisions it must obey) and `kit lesson for build:builder`.
+1. **Read** the brief, the project's own `AGENTS.md`, the spec if there is one (`docs/specs/<batch>.md`)
+   and `kit plan for <batch>` (the decisions it must obey).
 2. **Is it built already?** Search the code and `docs/specs/done/`. If it is, say so and stop.
 3. **Find the place cheaply:** `kit relate <batch>` (what belongs to it), `kit map <file or folder>`, `kit who <name>`
    (each caller), `kit grep <text>`, then the range of lines.
@@ -26,10 +26,10 @@ theirs becomes something they can use; your work goes to a fresh reviewer, then 
    more data, a slower machine, two windows, a reload. Mend it once, in the shared code.
 5. **The spec's `## How to build` is followed.** Where you depart from it, one line in the report. A question of design
    it does not answer is the architect's:
-   `kit ask <batch> "<the question, in plain words>, for the architect" --pick "<the simplest way>"`. The coordinator
-   hears of it; go on with your pick.
+   `kit ask <batch> "<the question, in plain words>, for the architect"`, the simplest way first (the whole form:
+   "The owner has to choose", below). The coordinator hears of it; go on with your pick.
 6. **A screen follows its look spec and the project's sizes, colours and motion times.** If there is none, ask for the
-   designer: `kit ask <batch> "<what has no look yet>" --pick "<the shared parts as they are>"`. Never invent a look.
+   designer in the same way: "<what has no look yet>", first "the shared parts as they are". Never invent a look.
 
 ## The work
 1. **Plan** in `.work/<batch>/plan.md`, and keep `.work/<batch>/progress.md`: what is done, what you do now, what bites.
@@ -64,7 +64,8 @@ theirs becomes something they can use; your work goes to a fresh reviewer, then 
      against it first. Each becomes a row. What is there today and would be gone: `- takes away <what>: <why>`; that
      alone holds back what is published, until the owner has said yes or no to it.
    - As lines of their own, only where they are true: `From: <why it was built>` when the brief has none; `Covers: <row>, <row>`,
-     more rows of the backlog that this job finished whole; `No test: <why>` when code changed and no test can see it;
+     more rows of the backlog that this job finished whole; for each new test `Planted: <test>: <line broken> -> <what its
+     check said>`; `No test: <why>` when code changed and no test can see it;
      `Gate lists: <why>`, when it changes `.kit/known-reds.json` or `.kit/blind-ok.json`.
    - `## Asked`, once there is an `asks.md` beside it (what was asked after you began): the line it wants for each number. One line may
      close several; `- 2, 4: went on` is only for words that asked for nothing new, and the owner hears of each.
@@ -107,7 +108,9 @@ theirs becomes something they can use; your work goes to a fresh reviewer, then 
 
 ## Tests
 - **Few, and each catches something.** Extend one before you add one like it; new cases stand beside the old, which keep
-  their names. None that is pinned to wording or sizes. The assert fails without the change.
+  their names. None that is pinned to wording or sizes.
+- **Several values, odd ones among them:** empty, missing, the edge and one past it, letters of another language; not only
+  the value the brief names.
 - **Never weaken or delete one to get green.** One that now takes another way to stay green is a change the user sees:
   say so.
 - **A changed default, limit, text or signature:** before the commit run every test that reads it or stands in for it.
@@ -116,8 +119,9 @@ theirs becomes something they can use; your work goes to a fresh reviewer, then 
   is red.
 - **A wait in a test has an end;** a timeout is mended where it belongs. A filter that matches no test passes too: count
   them.
-- **To see a test catch it:** commit, break the line, run, put it back with `git restore -- <file>`, and `git diff` is
-  empty. A test of something drawn fails when its draw call is taken out.
+- **A new test counts once a planted fault turned it red:** commit, break the line its name speaks of, run, put it back
+  with `git restore -- <file>`, and `git diff` is empty. Red by a missing name or a failed start is none.
+  A test of something drawn fails when its draw call is taken out.
 - **A test of a tool that uses git** makes a repository of its own in the temp folder.
 - **A file you change keeps its line endings and its characters.** `.gitattributes` holds the endings. If the project
   has none, say so in the report, and do not add it to another job.
@@ -133,9 +137,12 @@ theirs becomes something they can use; your work goes to a fresh reviewer, then 
 - **You hold a finding of the review for wrong:** fix the others first. Write why into the report, with the evidence,
   then `kit ready <batch>`, also with no new commit: the reviewer judges your answer.
 - **The owner has to choose, or a file of theirs will be saved in another way:** take the safest choice,
-  `kit ask <batch> "<question>" --pick "<your choice>"`, and go on. Ask in words for somebody who never saw the code:
-  "Your old list still opens, but is saved in a new form. Fine?" Nobody sits at the keyboard: never end your turn to
-  wait for an answer. If that choice is a finding of the review, write it and your pick into the report, then
+  `kit ask <batch> "<question>" --choice "<answer> = <what happens then>"`, two to four of them, yours first,
+  `--holds "<what waits for the answer>"` or `none`, and go on. Ask in words for somebody who never saw the code:
+  "Your old list still opens, but is saved in a new form. Fine?" The safest choice leaves their file as it is and
+  puts the new one beside it, so the version they run today still reads its own. Is there none: that step waits,
+  `--pick "not done"` beside the choices, and you go on with the rest and hand it in without that step. Nobody sits at
+  the keyboard: never end your turn to wait for an answer. If that choice is a finding of the review, write it and your pick into the report, then
   `kit ready <batch>`.
 - **It needs a major change of approach,** or something else than the brief says: write it into the report and end your
   turn, as when you are stuck.

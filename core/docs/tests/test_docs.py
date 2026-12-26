@@ -358,6 +358,15 @@ class Settings(World):
         with self.assertRaises(common.Refused):
             self.docs("settings", "zebra")
 
+    def test_of_a_plug_ins_web_address_only_the_host_is_shown(self):
+        """A part of it may be a key, and no pattern knows a plain word for one."""
+        for value in (["his-plugin", "https://cdn.example/blue-otter/p.js"], "https://cdn.example/blue-otter/p.js", [{"package": "https://cdn.example/blue-otter/p.js"}]):
+            with self.subTest(value):
+                self.commit(**{"a.md": "a\n", ".kit/kit.json": json.dumps({"let_in": value})})
+                said = self.docs("settings", "let_in")
+                self.assertIn("a web address at cdn.example", said)
+                self.assertEqual(("blue-otter" in said, "his-plugin" in said), (False, "his-plugin" in value))
+
 
 if __name__ == "__main__":
     unittest.main()

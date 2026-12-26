@@ -1,6 +1,7 @@
 """`kit ask`: a question to the owner that stops nobody.
 
-The asker names the choice it took and goes on; `Now.md` shows the question. `kit ask done` closes it, and brings other
+The asker names the choice it took and goes on; `Now.md` shows the question. It says itself what each answer does and what waits
+for it, as the owner answers where it stands, without reading more. `kit ask done` closes it, and brings other
 words back to the session that asked. `.work/kit/asks.json` holds them all, closed ones too: nobody takes one out, as the next number is counted from them.
 """
 import argparse
@@ -10,17 +11,24 @@ import os
 import re
 import sys
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import common
 from branch import asks as asked, state
 from roles import roles
-from view.now import stamp, undone, urgency, when
+from view.now import block, stamp, undone, urgency, when
 
-HOW = ('kit ask <batch|-> "<question>" --pick "<the choice you took>" (where no choice is safe: --pick "not done"), '
-       'or two to four times --choice "<text>" with your own first; --wait <minutes>: you go on after that, not before. '
+EXAMPLE = ('kit ask - "May I delete the log files of last year?" --choice "Keep them = nothing changes, they take 2 GB" '
+           '--choice "Delete them = 2 GB are free, and they cannot come back" --holds "none"')
+SAFE = 'where no choice is safe: --pick "not done" beside the choices; where they may name something themselves: --own "<what they name> = <what happens then>", which counts as one, and is enough alone beside "not done"'
+HOW = (f'kit ask <batch|-> "<question>", two to four times --choice "<answer> = <what happens then>" with the one you took first ({SAFE}), '
+       '--holds "<what waits for the answer>" or none. --open <page or address>: more to read, for who wants it. --wait <minutes>: you go on after that, not before. '
+       'kit ask --again <n> "<the question in other words>" with all of these, what was taken still first: it was not understood. '
        'kit ask open; kit ask log [all]; kit ask done <n> [--words "<the owner\'s words>" | --job <the job that has words which reached nobody, or - for none>]')
 INNER = re.compile(r"\bthe owner\b(?! of)|^owner\b|\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b", re.I)
-LONGEST = {"question": 160, "pick": 60}   # what `Now.md` shows; a question cut short cannot be answered
+LONGEST = {"question": 160, "pick": 60, "effect": 120, "holds": 120}    # what `Now.md` shows; a question cut short cannot be answered
+SHUT = "opencode.json wants something that can start programs, so no chat starts. See it and say yes or no: type `vibecode` in the project's folder."
+TYPED = 24                                # a longer answer is not typed as it stands
 LOGGED = 20                               # questions `kit ask log` shows
 CHOICES, LONGEST_WAIT = (2, 4), 24 * 60    # a pop-up shows no more; who waits longer than a day has ended by then
 
@@ -45,12 +53,15 @@ def main(argv):
         one.add_argument("--words")
         one.add_argument("--job")
     else:
-        args.add_argument("batch")
-        args.add_argument("question")
+        args.add_argument("words", nargs="*")
+        args.add_argument("--again", type=int)
+        args.add_argument("--holds")
+        args.add_argument("--open")
         args.add_argument("--pick")
         args.add_argument("--choice", action="append", default=[])
+        args.add_argument("--own")
         args.add_argument("--wait", type=int)
-    got = args.parse_args(argv[2:] if closing else argv[1:])
+    got = args.parse_args(argv[2:]) if closing else args.parse_intermixed_args(argv[1:])
     me = os.environ.get("OPENCODE_SESSION_ID") or None
     reached = True
     if closing:
@@ -59,33 +70,69 @@ def main(argv):
         reached, says = taken_over(got.n, got.job) if got.job else done(got.n, (got.words or "").strip(), me)
         print(f"{'ANSWERED' if reached else 'NOT DELIVERED'} {got.n}: {says}")
     else:
-        batch, says = None if got.batch == "-" else got.batch, _line(got.question)
-        pick, choices = _choices(got.pick, got.choice)
-        until = _until(got.wait, pick)
-        n = add(batch, says, pick, me, choices, until)
-        _tell(n, batch, says, pick, me, choices, until)
+        if len(got.words) != (2 if got.again is None else 1):
+            common.refuse(f"{len(got.words)} words that are no option", HOW, 2)
+        batch, says = None if got.words[0] == "-" or got.again is not None else got.words[0], _line(got.words[-1])
+        pick, more = _choices(got.pick, got.choice, got.holds, got.own)
+        more["open"], until = _link(got.open), _until(got.wait, pick)
+        n = add(batch, says, pick, me, until=until, again=got.again, **more)
+        _tell(n, me)
         print(f"ASKED {n}" + (f"\nUntil {until[11:16]} do nothing that depends on it. The answer comes into this chat; none by then: go on with \"{pick}\"." if until else "") +
-              f"\nIf the owner answers here in this chat: kit ask done {n} --words \"<their words>\"")
+              f"\nIf the owner answers here in this chat, you run: kit ask done {n} --words \"<their words>\"")
     if not os.environ.get("KIT_TICK"):                      # the page shows it now, not at the next 5 minutes
         common.detach([*common.kit_cmd(), "tick", "once"], cwd=common.home())
     return 0 if reached else 1
 
 
-def _choices(pick, choices):
-    """(the choice that was taken, all of them with that one first)"""
-    pick, choices = _line(pick or ""), list(dict.fromkeys(_line(x) for x in choices))
-    if not choices:
-        return pick, []
-    pick = pick or choices[0]
-    if pick not in choices:
+def _choices(pick, given, holds, own=None):
+    """(the choice that was taken, what else the question has to say): all choices with that one first, what each does, what waits.
+    `own`: what the owner may name without a list, the last choice and never the one that was taken."""
+    def no(why):
+        common.refuse(why, f"say it whole ({SAFE}), like this: {EXAMPLE}", 2)
+    pick, holds, effects = _line(pick or ""), _line(holds or ""), {}
+    for option, text in (*(("--choice", _line(x)) for x in given), *([("--own", _line(own))] if own is not None else [])):
+        answer, _, then = text.partition(" = ")
+        if not answer or not then:
+            no(f"{option} \"{text}\" does not say what happens then")
+        if option == "--own" and answer in effects:
+            no(f"--own \"{answer}\" is a choice already")
+        effects.setdefault(answer, then)
+    own, least = (None, CHOICES[0]) if own is None else (answer, 1 if undone({"pick": pick}) else CHOICES[0])
+    if not least <= len(effects) <= CHOICES[1]:
+        no(f"{len(effects)} choices, {CHOICES[0]} to {CHOICES[1]} can be shown" + ": the likeliest three, and --own for what else they may say" * (len(effects) > CHOICES[1]))
+    if not holds:
+        no("nothing says what waits for the answer")
+    pick = pick or next(iter(effects))
+    if pick not in effects and not undone({"pick": pick}) or pick == own:
         common.refuse(f"--pick \"{pick}\" is none of the choices", "leave --pick out: the first --choice is the one you take", 2)
-    if not CHOICES[0] <= len(choices) <= CHOICES[1]:
-        common.refuse(f"{len(choices)} choices, {CHOICES[0]} to {CHOICES[1]} can be shown", "name the ones that differ for the owner; the others belong in your report", 2)
-    if "" in choices:
-        common.refuse("a choice is empty", "say in each --choice what is done then", 2)
-    if long := next((x for x in choices if len(x) > LONGEST["pick"]), None):
-        common.refuse(f"a choice has {len(long)} characters, the page shows {LONGEST['pick']}", "say it shorter; the details belong in your report", 2)
-    return pick, [pick, *(x for x in choices if x != pick)]
+    for name, kind, texts in (("a choice", "pick", effects), ("what a choice does", "effect", effects.values()), ("--holds", "holds", [holds])):
+        for text in texts:
+            _short(name, kind, text)
+            _plain(name, text)
+    return pick, {"choices": sorted(effects, key=lambda x: x != pick), "effects": effects, "holds": "none" if holds.lower() in ("none", "nothing") else holds, "own": own}
+
+
+def _short(name, kind, text):
+    if len(text) > LONGEST[kind]:
+        common.refuse(f"{name} has {len(text)} characters, the page shows {LONGEST[kind]}", "say it shorter; the details belong in your report", 2)
+
+
+def _plain(name, text):
+    if found := _inner(text):
+        common.refuse(f"{name} says \"{found}\", and the owner reads it", "write it to them, as \"you\", in words for somebody who "
+                      "never saw the code: \"Should a city with no weather yet stand last?\"")
+
+
+def _link(to):
+    """Where there is more to read: an address, or a page on this computer in the form of one, so that no sign in its name is read as something else."""
+    if to is None or re.match(r"https?://\S+$", to, re.I):
+        return to
+    if re.match(r"[\\/]{2}", to):
+        common.refuse(f"--open {to} lies on another computer", "a page on this one, or its https address", 2)
+    path = Path(to).resolve()
+    if not path.is_file():
+        common.refuse(f"--open {to}: no such file", "the path of a page that is there, or an https address", 2)
+    return path.as_uri()
 
 
 def _until(minutes, pick):
@@ -98,24 +145,35 @@ def _until(minutes, pick):
     return (datetime.now() + timedelta(minutes=minutes)).isoformat(timespec="seconds")
 
 
-def add(batch, question, pick, by, choices=(), until=None):
-    """Stores the question and gives its number. The same session asking the same again gets the number it had."""
+def add(batch, question, pick, by, choices=(), until=None, again=None, **more):
+    """Stores the question and gives its number. The same session asking the same again gets the number it had. `again`: the number of one
+    that was not understood; whoever says it anew, the answer goes to who asked. `more`: `effects`, `holds`, `open`, `own`."""
     for name, text in (("question", question), ("pick", pick)):
         if not text:
             common.refuse(f"no {name}", HOW, 2)
-        if len(text) > LONGEST[name]:
-            common.refuse(f"the {name} has {len(text)} characters, the page shows {LONGEST[name]}",
-                          "say it shorter; the details belong in your report")
-    if found := _inner(question):
-        common.refuse(f"the question says \"{found}\", and the owner reads it", "write it to them, as \"you\", in words for somebody who "
-                      "never saw the code: \"Should a city with no weather yet stand last?\"")
+        _short(f"the {name}", name, text)
+    _plain("the question", question)
     if batch and not state.of(batch):
-        common.refuse(f"no batch {batch}", 'a question about no batch: kit ask - "<question>" --pick "<choice>"')
+        common.refuse(f"no batch {batch}", 'about no batch: kit ask - "<question>" and the rest as it was')
+    more = {k: x for k, x in more.items() if x}
     with common.lock("asks"):
         asks = _read()
+        if again is not None:
+            a = _open(asks, again)
+            if lost(a):
+                common.refuse(f"question {again} is answered, and the words reached nobody", f"kit ask done {again} --job <the job that has them now, or - for none>")
+            if undone(a) and not undone({"pick": pick}):    # else the page says the work went on
+                common.refuse(f"question {again} stays not done", 'the same command with --pick "not done"', 2)
+            a.pop("own", None)                              # an empty one is not in `more`, and the old one would stay
+            a.update({"ask": question, "pick": pick, "choices": list(choices), "until": until or (None if undone({"pick": pick}) else a.get("until")), "again": (a.get("again") or 0) + 1, **more})
+            if until:
+                a.pop("taken_at", None)
+            common.write(_path(), asks)
+            return again
         for a in asks:
             if (a["batch"], a["by"], a["ask"], a["done"]) == (batch, by, question, False) and not lost(a):
-                a.update({"pick": pick, "choices": list(choices), "until": until or a.get("until")})
+                a.pop("own", None)
+                a.update({"pick": pick, "choices": list(choices), "until": until or a.get("until"), **more})
                 if until:                                   # it waits anew
                     a.pop("taken_at", None)
                 common.write(_path(), asks)
@@ -123,18 +181,46 @@ def add(batch, question, pick, by, choices=(), until=None):
         n = max((a["n"] for a in asks), default=0) + 1      # never used again: a late answer must not meet another question
         common.write(_path(), [*asks, {"n": n, "batch": batch, "by": by, "ask": question, "pick": pick,
                                        "at": datetime.now().isoformat(timespec="seconds"), "answer": None, "done": False,
-                                       **({"choices": list(choices)} if choices else {}), **({"until": until} if until else {})}])
+                                       **({"choices": list(choices)} if choices else {}), **({"until": until} if until else {}), **more}])
     return n
 
 
+def settings():
+    """The settings around the hidden folder keep each chat shut (`unasked` of the engine), so no chat can say it: the page asks, once.
+    The question goes when they no longer do."""
+    if common.engine().unasked():
+        add(None, SHUT, "not done", None, holds="Every chat of this project")
+    else:
+        _change(lambda a: a.get("ask") == SHUT and not a["done"] and (a.update(done=True) or True), "that the settings are settled")
+
+
+def parts(a):
+    """What a question says of itself, for every place that shows it. `answers` and `holds` are None in one from before they were wanted.
+    `say`: what the owner types to answer it. A damaged record breaks nothing here: the page names it, with its number."""
+    pick, all_ = a["pick"], a.get("choices") or []
+    others, effects = [str(x) for x in all_ if x != pick], a.get("effects")
+    typed = [*([] if undone({"pick": str(pick)}) else ["ok"]), *(x.lower() for x in others if len(x) <= TYPED and x != a.get("own")), "and your words"]
+    return {"by": a.get("by"), "asked": stamp(a.get("at")), "answers": [{"answer": x, "does": effects.get(x)} for x in all_] if isinstance(effects, dict) and effects else None,
+            "holds": a.get("holds"), "open": a.get("open"), "again": a.get("again") or 0, "say": [f"{a['n']} {x}" for x in typed]}
+
+
+def _told(a):
+    """`parts` for an agent that asks it: "the name of another project" is no answer, the name is."""
+    says = parts(a)
+    for x in says["answers"] or []:
+        x["does"] = f"{x['does']}{' (in their own words)' * (x['answer'] == a.get('own'))}"
+    return says
+
+
 def open_ones():
-    """All that is open, for one pop-up: a question, what there is to choose, and what holds without an answer."""
+    """All that is open, for one message: a question, what there is to choose, and what holds without an answer."""
     out, known = [], {b["id"]: b for b in state.batches()}
     for a in sorted((a for a in _read() if not a["done"] and not lost(a)), key=lambda a: urgency(a, waits(a, known.get(a["batch"])))):
         b = known.get(a["batch"])
         about = f" (about \"{b['title'] if b else a['batch']}\")" if a["batch"] else ""
-        out.append(f"{a['n']}. {a['ask']}{about}\n   {' | '.join(a.get('choices') or [a['pick']])}\n   {_holds(a, b)}")
-    return "\n".join([*out, "Ask them all in one pop-up, the choices as they stand here, the first one as the one that was taken. "
+        shown = block({"pick": a["pick"], "others": [x for x in a.get("choices") or [] if x != a["pick"]], **_told(a)}, _holds(a, b))
+        out.append("\n   ".join([f"{a['n']}. {a['ask']}{about}", *shown]))
+    return "\n".join([*out, "Ask them all in one message, the choices as they stand here, the first one as the one that was taken, and end your turn. "
                       "Then for each: kit ask done <n> --words \"<the answer>\""] if out else ["No question is open."])
 
 
@@ -283,20 +369,32 @@ def _inner(question):
     return next((i for i in ids if re.search(rf"(?<![\w-]){re.escape(i)}(?![\w-])", question)), None)
 
 
-def _tell(n, batch, question, pick, me, choices=(), until=None):
+def talks_in(engine, chats):
+    """Of these open chats of the owner's the one they wrote to last in the last week, or None. The one that moved last only where they
+    wrote in none: a chat moves by each message that code sends it, so an old one that moved once would get all that follows."""
+    for days in (1, 7) if len(chats) > 1 else ():  # the week only when a day says nothing: a long chat is slow to read
+        since = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+        wrote = {s["id"]: max((m["at"] for m in engine.messages(s["id"], since) if m["who"] == "owner"), default="") for s in chats if s["updated"] >= since}
+        if any(wrote.values()):
+            return max(chats, key=lambda s: wrote.get(s["id"], ""))
+    return max(chats, key=lambda s: s["updated"], default=None)
+
+
+def _tell(n, me):
     """The owner's chat hears of it at once, so its next reply can name it. The page has it in any case: nothing here fails the asker."""
     with contextlib.suppress(Exception):
+        a = _open(_read(), n)
+        batch, question, pick, says = a["batch"], a["ask"], a["pick"], _told(a)
         engine, talks = common.engine(), [name for name, role in roles.table(common.home()).items() if role.get("default")]
-        chats = [s for s in engine.sessions() if s["role"] in talks and not s["ours"] and not s["closed"]]
-        chat = max(chats, key=lambda s: s["updated"])["id"] if chats else None
+        chat = (talks_in(engine, [s for s in engine.sessions() if s["role"] in talks and not s["ours"] and not s["closed"]]) or {}).get("id")
         if chat and chat != me:
             b = state.of(batch) if batch else None
             end = "merged" if b and b["merged"] else b and b["closed"] and b["closed"]["as"]
             about = f" about \"{b['title']}\"{f', which is already {end},' if end else ''}" if b else ""
-            goes, others = _holds({"pick": pick, "until": until, "done": False}), [x for x in choices if x != pick]
-            others = f" Or: {', '.join(others)}." if others else ""
-            engine.send(chat, f"Question {n}{about} waits on the page: \"{question}\" {goes}.{others} Name it to the owner "
-                        "now, as \"you\" and in plain words. More than one open, or one with choices: `kit ask open`, and all of them in one pop-up.", f"asked:{n}:{hashlib.sha256(f'{question}|{pick}'.encode()).hexdigest()[:12]}")
+            does = "".join(f" {x['answer']} = {x['does']}." for x in says["answers"] or [])
+            waits_ = f" Waits for it: {a['holds']}." if a.get("holds") not in (None, "none") else ""
+            engine.send(chat, f"Question {n}{about} waits on the page{', in new words' * bool(says['again'])}: \"{question}\" {_holds(a, b)}.{does}{waits_} Name it to the owner "
+                        "now, as \"you\", with what each answer does. More than one open: `kit ask open`, and all of them in one message.", f"asked:{n}:{hashlib.sha256(f'{question}|{pick}|{does}|{waits_}'.encode()).hexdigest()[:12]}")
 
 
 def done(n, words, me):

@@ -13,9 +13,13 @@ import time
 from pathlib import Path
 
 import common
-from branch import asks, books, drop, gits, half, land, merge_gate, missing, ready, records, server, shared, state, to_try
+from branch import asks, books, core_change, drop, gits, half, land, merge_gate, missing, ready, records, server, shared, state, to_try
+from deploy import changed
+from find import mask
 from view import ask
 
+BOOKS = "MERGES.md", "reports/built.md", "BACKLOG.md", "QUESTIONS.md", "log/order.md"  # each merge may write there; not DECISIONS.md, which holds rules
+BACK = 50  # so many merges of `main` are looked at for the one that is taken back
 TRIES = 3  # `main` may move while a merge is composed
 WAITS = "after_merge has not ended"  # in `after_error` from the merge until all that follows it is through
 DOCS = "its docs: "  # so it begins when `after_merge` ended well and the docs are owed
@@ -30,7 +34,7 @@ def merge(a) -> int:
         common.refuse("--unreviewed says no reason", f'kit merge {a.id} --unreviewed "<why>"', 2)
     landed, error, commit = [], None, ""
     try:
-        land.refuse_elsewhere()  # first: git runs in the main checkout, so without one no record is read either
+        shared.refuse_elsewhere()  # first: git runs in the main checkout, so without one no record is read either
         with common.lock("merge"):
             commit = _merge(a, landed)
     except common.Refused as e:
@@ -56,7 +60,7 @@ def pull(a) -> int:
         common.refuse("kit pull is for a server that alone changes main: `ship` is not request", "git pull --ff-only", 2)
     landed = []
     try:
-        land.refuse_elsewhere()
+        shared.refuse_elsewhere()
         with common.lock("merge"):
             if done := land.settle():
                 _found(done, landed)
@@ -87,12 +91,14 @@ def _merge(a, landed: list[str]) -> str:
     head = _head(a, b)
     if commit := _by_hand(b, head) or _taken(head):
         return _record(a.id, head, commit, "hand", None, landed)
-    why = _judged(a, head)
+    bare = _judged(a, head)
+    why = bare and _unseen(a, b, head, bare)
+    core = core_change.allowed(a, b, what := core_change.says(b))
     if server.alone():
         server.refuse_missing(b, head)
     if stop := land.busy():
         common.refuse(stop, "end it there", 3)
-    text, here = " ".join(b["title"].split()), shared.folder(a.id)
+    text, here = " ".join(b["title"].split()) + f"\n\n{core}" * bool(core), shared.folder(a.id)
     lets = ready.allowed(common.read(here / "level.json"), common.read(here / "report.md") or "")
     common.refuse_planted(head)  # it names the job's own commit: of the one made below nothing stays
     for _ in range(TRIES):
@@ -106,7 +112,7 @@ def _merge(a, landed: list[str]) -> str:
         new = _hooked(b, new, main, head, text)
         ready.notes(a.id)  # `main` may have moved on since `kit ready` asked, and only the two together show such a miss
         land.refuse_edits(new)
-        if _judged(a, head) != why:  # what was said of it while the hook worked counts
+        if _judged(a, head) != bare or core_change.says(shared.need(a.id)) != what:  # what was said of it while the hook worked counts
             common.refuse("its review has changed while the merge was made", "run it again", 3)
         common.write(here / land.LANDS, {"id": a.id, "head": head, "merge": new, "unreviewed": why, "at": records.iso(time.time()), **lets})
         if land.land(new):
@@ -129,6 +135,75 @@ def _head(a, b: dict) -> str:
         common.refuse(f"{a.id} stands at {tip[:12]}, and " + (f"{known[:12]} is what was ready" if known else
                                                                       "nothing was ready yet"), again)
     return tip
+
+
+def _unseen(a, b: dict, head: str, why: str) -> str:
+    """Nobody but its builder says that it is well, so the owner does, once it was handed in. Only what takes harm back waits for nobody."""
+    handed = b["ready"]
+    if not _review(a.id, handed, handed.get("answers") or 0) and (back := _takes_back(handed["base"], head)):
+        print(f"kit: nobody looked at {a.id}: tell the owner now what did harm and that it is taken back, and let another agent look at it", file=sys.stderr)
+        return f"{why}; it takes back {back[:12]}"
+    if not (a.words or "").strip():
+        common.refuse(f"no other agent says that {a.id} is well, so only the owner lets it in",
+                      f'let it be reviewed. Else ask them, with its name (`{a.id}`) and the words "{core_change.UNREAD}", and with their yes: kit merge {a.id} --unreviewed "<why>" --words "<their words>". {core_change.behind(a.id)}. '
+                      "What takes back one whole merge, and nothing else, needs neither, unless a rule for agents is in it, a file that a change of the core has touched, or something that was taken out before")
+    from roles import owner
+    found = owner._said(a.words)
+    if found["at"] < (since := records.here(handed)):
+        common.refuse(f"the owner wrote that at {found['at']}, before it was handed in at {since}", f"tell them what `{a.id}` changes and, word for word, \"{core_change.UNREAD}\", and ask")
+    core_change.meant(found, a, since, core_change.UNREAD)
+    print(owner._whole(found).strip())
+    return f'{why}; the owner: "{" ".join(mask.mask(a.words, line=False).split())}"'
+
+
+ORDERS = re.compile(r"(?:.*/)?(?:(?:agents|claude|skill)\.md$|\.(?:opencode|claude|kit|vibecode)/)", re.I)  # a rule goes only with the owner's word
+
+
+STATE = re.compile(r":(\d+) (\d+) (\w+) (\w+) \w\0([^\0]+)")  # a row of `--raw -z`: mode and text of a file, before and after
+EMPTY = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", "473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813"  # git's name for a file with nothing in it, by either of its two ways to count
+
+
+def _takes_back(base: str, head: str) -> str:
+    """The one merge by the kit that `base..head` undoes, file by file and to the letter; "" when there is none, when more is in it, or when it touches what tells agents what to do."""
+    def raw(*commits):
+        return shared.told("diff", "--raw", "--no-abbrev", "--no-renames", "-z", *commits)
+    does = raw(base, head)
+    if any(ORDERS.match(x) for x in shared.told("diff", "--name-only", "--no-renames", "-z", base, head).split("\0")):
+        return ""
+    line = shared.told("rev-list", "--first-parent", "--min-parents=1", f"-{BACK}", base).split()
+    ours = {rec["merge"]: rec["head"] if rec.get("by") == "kit" else None for p in common.work().glob("*/merged.json") if (rec := records.whole(p, "merged"))}  # a merge is a plain commit: its record tells
+    undone = [x for x in line if x in ours and raw(x, f"{x}^1") == does] if does else []
+    if not undone:
+        return ""
+    if not (own := ours[undone[0]]):  # by hand or on the server: that commit may hold more than the job, or be another's
+        return "" if _taken_out(base, undone, does) else undone[0]
+    with contextlib.suppress(common.Refused):  # its head is gone: then all that the merge holds is judged
+        tree, clash = shared.compose(f"{undone[0]}^1", own)
+        does = does if clash else raw(tree, f"{undone[0]}^1")  # what the job did, without what the merge wrote beside it: a spec that moved, the archive, `before_merge`
+    return "" if _taken_out(base, undone, does) else undone[0]
+
+
+def _taken_out(base: str, undone: list[str], does: str) -> bool:
+    """Would `does` bring back what somebody took out, or undo what the owner said yes to? All of `main` tells: a file goes back only to what did not
+    stand after what it holds now, in this file or another, and none goes back that a change of the core by their yes has touched. The books are left out: jobs write there too. `does`: the job's own part.
+    A text that is gone, or a file that was emptied, was taken out: that needs no history. Where a file goes away again, no text comes back."""
+    ours = {f"{common.docs_folder()}/{x}" for x in BOOKS} if books.within(base) else ()  # else a file of that name is the project's own
+
+    def states(rows):  # None: no text
+        return [(path, *((mode, text) if text.strip("0") and text not in EMPTY else None for mode, text in ((m, a), (n, b)))) for m, n, a, b, path in STATE.findall(rows) if path not in ours]
+    first, asked, n = {}, set(), 0  # first: {a text: {the file: when it first stood there}}
+    for commit in shared.told("log", "--first-parent", "--diff-merges=first-parent", "--reverse", "--raw", "--no-abbrev", "--no-renames", "-z", "--format=%x01%H%n%B", base).split("\1")[1:]:
+        rows = states(commit)
+        for path, *both in rows:
+            for state in both:
+                for place in "", path:  # "": in any file
+                    first.setdefault(state, {}).setdefault(place, n := n + 1)
+        if changed.RECORD.search(commit.replace("\0", "\n")):
+            asked |= {commit[:commit.index("\n")], *(path for path, *_ in rows)}
+
+    def older(now, then):  # in all of them, or in one file: another one may have held either text long before
+        return any(when < first.get(then, {}).get(place, 0) for place, when in first.get(now, {}).items())
+    return not asked.isdisjoint(undone) or any(path in asked or then and (not now or older(now, then)) for path, now, then in states(does))
 
 
 def _by_hand(b: dict, head: str) -> str | None:
@@ -186,13 +261,13 @@ def _judged(a, head: str) -> str | None:
         common.refuse(f"no review level for {head[:12]}", f"kit ready {a.id}")
     answered = handed.get("answers") or 0
     fixed, newest, why = level.get("fixed") is not False, _review(a.id, handed or {"head": head}, answered), None
-    if newest["verdict"] != "ready" if newest else fixed or answered or level["level"] != "quick":
+    if not newest or newest["verdict"] != "ready":
         what = f"review {newest['n']} asks for changes" if newest else f"no review of {head[:12]}" + \
             f" since its report changed after review {answered}" * bool(answered)
         if fixed or not a.unreviewed:
             common.refuse(what + ("; what it changes is never merged without one" if fixed else ""),
                           f"kit review {a.id} --head {head} --verdict ready --file <review.md>"
-                          + ("" if fixed else f', or kit merge {a.id} --unreviewed "<why>"'))
+                          + ("" if fixed else f', or with the owner\'s own words for it kit merge {a.id} --unreviewed "<why>" --words "<their words>"'))
         why = " ".join(a.unreviewed.split())
     if lost := ready.unsaid(level, common.read(shared.folder(a.id) / "report.md") or ""):
         common.refuse(lost[0], f"{lost[1]}; then kit ready {a.id}")
@@ -268,6 +343,11 @@ def _hooked(b: dict, new: str, main: str, head: str, text: str) -> str:
     tree = _bench(new) if booked else None
     try:
         files = books.keep(tree, b, head, main) if booked else []
+        judged = new
+        if files:  # by the kit's own hand, not the hook's: a decision's number may go into a rule that this job changes
+            shared.told("--literal-pathspecs", "add", "-A", "--", *(x.replace("\\", "/") for x in files), cwd=tree)
+            judged = shared.told("write-tree", cwd=tree).strip()
+            shared.told("reset", "-q", cwd=tree)  # below they are added once more, with what the hook made of them
         at, fix = "before_merge", "correct what it names, or .kit/profile.py"
         if hook := shared.hook("before_merge"):
             tree = tree or _bench(new)
@@ -286,7 +366,9 @@ def _hooked(b: dict, new: str, main: str, head: str, text: str) -> str:
     if loose := [name for code, name in shared.status(tree) if code[1] != " "]:
         print(f"kit: before_merge changed files it did not name; they are left out: {shared.names(loose)}",
               file=sys.stderr)
-    return _commit(shared.told("write-tree", cwd=tree).strip(), main, text, head)
+    made = _commit(shared.told("write-tree", cwd=tree).strip(), main, text, head)
+    core_change.refuse_written(judged, made)
+    return made
 
 
 def _bench(new: str) -> Path:
@@ -362,7 +444,7 @@ def _follow(merge: str | None, folder: Path) -> list[str]:
     for words in BUILDS:
         if shared.part(words[0]) and (merge and not common.OF or words[0] != "relate"):
             try:
-                common.detach([*common.kit_cmd(), *words, *[merge] * (words[0] == "relate")], cwd=common.home(), log=folder / "after.log")
+                common.detach([*common.kit_cmd(), *words, *[merge] * (words[0] == "relate")], cwd=common.project() if words[0] == "relate" else common.home(), log=folder / "after.log")
             except OSError as e:
                 out.append(f"kit {' '.join(words)}: {e}")
     return out
@@ -389,6 +471,7 @@ def _after(batch: str) -> None:
                 notes = [f"{DOCS}{type(e).__name__}: {e}"[:500] + f"; once that is mended: kit merge {batch}"]
                 error = error or notes[0]  # else nothing owes it any more, and its row stays for good
             notes += [f"the gate lets more pass since then: {rec['gate_lists']}"] * bool(rec.get("gate_lists"))
+            notes += [left] if (left := half.waits()) else []
             notes += _follow(rec["merge"], path.parent)
             for note in notes:
                 print(f"kit: {batch}: {note}", file=sys.stderr)

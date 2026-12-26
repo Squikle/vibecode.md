@@ -190,11 +190,12 @@ export function relTime(t, now) {
   return `${Math.floor(s / 86400)}d`
 }
 
-// counts only what waits on the user; FYI alone -> a bare "📌 FYI" so the footer stays a click target
+// counts only what waits on the user; FYI alone -> a bare "FYI" so the footer stays a click target. Always as wide: the
+// labels beside it stay where they are. By the name of what opens it: `on you` is said by `/whatsup` of the kit's own count
 export function footerText(items, checks) {
   const w = openList(items, checks).length
-  if (w) return `📌 ${w} waits on you`
-  return fyiList(items, checks).length ? "📌 FYI" : ""
+  if (w) return `${String(w).padStart(2)} /todo`
+  return fyiList(items, checks).length ? "FYI     " : ""
 }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 function fyiLine(items, checks) {

@@ -3,6 +3,7 @@ import contextlib
 import io
 import os
 import re
+import shlex
 import tempfile
 import threading
 import time
@@ -127,6 +128,20 @@ class Told(World):
                             + "".join(f"## L{n}. Fold the {w} napkin.\n" for n, w in enumerate("red blue green grey black white".split(), 20)))
         (_, x, _, same), = fit.best(there, "the kettle hangs: `stop.py` must stop the kettle", 3)
         self.assertEqual((x["id"], same), ("L9", ["L1"]))
+
+
+    def test_a_rule_that_is_cut_says_so(self):
+        """A model reads what it is told as the whole rule: one that ends at a full stop hides its "unless"."""
+        whole, tail = "Wash each cup by hand before the guests come. " * 4, "Unless the water is cold, then wait for the kettle."
+        for rule, cut in ((whole + tail, True), (whole.replace(".", ",") + tail, True), ("Wash the cups. Unless it is late.", False),
+                          ("x" * rules.WIDE, False), ("x" * (rules.WIDE + 1), True), ("Wash the cup; " * 40, True)):
+            with self.subTest(rule[:60], long=len(rule)):
+                told = rules.sentence(rule)
+                self.assertEqual(told.endswith(" ..."), cut, told)
+                self.assertLessEqual(len(told), rules.WIDE)
+                self.assertTrue(rule.startswith(told.removesuffix(" ...")), told)
+        self.put(".work/LESSONS.md", f"# Lessons\n\n## L1. [build] {whole}{tail}\n- Guard: {whole}{tail}\n")
+        self.assertRegex(self.kit("for", "build")[1], r"^L1 Wash .*come\. \.\.\. \(.*LESSONS\.md:3\) \| check: Wash .*come\. \.\.\.\n$")
 
 
 class Filed(World):
@@ -568,6 +583,18 @@ class Filed(World):
         self.assertNotIn("not filed", self.kit("check")[1])
         self.assertLess(self.register().index("Weigh the sugar"), self.register().index("## Declined"))
         self.assertTrue(report.is_file())
+
+    def test_the_command_that_declines_does_it_as_it_is_printed(self):
+        long = "Dry the spoons before the forks, for the drawer sticks when it is wet, unless the oven is on"
+        for text in ("Dry the spoons", long, long + ". And the knives; " * 20, "Say \"dry\" and `wet` in $HOME of C:\\cups, not \u201csoaked\u201d, " + long,
+                     "\"Dry\" comes first", "Dry `touch ran` first", "Dry $(touch ran) first, at $HOME", "--dry is no option", "\u0421\u0443\u0448\u0438 \u043b\u043e\u0436\u043a\u0438 " + long):
+            with self.subTest(text[:50]):
+                self.put(".work/LESSONS.md", REGISTER)
+                self.put(".work/tea/report.md", f"- lesson candidate: {text}\n")
+                command = re.search(r"`kit lesson (decline \"[\w ]+\") \"<why>\"`$", self.kit("check")[1].splitlines()[-1])  # a shell runs what stands in `` or $()
+                self.assertTrue(command, self.kit("check")[1])
+                self.assertEqual(self.kit(*shlex.split(command[1]), "they dry alone")[0], 0)
+                self.assertNotIn("not filed", self.kit("check")[1])
 
 
 class Owed(World):

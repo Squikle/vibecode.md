@@ -2,6 +2,7 @@
 own, on a real repository with a blank and other letters in its path, no remote, and `engine/fake.py`. Stand-ins answer
 for the parts in STAND_INS alone; `.work/stub.json` says how."""
 import atexit
+import contextlib
 import functools
 import json
 import os
@@ -254,11 +255,13 @@ class Project(unittest.TestCase):
 
     def session(self, role, batch, **more):
         """That session as it is now; `more`: what it does from here on."""
-        world, sid = self.read("kit/fake.json"), fake.session_id(role, batch)
-        one = next((s for s in world["sessions"] if s["id"] == sid), None)
-        if more:
-            one.update(more)
-            self.put("kit/fake.json", world)
+        sid = fake.session_id(role, batch)
+        with common.lock("fake") if more else contextlib.nullcontext():  # a tick may be writing there too
+            world = self.read("kit/fake.json")
+            one = next((s for s in world["sessions"] if s["id"] == sid), None)
+            if more:
+                one.update(more)
+                self.put("kit/fake.json", world)
         return one
 
     def said(self, sid="ses_his"):

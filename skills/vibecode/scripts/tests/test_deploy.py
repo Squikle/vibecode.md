@@ -15,6 +15,7 @@ from test_opencode_min import fake_opencode
 DEPLOY = Path(__file__).resolve().parents[1] / "deploy.py"
 BASE = DEPLOY.parents[2].as_posix()  # the clone's skills folder: deploy.py's SKILL_BASE, which the tour names
 REF_BASE = "/home/owner/vibecode.md/skills"  # 30 characters, the length the tour's 700 bytes were set at
+SIZE = "a warning, no wall: move the number and say why in the commit; never shorten a sentence for it"
 LONG_BASE = "/home/owner/" + "deep/" * 18 + "vibecode.md/skills"  # a clone 108 characters deep
 
 MACHINE = "WARN machine:"  # the machine check a deploy ends with (test_machine_check): this machine's, not the deploy's
@@ -429,20 +430,20 @@ class FirstRunNote(unittest.TestCase):
         turns them red or green."""
         note = (p / ".work/first-run.md").read_text(encoding="utf-8")
         self.assertIn(base, note)
-        self.assertLessEqual(len(note.replace(base, REF_BASE).encode()), 4096)
+        self.assertLessEqual(len(note.replace(base, REF_BASE).encode()), 4096, SIZE)
         self.assertNotIn("{{", note)
         roles = json.loads((p / "tools/work/roles.json").read_text(encoding="utf-8"))["roles"]
         steps = re.split(r"^## \d+\n", note, flags=re.M)[1:]
         for i, step in enumerate(steps, 1):
             text = re.sub(r"^when: .*\n|\{role:[\w-]+\}", "", step).strip()
-            self.assertLessEqual(len(text.split()), 80, f"step {i}")
+            self.assertLessEqual(len(text.split()), 80, f"step {i}: {SIZE}")
             for cmd in re.findall(r"`/(\w+)`", step):
                 self.assertTrue((p / f".opencode/commands/{cmd}.md").is_file(), f"step {i}: /{cmd}")
             for rid in re.findall(r"\{role:([\w-]+)\}", step):
                 self.assertIn(rid, roles, f"step {i}")
             rc, out = run(p / "tools/work/tour.py", *(["done"] if i > 1 else []), cwd=p)
             self.assertEqual(rc, 0, out)
-            self.assertLessEqual(len(out.rstrip("\n").replace(base, REF_BASE).encode()), 700, f"step {i}")
+            self.assertLessEqual(len(out.rstrip("\n").replace(base, REF_BASE).encode()), 700, f"step {i}: {SIZE}")
             self.assertIn(text, out, f"step {i}: the text is never cut")
             self.assertNotRegex(out, r",\s*,", f"step {i}: a cut brief left its comma (r2 review, nit 8)")
         rc, out = run(p / "tools/work/tour.py", "done", cwd=p)
@@ -661,7 +662,8 @@ CARD_DIRS = [".opencode/", ".opencode/skills/", ".opencode/skills/this-project/"
 
 
 def git(cwd, *args):
-    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+    done = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                           "-c", "maintenance.auto=false", *args],  # after a commit git tidies up on its own, while the files are compared
                           cwd=cwd, capture_output=True, text=True, encoding="utf-8")
     assert done.returncode == 0, done.stdout + done.stderr
     return done.stdout
@@ -739,9 +741,9 @@ class Lite(unittest.TestCase):
         card = (p / CARD).read_bytes()
         desc = re.search(rb'^description: "(.*)"$', card, re.M).group(1)
         standing = card[card.index(b"## Standing lines"):]
-        self.assertLessEqual(len(desc), 157)
-        self.assertLessEqual(len(card), 1200)
-        self.assertLessEqual(len(standing), 600)
+        self.assertLessEqual(len(desc), 157, SIZE)
+        self.assertLessEqual(len(card), 1200, SIZE)
+        self.assertLessEqual(len(standing), 600, SIZE)
         self.assertIn(b'vibecode/scale: "lite"', card)
         rc, out = self.lite("--lite-check", p)
         self.assertEqual(rc, 0, out)
@@ -959,15 +961,15 @@ class FirstScreen(unittest.TestCase):
         lines = (KIT / "README.md").read_text(encoding="utf-8").splitlines()
         self.assertTrue(lines[0].startswith("# ") and lines[2].startswith("**v") and lines[4].startswith("## "), lines[:5])
         fence = lines.index("```text", 5)
-        self.assertLessEqual(len([l for l in lines[5:fence] if l.strip()]), 3)
+        self.assertLessEqual(len([l for l in lines[5:fence] if l.strip()]), 3, SIZE)
         end = lines.index("```", fence + 1)
         block = "\n".join(lines[fence + 1:end]) + "\n"
-        self.assertLessEqual(len(block.encode("utf-8")), 1200)
+        self.assertLessEqual(len(block.encode("utf-8")), 1200, SIZE)
         for must in ('python3 -c "import sys; print(sys.version_info[:2])"', "git --version", "opencode --version",
-                     "deploy.py --install", "--upgrade", "newest tag", "https://opencode.ai/docs/",
-                     "Open a new session in <project folder> and type /vibecode"):
+                     "node --version", "git pull --ff-only", "bin/vibecode install", "bin\\vibecode.cmd install",
+                     "https://opencode.ai/docs/", "Open a new terminal in your project's folder and type vibecode"):
             self.assertIn(must, block)
-        for never in ("--global", "deploy.py <"):
+        for never in ("--global", "deploy.py", "/vibecode\""):  # the older kit's way: a stranger gets the new one
             self.assertNotIn(never, block)
 
     def test_one_version_in_version_readme_and_changelog(self):

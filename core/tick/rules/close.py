@@ -6,6 +6,7 @@ import json
 import common
 from branch import asks, merge, server
 from tick import facts, run
+from tick.rules.merge import begun
 
 RULE = "close"
 WAIT_S = 15 * 60
@@ -16,18 +17,23 @@ WISHES = 7  # of each of the two lists of wishes: all together have to fit
 
 
 def look(batches, engine, now):
+    return _due(batches, now) + _ready(batches) + _news(batches, now)
+
+
+def _due(batches, now):
+    """One whose merge the tick still has to end stays: no tick comes back for a closed one, so what the project does after a merge would be left out."""
+    ends = run.mode("merge") == "live"
     busy = {s["batch"] for s in batches.sessions.values() if s["ours"] and s["busy"]}
-    due = [{"key": f"close:{x['id']}:{x['mark']}", "what": "closed", "act": ("kit", "drop", x["id"])}
+    return [{"key": f"close:{x['id']}:{x['mark']}", "what": "closed", "act": ("kit", "drop", x["id"])}
             for x in batches if x["state"] == "merged"
-            and (x["id"] not in busy or now - facts.seconds(x["merged"]["at"]) >= WAIT_S)]
-    return due + _ready(batches) + _news(batches, now)
+            and (x["id"] not in busy or now - facts.seconds(x["merged"]["at"]) >= WAIT_S) and not (ends and begun(batches, x))]
 
 
 def _ready(b):
     if not server.alone() or not b.main["shipped"] or b.main["red"]:
         return []
     texts = {f"close:-:{x['id']}:{x['mark']}:ready":
-             f"{x['title']} ({x['id']}) is ready. The owner sends it: {server.push(x)}, then a merge request. Once they say "
+             f"{x['title']} ({x['id']}) is ready. {server.look_first(x['ready']['head'])}The owner sends it: {server.push(x)}, then a merge request. Once they say "
              f"that it is in: kit merge {x['id']}. It fetches, looks whether main has the work, and closes the batch"
              for x in b if x["state"] == "mergeable"}
     return [{"key": key, "what": text, "act": ("tell", text)} for key, text in texts.items()]

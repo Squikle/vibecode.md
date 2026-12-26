@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 
 from commands import born, until
-from place import git, idle, own, state
+from place import git, idle, stamp, state
 
 ANSWER_S = 5  # one question to the app
 THERE_S = 0.4  # somebody who listens is there at once
@@ -117,12 +117,13 @@ def due(place, conf, s, head, how, seconds):
     if how == "run":
         return True, "", None
     what, runs, doubt = look(place, conf, s, seconds)
-    if s.get("failed") == head:
+    as_was = s.get("settings") in (None, stamp(place))  # None: a restart of an older kit, which did not write it down
+    if s.get("failed") == head and as_was:
         return how == "publish", "it did not start, or not for long, so it is not tried again before main is newer. `kit app run` tries it now", None
     enough, n = same(place, conf, runs, head)
-    if what == "unsure" and enough and s.get("head") == head and not s.get("running"):  # a restart to it gave this doubt: one more would, too
+    if what == "unsure" and enough and as_was and s.get("head") == head and not s.get("running"):  # a restart to it gave this doubt: one more would, too
         return False, f"not sure which version runs: {doubt}. `kit app run` restarts it", None
-    if what != "up" or not enough:
+    if what != "up" or not enough or not as_was:
         return True, "", None
     return False, "the app runs this state already" if runs == head else f"{n} files, none of them changes the app", head
 
@@ -133,7 +134,7 @@ def same(place, conf, runs, head):
         return bool(runs), 0
     lost, said = git(place, "diff", "--name-only", "--no-renames", "-z", runs, head)  # code that moved into docs/ is gone from the app
     changed = [x for x in said.split("\0") if x]
-    return not lost and (not changed or idle(changed, conf["idle"], own(place))), len(changed)
+    return not lost and (not changed or idle(changed, conf["idle"])), len(changed)
 
 
 def newer(place, conf, runs, main):

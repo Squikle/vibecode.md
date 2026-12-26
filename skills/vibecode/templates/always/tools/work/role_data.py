@@ -433,7 +433,8 @@ def main(argv):
     exe = oc_cli.which()  # refused when of another major line than the server
     if not exe:
         return print("no `opencode` on PATH: install OpenCode or add its folder to PATH", file=sys.stderr) or 2
-    out = subprocess.run([exe, "api", "model.list"], capture_output=True, text=True, encoding="utf-8", timeout=120).stdout
+    cmd, env = oc_cli.api(exe)
+    out = subprocess.run([*cmd, "model.list"], capture_output=True, text=True, encoding="utf-8", timeout=120, env=env).stdout
     live = json.JSONDecoder().raw_decode(out[out.find("["):])[0] if "[" in out else []
     have = load_prices()["models"]
     for m in live:

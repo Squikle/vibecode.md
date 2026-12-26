@@ -13,12 +13,12 @@ There are two kits in this repository. **A project takes one of them, never both
 | | New vibecode (the new core) | Old vibecode (the older kit) |
 |---|---|---|
 | **The `vibecode` menu says** | `◆ new vibecode` | `old vibecode` |
-| **Take it when** | you want the short way | you want its tests at night |
+| **Take it when** | you want the short way | you want tests at night, which run once a timer is set up for them |
 | **Works in** | OpenCode | OpenCode |
 | **Who works for you** | coordinator, builder and reviewer; for bigger wishes also roles that plan, design, research and check. One explains vibecode | about 12 roles |
 | **What moves the work on** | plain code | mostly the coordinator, helped by scripts |
 | **You look at** | one page, `Now.md` | the coordinator's chat, and a vault of your docs |
-| **How far it is** | new in 3.0.0; `kit status` shows its own number, 0.1.0 | used for longer |
+| **How far it is** | new since 3.0.0; `kit status` shows its version | used for longer |
 
 **My pick:** take new vibecode. A project on the older kit is moved by its own coordinator: [how to move](move.md).
 
@@ -53,17 +53,15 @@ Needs OpenCode running, git, Python, Node.js, and a git project with a commit on
    python -I -X utf8 <kit>/core/kit.py deploy <project> --dry-run
    ```
 2. **Put it in.** The same line without `--dry-run`. It makes the hidden folder `.vibecode`, with a git of its own.
-3. **Name your tests** in `<project>/.vibecode/.kit/ci.json`, and commit that file there:
-   ```
-   {"parts": [{"name": "tests", "cmd": "<the command that runs your tests>"}]}
-   ```
-4. **Switch it on.** In `<project>/.vibecode`:
+3. **Switch it on.** In `<project>/.vibecode`:
    ```
    python -I -X utf8 tools/kit/kit.py tick mode all live
    ```
-5. **Open the project and say what you want.** Type `vibecode` in its folder, pick the project under the start picture, and OpenCode opens. The line under the input must say `Coordinator`; if not, press Shift+Tab until it does.
+4. **Open the project and say what you want.** Type `vibecode` in its folder, pick the project under the start picture, and OpenCode opens. The line under the input must say `Coordinator`; if not, press Shift+Tab until it does.
 
-   The chat there is new, the project's files and history are the same.
+   **Say in your first message which command runs your tests,** or that there are none yet. The coordinator enters it in `.kit/ci.json` by a small job. By hand you cannot commit that file: in `.vibecode` the guard lets only docs onto `main` that way.
+
+   The first time the chat is new. After that your last coordinator chat opens again; `vibecode --new` begins a new one. The project's files and history are the same.
 
 No `vibecode` command yet? It is put in once: [the main README](https://github.com/Squikle/vibecode.md/blob/main/README.md).
 
@@ -79,7 +77,8 @@ The older kit is put in another way: [the older kit](older-kit.md).
 | what is new, and what it cannot do yet | [What changed](what-changed.md) |
 | the few commands you need | [Daily use](daily-use.md) |
 | what is broken today | [Known faults](known-faults.md) |
+| what may be deleted, and how | [Clean up](clean-up.md) |
 | what one part does | [The parts](the-parts.md) |
 | what a word means | [Words](words.md) |
 
-Checked against version 3.0.0, core 0.1.0.
+Checked against version 3.1.0.

@@ -196,16 +196,17 @@ class Due(World):
     def test_habits_are_looked_at_every_four_hours_and_the_coordinator_once_a_day(self):
         self.parts = {"habits"}
         clock = time.mktime((2026, 12, 23, 9, 0, 0, 0, 0, -1))
+        clock += -clock % (4 * 3600)  # the rule counts its four hours from UTC: at 9:00 in Kyiv or Chicago one hour is left of them
         self.answers["habits chat"] = (0, "9 requests\n- 9k tokens, a read")
         for hours, answer, want in (
-                (0, (0, "- builder: 5 x a thing\n1 told before"), ["kit habits", "kit habits chat ses_coordinator", "say builder", "say 9k"]),
+                (0, (0, "- builder: 5 x a thing\n1 told before"), ["kit habits", "kit habits chat ses_coordinator --finds", "say builder", "say 9k"]),
                 (1, (0, "- never"), []), (4, (0, "none"), ["kit habits"]), (8, (2, "gate: no database"), ["kit habits", "kit habits"]),
-                (24, (0, "none"), ["kit habits", "kit habits chat ses_coordinator", "say 9k"])):
+                (24, (0, "none"), ["kit habits", "kit habits chat ses_coordinator --finds", "say 9k"])):
             with self.subTest(hours=hours), mock.patch.object(common, "detach", lambda args, **_: run.apart(*args[args.index("apart") + 1:])):
                 if "habits" in self.answers:
                     del self.answers["habits"]
                 self.answers["habits"] = answer  # the longer word is looked for first
-                self.sessions({"coordinator": {}})
+                self.sessions({"coordinator": {"began": "2026-12-23T05:00:00"}})
                 with mock.patch.object(time, "time", lambda: clock + hours * 3600):
                     self.put("kit/state.json", {**self.read("kit/state.json"), "last_ok": facts.iso()})
                     got = [x for _ in range(6) for x in self.tick()[0]]
@@ -213,11 +214,22 @@ class Due(World):
                 self.assertEqual(short, want)
         self.assertIn("kit habits failed twice: gate: no database", self.lasting)
 
+    def test_a_new_chat_hears_nothing_of_its_tokens(self):
+        """The table came 8 seconds after its first answer, and the owner got a page about it (smoke 2026-12-24)."""
+        self.parts, clock = {"habits"}, time.mktime((2026, 12, 23, 9, 0, 0, 0, 0, -1))
+        self.answers = {"habits chat": (0, "- a thing"), "habits": (0, "none")}
+        self.sessions({"coordinator": {"began": "2026-12-23T08:59:52"}})
+        for hours, want in ((0, ["kit habits"]), (4, ["kit habits", "kit habits chat ses_coordinator --finds"])):
+            with self.subTest(hours=hours), mock.patch.object(common, "detach", lambda args, **_: run.apart(*args[args.index("apart") + 1:])), \
+                    mock.patch.object(time, "time", lambda: clock + hours * 3600):
+                self.put("kit/state.json", {**self.read("kit/state.json"), "last_ok": facts.iso()})
+                self.assertEqual([x for _ in range(6) for x in self.tick()[0] if x.startswith("kit")], want)
+
     def test_a_long_look_holds_up_no_tick(self):
         """It runs beside them. One that broke off begins again, and what it found is said once, also after its four hours are over."""
         self.parts, began, clock = {"habits"}, [], time.mktime((2026, 12, 23, 9, 0, 0, 0, 0, -1))
         self.answers = {"habits chat": (0, "none"), "habits": (0, "- a thing")}
-        self.sessions({"coordinator": {}})
+        self.sessions({"coordinator": {"began": "2026-12-23T05:00:00"}})
 
         def at(seconds):
             with mock.patch.object(time, "time", lambda: clock + seconds), mock.patch.object(common, "detach", lambda args, **_: began.append(args[args.index("apart") + 1:])):

@@ -147,7 +147,7 @@ export default Plugin.define({
       }))
     } catch (e) { toast(`pacer TUI off: ${msg(e)}`, "error") }
 
-    // the live timer ("pacer: 2 held · flush in 23s"), in its own JSX file: if it fails to load, the pop-up stays
+    // the live timer ("pacer  2  23s"), in its own JSX file: if it fails to load, the pop-up stays
     let unslot
     const footerFor = (sessionID) => footerText(text(STATE), sessionID ?? sessionNow(), Date.now(), text(TOGGLES))
     // a left click on the footer label opens the pop-up (same as bare /pacer). tui.log (own file, never a

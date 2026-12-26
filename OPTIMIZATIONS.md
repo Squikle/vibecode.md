@@ -18,7 +18,6 @@ Every tool result a session reads is sent again on every later turn, so one big 
 | **Lane kit** | One call per code question: grep hits grouped under their declaration, a log's tail, "is this the same diff as the tested one". Every answer stays under 4 KB | `always/tools/work/lk.py look\|tail\|samediff` | not measured |
 | **Knowledge map** | A typed map of specs, decisions, modules, code, tests and git history, built by script with no model. It answers "what relates to X", ranked and cut to a budget, and checks its own recall at every merge | `always/tools/kmap/kmap.py <topic>` | builds in ~1.8 s (warm) for **0 tokens**; an answer is ~1.1 KB, where one `git grep` for a feature word returned 234k chars (~58k tokens) [KM]. Recall: the top 20 files hold 0.33 of what a merge changed [KR] |
 | **Review pack** | Puts the diff, the spec's contract and the gate result in one file, which is the reviewer's first read | `reviewers/tools/work/review-pack.py` | **−35% context, −45% turns** per review (one pair of reviews) [RV] |
-| **Compact git output** | `git log` and `git status` go through `rtk` when it is installed | `always/AGENTS.md` | `git log` −58%, `git status` −46% |
 
 **Docs kept small, by script:**
 

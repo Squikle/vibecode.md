@@ -75,7 +75,7 @@ def clock(b):
     last = (common.read(common.work() / "kit/state.json") or {}).get("last_ok")
     if run.mode("chats") != "live":
         return "the clock may not send one: `kit tick mode all live`"
-    return None if last and b.now - facts.seconds(last) < run.GAP_S else "the clock does not run, so none goes out: `kit status`"
+    return None if last and b.now - facts.seconds(last) < facts.GAP_S else "the clock does not run, so none goes out: `kit status`"
 
 
 def chats(b, role, seen=None):

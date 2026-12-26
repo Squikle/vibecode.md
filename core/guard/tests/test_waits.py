@@ -360,12 +360,19 @@ class Waits(unittest.TestCase):
                     self.assertEqual(len({one["rec"]["since"] for one in said}), 1)
 
     def test_a_restart_forgets_nobody_and_an_old_go_lets_nobody_go(self):
-        common.write(self.dir / "ses_1.json", {"chat": "ses_1", "provider": "p", "case": "limit", "since": 5, "until": 6})
+        common.write(self.dir / "ses_1.json", {"chat": "ses_1", "provider": "p", "case": "limit", "since": 5, "until": time.time() * 1000 - 60e3})
         common.write(self.dir / "ses_1.go", "")
         said = self.at({"ses_1": [WALL]})
         (one,) = said["chats"]["ses_1"]
         self.assertEqual((one["rec"]["since"], said["left"]), (5, ["ses_1.json"]))
         self.assertGreaterEqual(one["held"], 300)
+
+    def test_a_file_left_by_a_turn_that_ended_is_no_wait_after_a_restart(self):
+        now = time.time() * 1000
+        common.write(self.dir / "ses_1.json", {"chat": "ses_1", "provider": "p", "case": "limit", "since": now - 3 * 24 * HOUR, "until": now - 2 * 24 * HOUR})
+        said = self.at({"ses_1": [WALL]})
+        self.assertGreaterEqual(said["chats"]["ses_1"][0]["rec"]["since"], int(now))
+        self.assertEqual(said["left"], ["ses_1.json"])
 
     def test_a_fault_of_its_own_leaves_the_turn_as_opencode_has_it(self):
         for name, chats, says in (("no `session.wait`", {"ses_old_opencode": [{**WALL, "own": OWN}]}, "[waits] "), ("no model", {"ses_1": [{**WALL, "own": OWN, "none": True}]}, "[waits] "),

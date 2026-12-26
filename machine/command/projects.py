@@ -16,7 +16,7 @@ the one it lies in stay), folders that are gone, hidden folders, and the home's 
 Last use: the newest of its last start here (the list file), its seat's last write, its last commit or checkout.
 A project on the new core (CORE in it, whole or not; its git worktrees with it) is one of them, and this kit writes nothing into it: the caller's
 `deployed` counts it in; core_root() is what deploy.py and `vibecode` refuse by.
-The list file: `~/.vibecode-projects.json`, `[{"path", "used"}]`, KEEP at most. remember() writes it at each start in a
+The list file: `~/.vibecode-projects.json`, `[{"path", "used"}]`, KEEP at most, with `"wall": true` where the last start was on the new core. remember() writes it at each start in a
 project. It is a memory, never a need: unreadable, broken or read-only, a start goes on without it.
 """
 import sys
@@ -118,20 +118,34 @@ def list_file(home=None) -> pathlib.Path:
     return pathlib.Path(home or pathlib.Path.home()) / LIST
 
 
-def listed(home=None) -> dict:
-    """{path: last start} from the list file; what is not a row of it is dropped. OSError: it is there, unreadable."""
+def listed(home=None, walled=True) -> dict:
+    """{path: last start} from the list file; what is not a row of it is dropped. OSError: it is there, unreadable.
+    `walled=False`: without those last opened on the new core, whose wall kept the project's own programs out."""
     try:
-        data = json.loads(list_file(home).read_text(encoding="utf-8"))
+        data = json.loads(again(lambda: list_file(home).read_text(encoding="utf-8")))
     except (FileNotFoundError, ValueError, RecursionError):
         return {}
     return {r["path"]: r["used"] for r in (data if isinstance(data, list) else [])
             if isinstance(r, dict) and isinstance(r.get("path"), str) and os.path.isabs(r["path"])
-            and "\0" not in r["path"] and type(r.get("used")) in (int, float) and 0 <= r["used"] < 1e11}
+            and "\0" not in r["path"] and type(r.get("used")) in (int, float) and 0 <= r["used"] < 1e11
+            and (walled or r.get("wall") is not True)}
 
 
-def remember(folder, home=None, now=None) -> None:
-    """`folder` was started now. Under the kit's file lock (`<list>.lock`), so starts at once lose no entry; swapped in
-    whole, so a reader never sees half a file."""
+def behind(folders) -> set:
+    """Those of `folders` that have their wall, HIDDEN with the new core in it. All looked at at once, LOOK_S in total: one on a dead network drive is none."""
+    found, end = [], time.monotonic() + LOOK_S
+    look = lambda at: core_home(at) != pathlib.Path(at) and found.append(at)
+    looks = [threading.Thread(target=look, args=(at,), daemon=True) for at in folders]
+    for one in looks:
+        one.start()
+    for one in looks:
+        one.join(max(0, end - time.monotonic()))
+    return set(found)
+
+
+def remember(folder, home=None, now=None, wall=False) -> None:
+    """`folder` was started now, `wall`: on the new core. Under the kit's file lock (`<list>.lock`), so starts at once lose no entry; swapped in
+    whole, so a reader never sees half a file. The others that have their wall now are noted too: a pull may take it before their next start."""
     folder, tmp = os.path.realpath(folder), None
     if is_worktree(folder):
         return
@@ -141,12 +155,14 @@ def remember(folder, home=None, now=None) -> None:
         return
     try:
         path = list_file(home)
+        walls = behind({*listed(home, walled=False)} - {folder})
         with ledger.lock(path):
-            have = {**listed(home), folder: int(time.time() if now is None else now)}
+            have, bare = {**listed(home), folder: int(time.time() if now is None else now)}, {*listed(home, walled=False)} - {folder} - walls
+            bare |= set() if wall else {folder}
             last = sorted(have.items(), key=lambda kv: -kv[1])[:KEEP]
             tmp = path.with_name(f"{path.name}.{os.getpid()}")
-            tmp.write_text(json.dumps([{"path": p, "used": t} for p, t in last], indent=1) + "\n", encoding="utf-8")
-            swap(tmp, path)
+            tmp.write_text(json.dumps([{"path": p, "used": t, **({} if p in bare else {"wall": True})} for p, t in last], indent=1) + "\n", encoding="utf-8")
+            again(lambda: os.replace(tmp, path))
     except (OSError, RuntimeError, ValueError, ledger.LedgerError):
         # RuntimeError: no home folder; ValueError: a name UTF-8 cannot hold; LedgerError: LOCK_S are over
         try:
@@ -165,11 +181,11 @@ def locks():
     return mod
 
 
-def swap(tmp, path) -> None:
-    """os.replace, tried again: a start that reads the list this moment makes it fail on some systems."""
+def again(act):
+    """`act()`, tried again: on some systems the list cannot be read while another start swaps it in, nor swapped in while one reads it."""
     for left in range(4, -1, -1):
         try:
-            return os.replace(tmp, path)
+            return act()
         except PermissionError:
             if not left:
                 raise

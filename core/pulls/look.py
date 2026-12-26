@@ -94,10 +94,11 @@ def look(n):
     file = here / f"{head[:8]}.md"
     text = goal.on(MESSAGE.format(kit=common.by_hand(common.kit_cmd()[-1]), n=n, head=head, about=here / "about.md", change=here / "change.diff", file=file))
     table = roles.table(common.home())
-    sid = common.engine().start("reviewer", f"pull-{n}-{head[:8]}", text, head[:16], spawn._model("reviewer", table["reviewer"]), table["reviewer"].get("effort"))
+    model, instead = spawn._model("reviewer", table["reviewer"], "reviewer", {"id": None}, None)
+    sid = common.engine().start("reviewer", f"pull-{n}-{head[:8]}", text, head[:16], model, table["reviewer"].get("effort"))
     book.shown([pull])
     book.keep(n, look={"head": head, "by": os.environ.get(owner.AGENT), "at": shared.now()})
-    print(f"{_line({**pull, 'files': names})}\n{THEIRS}\nLOOKING {sid}: a fresh reviewer reads it, runs nothing, and tells you.")
+    print(f"{_line({**pull, 'files': names})}\n{THEIRS}\nLOOKING {sid}: a fresh reviewer reads it, runs nothing, and tells you." + f"\nSTAND-IN {instead}" * bool(instead))
     return 0
 
 

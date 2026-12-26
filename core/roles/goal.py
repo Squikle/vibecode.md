@@ -1,4 +1,4 @@
-"""What stands on top of every order, and of what a shortened chat is told (`view/words.py`): the goal of all the work, then the core
+"""What stands on top of every order, of a chat that the owner opens, and of what a shortened one is told (both: `view/words.py`): the goal of all the work, then the core
 values. The goal is `.work/goal.md`, which the first session writes and the coordinator keeps true; a heading `## Core values` in it
 holds the owner's own, which no update of the kit touches. The kit's are `values.md` beside this file, the one copy. Each is read at
 that moment. `kit spawn` and `kit pulls look` put it there, and for the tool `subagent` the guard does (`guard/starts.mjs`), with what
@@ -11,10 +11,12 @@ from pathlib import Path
 import common
 
 VALUES = Path(__file__).with_name("values.md")
-OWN = re.compile(r"(?ims)^##[ \t]+core values[ \t]*$(.*?)(?=^##?[ \t]|\Z)")
+# Under any heading that says so: one that is missed stands in the goal, above the kit's. It ends at the next heading of its level or above.
+OWN = re.compile(r"(?ims)^ {0,3}(?P<level>#{1,6})[ \t]+[^\w\n]*(?:our |my |the )?core values[^\w\n]*$(?P<own>.*?)(?=^ {0,3}(?!(?P=level)#)#{1,6}[ \t]|\Z)")
 MOST = 4000  # characters, about 1,000 tokens. More of the goal, or of the owner's values, comes whole, with a warning
 LINE = 30000  # of 32,767 that Windows gives a command: `kit spawn` sends a message as one argument. Only here is anything cut
 MARK = "\n== the goal, for the top of the order ==\n"
+RANK = "They add to those above; where they clash, those above hold until they are changed there on the owner's word"  # else a line in goal.md, which roles may write, beats a value
 ORDER = "\n---\nYour order:\n\n"  # `view/words.py` finds the order behind it again
 
 
@@ -32,7 +34,7 @@ def head(order="", line=False, then=ORDER):
         if len(text) > MOST:
             print(f"kit: {common.work() / 'goal.md'}: {what}: {len(text)} characters; each chat reads them at its start and after each shortening", file=sys.stderr)
     if line and _own(file) and _size(_above("", whole) + below + order) > LINE:
-        below = f"{_values('')}\n\n(The owner's own values are too long for this message. Read them first, whole: `## Core values` in {common.work() / 'goal.md'}.)\n{then}"
+        below = f"{_values('')}\n\n(The owner's own values are too long for this message. Read them first, whole: `## Core values` in {common.work() / 'goal.md'}. {RANK}.)\n{then}"
     goal = "" if whole in order else whole[:LINE]
     while goal and line and _size(_above(goal, whole) + below + order) > LINE:
         goal = goal[:len(goal) * 9 // 10]
@@ -58,7 +60,7 @@ def _above(goal, whole):
 
 
 def _own(file):
-    return "\n".join(x.strip("\r\n") for x in OWN.findall(file)).strip()
+    return "\n".join(x["own"].strip("\r\n") for x in OWN.finditer(file)).strip()
 
 
 def _values(file):
@@ -68,7 +70,7 @@ def _values(file):
         kits = ""
     kits = kits or f"(The core values that hold for every task cannot be read: {VALUES}. Say so to the owner.)"
     own = _own(file)
-    return kits + (f"\n\nThe owner's own values; where they clash with those above, these win:\n\n{own}" if own else "")
+    return kits + (f"\n\nThe owner's own values. {RANK}:\n\n{own}" if own else "")
 
 
 def _size(text):

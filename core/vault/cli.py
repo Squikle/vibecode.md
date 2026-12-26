@@ -127,6 +127,6 @@ def _resolve(name):
         if ".." in Path(rel).parts or rel not in said.get("conflicts", ()) or not resolve(vault, rel):
             common.refuse(f"{name} is no note that waits for you", "kit vault status names them", 2)
         said["conflicts"].remove(rel)
-        common.write(common.work() / "kit" / build.RECORD, {**said, "key": None})
+        common.write(common.work() / "kit" / build.RECORD, {**said, "gone": [x for x in said["gone"] if x != rel], "key": None})
     print(f"vault: {rel} is yours as it stands; {len(said['conflicts'])} left")
     return 0

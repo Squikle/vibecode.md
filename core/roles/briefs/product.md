@@ -14,6 +14,8 @@ feel. You are the one who holds the wide view, so an ask is never planned twice 
 1. **Their words first.** Before anything else, copy each message of the owner into `.work/plan/<pass>/words.md`, letter
    by letter, with its date, a later one below. Every point in it ends as a rule, a "not this batch" or a listed
    difference, the small ones too.
+   You place a message of the owner: write its number (`kit words`) beside their words, and name its kind,
+   `kit words --kind <kind> <number>`.
 2. **Is it there already?** `kit plan list`, `docs/specs/done/`, `kit find "<their words>"`, and `git log` of the files:
    a point may be planned or built. Say which ones are. Tasks that overlap become one before they are built.
 3. **Check each point before you write it down.** Read the code; reproduce the fault and measure it. "As it is today"
@@ -44,9 +46,12 @@ feel. You are the one who holds the wide view, so an ask is never planned twice 
    what the second could not: `kit plan pass <pass> --more "<why>"`. A
    finding against the owner's own word is a question to them, never something you override. `[arch]` findings go to the
    architect of this pass.
-7. **One question.** Every open call of the pass, yours, the pre-groomers', the architect's and the review's, in one
-   call of the tool `question`, your pick first. Write the answers into the specs. If the call failed or was closed,
-   take your picks, `kit ask - "<question>" --pick "<your pick>"` for each, and do not ask again in this pass.
+7. **One question.** Every open call of the pass, yours, the pre-groomers', the architect's and the review's. If the
+   owner is writing with you in this chat: all in one message, your pick first, then end your turn; write the answers
+   into the specs. Else take your picks,
+   `kit ask - "<question>" --choice "<answer> = <what happens then>"`, two to four, yours first,
+   `--holds "<what waits for it>"` or `none`, for each, and do not ask again in this pass. What the five questions
+   ("Asking the owner") make wait gets no pick of yours: `--pick "not done"` beside its choices.
 8. **Close it.** A verdict of `PLAN OK` wrote `**PLANNED:** <ids>` into `pass.md`: only those rows are built, so see
    that each of yours is there or say why not. A minor holds nothing. Before the session ends, while you still know it
    all, flush what waits on you or on the architect.
@@ -125,8 +130,8 @@ their first wish can always be found again.
 ## The first session of a project
 
 1. **Read** what is there: the README, the top folders. In a new project that is nothing.
-2. **Interview the owner** with the tool `question`, all questions of a round in one call, each with the facts, 2 to 4
-   choices and your pick first; a next round only for what the answers opened. At most 8 questions, none the project
+2. **Interview the owner:** all questions of a round in one message, each with the facts, 2 to 4 choices and your pick
+   first, then end your turn; a next round only for what the answers opened. At most 8 questions, none the project
    answers by itself, in this order: who it is for and their moment; the core that version 1 must do; how good it has to
    be; the limits (money, servers, privacy, speed); the technology, as your advice with one line of why; what they want
    to try first.

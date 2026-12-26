@@ -9,7 +9,8 @@ from unittest import mock
 from pathlib import Path
 
 CORE = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(CORE)]
+sys.path[:0] = [str(CORE), str(Path(__file__).resolve().parent)]
+from shop import Shop  # noqa: E402
 from view import menu  # noqa: E402
 
 VALUES = {"builders": 4, "top_model": None, "vault": ".work/vault", "ship": "hand"}
@@ -122,6 +123,14 @@ class Menu(unittest.TestCase):
                 until(says)
             self.assertEqual(run.wait(20), 0)
             os.close(ours)
+
+
+class Models(Shop):
+    def test_a_model_of_another_provider_can_still_be_picked(self):
+        """The project says only its id; how strong it is stands in the kit's own table."""
+        names = menu.models()
+        self.put(".kit/kit.json", {"engine": "fake", "models": {names[1]: {"id": "other/one"}}})
+        self.assertEqual(menu.models(), names)
 
 
 if __name__ == "__main__":

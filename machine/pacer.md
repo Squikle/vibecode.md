@@ -10,7 +10,7 @@ it on with `/pacer`.
 |---|---|---|
 | server plugin | `index.js` | holds and flushes wake-ups, keeps the state, answers the pop-up over RPC |
 | TUI plugin | `tui.js`, `tui-core.js`, `footer.jsx`, `rpc.js` | the `/pacer` pop-up and one footer line in the prompt; a left click on the footer line opens the pop-up |
-| usage reader | `pacer.py` | reads the plan's usage every 5 min, only while pacing is on |
+| usage reader | `pacer.py` | reads the plan's usage every 5 min, also while pacing is off, so the charts and whoever watches the limits have a fresh number; without a Claude Code login it asks nobody |
 | limits panel | `limits.jsx`, `pacer.py limits --json` | the sidebar's limits, every 5 min: Claude's windows and, where `agy` is installed, Google's model groups (`agy usage --json`); a provider not set up shows no rows |
 
 - All of them live in one folder, `plugins/pacer/` in the OpenCode config folder. No `cli.json` line is needed.

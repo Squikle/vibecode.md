@@ -19,9 +19,11 @@ trouble: A job is stopped for a link
 
 ## Set it up
 
-1. Let each job be checked before its merge: add this to `parts` in `.kit/ci.json`:
+Tell the coordinator what you want; it enters both by a small job. By hand you cannot commit these files.
+
+1. Each job is checked before its merge. This goes into `parts` in `.kit/ci.json`:
    `{"name": "docs", "cmd": "python3 -I -X utf8 tools/kit/kit.py docs check", "paths": ["*"], "light": true}`
-2. Limits, if you want any: `.kit/docs.json`. `kit docs --help` shows its form, `kit docs sizes` how big your docs are now.
+2. Limits, if you want any, go into `.kit/docs.json`. `kit docs --help` shows its form, `kit docs sizes` how big your docs are now.
 
 ## When it goes wrong
 

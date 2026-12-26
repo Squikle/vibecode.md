@@ -129,11 +129,13 @@ class Reds(Base):
         lane = self.dir / "lane"
         git(self.repo, "worktree", "add", "-q", "-b", "job", str(lane))
         (lane / ".kit/known-reds.json").write_text('{"reds": []}', encoding="utf-8")
-        (self.repo / ".work/ci").mkdir(parents=True)
-        (self.repo / ".work/ci/machine.json").write_text('{"name": "box"}', encoding="utf-8")
+        for at, name in ((".git/vibecode", "box"), (".work/ci", "old")):  # the second: where it lay before, which nobody reads
+            (self.repo / at).mkdir(parents=True)
+            (self.repo / at / "machine.json").write_text(json.dumps({"name": name}), encoding="utf-8")
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(lane)
-        out = run("test", "--log", self.log)[1]
+        with mock.patch.object(reds.gate()[0], "checkout", lambda: lane):  # it goes by where the kit lies, and this one lies outside
+            out = run("test", "--log", self.log)[1]
         self.assertEqual((out[0].split(" (")[1], [row.split()[1] for row in out[1:]]), ("e2e, box, any)", ["known", "NEW", "NEW"]))
 
     def test_reads_a_log_whose_utf8_came_through_as_cp437(self):
@@ -554,6 +556,7 @@ class Test(Base):
         with mock.patch.dict(os.environ, {"PYTHONPATH": str(fake.parent)}):
             for argv, code, last in (
                     (["test_a.py", "test_empty.py"], 1, "RED: no test ran in tests/test_empty.py"),
+                    (["-s", "test_a.py", "test_empty.py"], 1, "RED: no test ran in tests/test_empty.py"),  # to unittest it has a value
                     (["test_a.py", "test_later.py"], 0, "pytest tests/test_a.py tests/test_later.py 1 passed"),  # skipped whole
                     (["test_a.py", "-k", "quit"], 1, "pytest tests/test_a.py -k quit ERROR (exit 0, it broke off): 1 passed in 0.12s"),
                     (["test_a.py", "-k", "odd"], 1, "  not known as a pass: 1 exploded"),

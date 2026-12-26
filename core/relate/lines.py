@@ -51,8 +51,8 @@ def symbols(path, text):
 
 
 def at(root, path):
-    """Where a path of the map stands: `.work/` is that of the main checkout, for every lane."""
-    return (common.home() if path.startswith(".work/") else root) / path
+    """Where a path of the map stands: `.work/` is that of the main checkout, for every lane, and so is the hidden folder."""
+    return (common.home() if path.startswith(".work/") else common.place() if path.startswith(f"{common.HIDDEN}/") else root) / path
 
 
 def read(root, path):

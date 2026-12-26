@@ -43,18 +43,19 @@ Each comes with an update; one with a link here has a page of its own, like the 
 |---|---|---|
 | [lookup](parts/lookup.md) | `kit map`, `kit who`, `kit grep`, `kit section`, `kit tail`, `kit test` | agents find code and run tests with short answers, so a chat stays cheap |
 | [plan](parts/plan.md) | `kit plan`, `kit decide` | your wishes in order, a written plan for the big ones, and what you decided |
-| lesson | `kit lesson` | a mistake is told to the next agent before it happens again |
-| [app](parts/app.md) | `kit app` | your app restarts by itself after a merge |
+| [lesson](parts/lesson.md) | `kit lesson` | what went wrong is written down and can be looked up; it is no rule |
+| [restart](parts/restart.md) | `kit restart` | OpenCode is restarted, and everybody goes on where they stood |
+| [app](parts/app.md) | `kit app` | your app restarts by itself after a merge, off until the project says how it starts |
 | [pulls](parts/pulls.md) | `kit pulls` | changes that other people offer on GitHub: each is told in plain words, and taken only when you say so |
-| [walk](parts/walk.md) | `kit walk` | the steps you are asked to try are tried in a browser first |
-| [preview](parts/preview.md) | `kit preview` | you open work that is not merged yet, at its own address |
+| [walk](parts/walk.md) | `kit walk` | the steps you are asked to try are tried in a browser first, off until the project says how |
+| [preview](parts/preview.md) | `kit preview` | you open work that is not merged yet, at its own address, once the project says how a second copy of your app starts |
 | design | `kit design` | the collected rules of good looks, for whoever designs a screen |
 | [pictures](parts/pictures.md) | `kit pictures` | a look is measured: what overlaps, what jumps, what is hard to read |
 | pack | `kit pack` | a reviewer gets the change, its tests and the last run in one file |
 | prove | `kit prove` | each new test is run on the code before and after the change |
 | follow | `kit follow` | a second computer gets what is merged, off until you name one |
 | warm | `kit warm` | a builder in review is kept in the cache, so going on with it costs little |
-| [docs](parts/docs.md) | `kit docs` | broken links and docs that grew too big are named before the merge |
+| [docs](parts/docs.md) | `kit docs` | broken links and docs that grew too big are named before the merge, once you have it set up |
 | vault | `kit vault` | your docs as an Obsidian vault |
 | [relate](parts/relate.md) | `kit relate` | what belongs to what in your project |
 | [tally](parts/tally.md) | `kit tally` | what the work took: time, cost for each role, and an estimate for the next job |

@@ -192,7 +192,7 @@ def load_known(path):
 
 def machine():
     """This machine's name for the gate, as `gate_core.load` sets it."""
-    own = (common.read(common.work() / "ci" / "machine.json") or {}).get("name")
+    own = (common.read(gate()[0].machine_file()) or {}).get("name")
     return own or platform.node().split(".")[0].lower() or "this"
 
 

@@ -300,7 +300,7 @@ class Lock:
 def main_tree() -> Path:
     """The main tree (every worktree shares its `.work`): the folder of git's common directory, found from here."""
     out = subprocess.run(["git", "-C", str(Path(__file__).resolve().parent), "rev-parse", "--path-format=absolute",
-                          "--git-common-dir"], capture_output=True, text=True)
+                          "--git-common-dir"], capture_output=True, text=True, encoding="utf-8")
     if out.returncode:
         raise SystemExit(f"lock.py: not in a git checkout ({out.stderr.strip()})")
     return Path(out.stdout.strip()).parent

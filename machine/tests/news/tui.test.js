@@ -113,7 +113,7 @@ test("only blocks + waits on you count: title, walk key, footer; bugs + news are
   assert.equal(seen[0].title, "Todo · 1 waits on you · 2 FYI")
   assert.deepEqual(seen[0].options.map((x) => [x.value, x.category]), [["w", "waits on you"], ["g", "bug · FYI"], ["n", "news · FYI"]])
   assert.match(seen[0].actions.find((a) => a.bind === "ctrl+s").title, /all 1$/)
-  assert.equal(api.views.footer(), "📌 1 waits on you")
+  assert.equal(api.views.footer(), " 1 /todo")
   assert.deepEqual(api.views.open().map((i) => i.tag), ["w"])
 })
 

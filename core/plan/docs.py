@@ -86,14 +86,21 @@ def _move(moves):
         common._again(lambda old=old, new=new: old.replace(new), old)
 
 
+def _seen(top, paths):
+    """Those of them that git does not ignore: only they can be committed. `check-ignore` refuses `--literal-pathspecs`, as `git` here has it."""
+    names = {x: x.relative_to(top).as_posix() for x in paths}
+    hidden = common.run(["git", "-c", "core.quotepath=off", "check-ignore", "--", *names.values()], 120, cwd=top).stdout.splitlines() if names else ()
+    return [x for x in paths if names[x] not in hidden]
+
+
 def save(files, says, moves=()):
     """`write`, and a commit of these files alone, with what a run that was cut left of its own. Gives the reason and the command
     when they are not committed."""
     top = common.desk()
-    inside = [x for x in (*files, *(path for pair in moves for path in pair)) if x.is_relative_to(top)]
-    if not inside or not git(top, "check-ignore", "-q", "--", *inside).returncode:
+    inside = _seen(top, [x for x in (*files, *(path for pair in moves for path in pair)) if x.is_relative_to(top)])
+    if not inside:
         write(files, moves)
-        return ""  # docs that git never sees
+        return ""
     ours = _ours(top)[1]
     before = [x for x in _open(top, inside) if top / x not in ours]  # looked at first: afterwards nobody can tell whose edit it is
     if not before:
@@ -108,7 +115,7 @@ def save(files, says, moves=()):
 
 def keep(top, files, says):
     """A commit of files that are written already. Gives what `save` gives when they are not committed."""
-    if not files or not git(top, "check-ignore", "-q", "--", *files).returncode:
+    if not (files := _seen(top, files)):
         return ""
     _note(top, {"says": says, "files": {x.relative_to(top).as_posix(): _hash(_bytes(x)) for x in files}})
     return _not_committed(top, _commit(top, files, says), files, says)

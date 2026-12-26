@@ -2,7 +2,7 @@
 // may stand anywhere behind it, and what an option takes is skipped. `*` in a word stands for any letters (`clean -*x*`), `?` for one;
 // `*` alone for any number of words, none too (`chat * --confirm`). Its `but` holds the cases that pass all the same:
 // `{"shell": "rm", "but": ["rm .work/*"], "why": ..}`. A ban is wide, a case is narrow: the call is the case word for word, from its
-// program on, and what the case does not name stays banned. And which tool `npx` may run.
+// program on, and what the case does not name stays banned. And which call fetches a program and runs it.
 import { base } from "./git_argv.mjs"
 
 const RUNS_IT = /^(python[\d.]*|py|node|uv|npx|pnpx|bunx|uvx|pwsh|powershell|bash|sh)$/
@@ -57,12 +57,55 @@ export function banned({ shell, but = [] }, call, prog, dark = []) {
   })
 }
 
-export function fetches(call, tools) {  // why this call of `npx` or one like it does not run, or "". `tools`: the ones a project allows
-  const [first, ...rest] = call, prog = base(first)
-  const verb = { npm: /^(exec|x)$/, pnpm: /^dlx$/, yarn: /^dlx$/, bun: /^x$/ }[prog]
-  if (verb && !verb.test(rest[0] ?? "")) return ""  // `npm ci` fetches no tool
-  const words = rest.slice(verb ? 1 : 0), k = words.findIndex((v) => !/^(--no|--no-install|--)$/.test(v)), name = verb ? `${prog} ${rest[0]}` : prog
-  if (words.length === 1 && /^(--version|-v|--help|-h)$/.test(words[0])) return ""
+const WITH = { npm: /^(exec?|x)$/, pnpm: /^dlx$/, yarn: /^dlx$/, bun: /^x$/ }  // runs a tool: one that is there with `--no`, else what it fetches. npm takes a short form of a verb too
+const NEW = { npm: /^(cre\w*|inn?it?)$/, pnpm: /^create$/, yarn: /^create$/, bun: /^c(reate)?$/ }  // `npm create vite` fetches `create-vite`. npm's `init` without a name does not
+const TAKES = /^(-[CFfp]|--(prefix|dir|cwd|filter|workspace|registry|cache|cache-dir|userconfig|loglevel|scope|init-[\w.-]+|directory|project|config|config-file|python|with|with-editable|with-requirements|((default|extra)-)?index(-url)?|find-links|import-map|lock))$/
+const ALONE = /^(-[aAnqsvxy]|-(race|msan|asan|work|trimpath)|--(yes|silent|quiet|offline|bun|frozen|locked|script|if-present|(allow|no|unstable)(-[\w-]+)?))$/
+const WEB = /^https?:\/\//i
+
+function plain(words, prog) {  // which words may be the verb: the first that is no option, nor what one takes. Behind an option that stands in no list above the next word may be either, so both count
+  const at = []
+  for (let i = 0; i < words.length; i++) {
+    const before = words[i - 1] ?? "", takes = /^-[^=]+$/.test(before) && before !== "--"
+    if (words[i].startsWith("-") || (takes && (TAKES.test(before) || (before === "-w" && prog !== "pnpm")))) continue
+    at.push(i)
+    if (!takes || ALONE.test(before)) return { at, end: i }
+  }
+  return { at, end: words.length }
+}
+
+function behind(words, prog, verb) {  // what follows this verb, or null
+  const i = verb ? plain(words, prog).at.find((x) => verb.test(words[x])) : undefined
+  return i === undefined ? null : words.slice(i + 1)
+}
+
+function other(prog, rest) {  // the form in which a program that has other uses fetches one and runs it, or ""
+  const after = (...verbs) => verbs.reduce((words, verb) => words && behind(words, prog, verb), rest), asks = (words) => !words || (words.length === 1 && HELP.test(words[0]))
+  const names = (words) => !!words && plain(words, prog).at.length > 0, some = (words, what) => !!words && plain(words, prog).at.some((i) => what.test(words[i]))
+  if (names(after(NEW[prog]))) return `${prog} create`
+  if (prog === "uv") {
+    const run = after(/^run$/)
+    if (!asks(after(/^tool$/, /^(run|install|upgrade)$/))) return "uv tool"
+    return run && (some(run, WEB) || run.slice(0, plain(run, prog).end).some((v) => /^(-w|--with|--with-requirements)(=|$)/.test(v))) ? "uv run --with" : ""
+  }
+  if (prog === "deno") return !asks(after(/^x$/)) ? "deno x" : some(after(/^run$/) ?? rest, /^(https?:\/\/|npm:|jsr:)/i) ? "deno run <address>" : ""
+  if (prog === "go") return some(after(/^run$/), /@/) ? "go run <path>@<version>" : ""
+  if (prog === "dnx") return rest.length && !asks(rest) ? prog : ""
+  return prog !== "dotnet" ? "" : !asks(after(/^dnx$/)) ? "dotnet dnx" : !asks(after(/^tool$/, /^exec(ute)?$/)) ? "dotnet tool exec" : ""
+}
+const HELP = /^(--version|-v|--help|-h)$/
+
+export function fetches(call, tools) {  // why this call of `npx` or one like it does not run, or "". `tools`: the ones a project allows; without a list each that is installed
+  const [first, ...rest] = call, prog = base(first), form = other(prog, rest)
+  if (form) return `\`${form}\` fetches a program and runs it`
+  const verb = WITH[prog], words = verb ? behind(rest, prog, verb) : rest
+  if (!words || /^(uv|deno|go|dotnet|dnx)$/.test(prog)) return ""  // `npm ci` fetches no tool
+  if (words.length === 1 && HELP.test(words[0])) return ""
+  if (/^(uvx|pipx)$/.test(prog)) return `\`${prog}\` fetches a program and runs it`
+  const front = rest.slice(0, rest.length - words.length), k = words.findIndex((v) => !/^(--no|--no-install|--)$/.test(v)), name = verb ? `${prog} ${front.at(-1)}` : prog
   if (k < 0 || !words.slice(0, k).some((v) => v !== "--")) return `\`${name}\` without \`--no\` in front fetches whatever has that name`
-  return tools.includes(words[k]) ? "" : `\`${name}\` runs only the tools this project lists, and \`${words[k]}\` is none of them`
+  const end = words.indexOf("--", k), yes = verb && [...front, ...words.slice(k, end < 0 ? undefined : end)].some((v) => /^(-y|--y(es?)?)(=|$)/.test(v))  // npm reads its own options also behind the tool, and in a short form
+  const still = /^(pnpx|pnpm|yarn)$/.test(prog) || (/^bunx?$/.test(prog) && !words.slice(0, k).includes("--no-install"))
+  if (yes || still || /^-/.test(words[k])) return `\`${name}\` may fetch a program in this form too`
+  return !tools || tools.includes(words[k]) ? "" : `\`${name}\` runs only the tools this project lists, and \`${words[k]}\` is none of them`
 }

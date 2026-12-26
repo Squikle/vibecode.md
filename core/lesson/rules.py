@@ -175,11 +175,14 @@ def of(act, role, lesson):
 
 
 def sentence(text, wide=WIDE):
+    """As much as has room, to the end of a sentence where there is one. What is cut ends in ` ...`: else it reads as the whole
+    rule, and its "unless" is lost unseen."""
     text = " ".join(text.split())
     if len(text) <= wide:
         return text
-    cut = max((m.end() - 1 for m in re.finditer(r"[.;] ", text[:wide])), default=0)
-    return text[:cut] if cut > wide // 3 else text[:wide - 3].rsplit(" ", 1)[0] + "..."
+    room = text[:wide - 4]
+    cut = max((m.end() - 1 for m in re.finditer(r"[.;] ", room)), default=0)
+    return (room[:cut] if cut > wide // 3 else room.rsplit(" ", 1)[0]) + " ..."
 
 
 def line(lesson):
@@ -389,9 +392,14 @@ def waiting(now=None):
             files += [(path, CANDIDATE)] if now - path.stat().st_mtime < RECENT_DAYS * 86400 else []
     for path, form in files:
         for k, row in enumerate((common.read(path) or "").splitlines(), 1):
-            if (m := form.search(row)) and not m[1].startswith("<") and both.norm(m[1])[:60] not in held:
+            if (m := form.search(row)) and not m[1].startswith("<") and _start(m[1]) not in held:
                 out.append((f".work/{path.relative_to(work).as_posix()}:{k}", m[1]))
     return out
+
+
+def _start(text):
+    """What a candidate is known by. Words only: `decline` is printed with it, and a shell runs what stands in `` or $()."""
+    return both.norm(text)[:60]
 
 
 def _twice(there):
@@ -415,7 +423,7 @@ def problems():
     if bare := [x["id"] for x in there if not x["acts"] and not x["bad"]]:
         out.append(f"{len(bare)} without an act, told only where a job's words fit: {fold(bare)}; `kit lesson tag <numbers> --act <act>[:<role>]`")
     out += [f'{where}: not filed: {sentence(text, 120)}; `kit lesson add "<the rule>" --act <act> --from "{where}"`, or '
-            f'`kit lesson decline "{sentence(text, 60)}" "<why>"`' for where, text in waiting()]
+            f'`kit lesson decline "{_start(text)}" "<why>"`' for where, text in waiting()]
     return out
 
 

@@ -72,7 +72,7 @@ class Wrong(Project):
         self.until("the end of y", dropped)
         self.tick()
         self.assertFalse(lane.exists(), "y's lane stands")
-        self.assertIn("NOT MERGED, kept in .work/y/commits.bundle: not wanted", self.kit("batch"))
+        self.assertIn("NOT MERGED, kept in .work/kit/kept/y.bundle: not wanted", self.kit("batch"))
         self.assertTrue(self.session("builder", "y")["closed"])
         self.assertIn("kit.py\" ready z", self.told("builder", "z")[0])
         self.commit("Work of z", module("y", 5), cwd=self.lane("z"))
@@ -140,7 +140,9 @@ class Wrong(Project):
 
     def test_a_gate_killed_or_cancelled_in_the_middle_runs_again(self):
         self.deployed()
-        slow = "import time, unittest\n\n\nclass T(unittest.TestCase):\n    def test(self):\n        time.sleep(8)\n"
+        go = self.home / ".work/go"  # its test ends when this one says so: a gate that ended first needs no other wrapper
+        slow = ("import pathlib, time, unittest\n\n\nclass T(unittest.TestCase):\n    def test(self):\n        end = time.monotonic() + 600\n"
+                f"        while not pathlib.Path({str(go)!r}).exists():\n            self.assertLess(time.monotonic(), end)\n            time.sleep(0.1)\n")
         self.start("g", "test_slow.py", files={"test_slow.py": slow})
         self.hand_in("g")
         head = self.record("g", "ready")["head"]
@@ -151,15 +153,18 @@ class Wrong(Project):
         self.until("its end", lambda: not common.locked(f"check-g-{head[:8]}"))
         self.tick()
         self.until("another wrapper", lambda: self.record("g", "gate")["pid"] != first)
+        common.write(go, "")
         self.until("g's gate", lambda: self.record("g", "gate")["exit"] is not None)
         self.tick()
         self.assertEqual(self.record("g", "gate")["exit"], 0, self.log())
         self.assertEqual(self.told("coordinator"), [])
+        go.unlink()
         head = self.commit("More", {"g.txt": "g\n"}, cwd=self.lane("g"))
         self.hand_in("g")
         self.until("g's gate", lambda: "$ unit" in (common.read(self.home / f".work/ci/{head[:8]}/gate.log") or ""))
         self.kit("gate", "cancel", head)
         self.until("its end", lambda: self.record("g", "gate")["exit"] is not None)
+        common.write(go, "")
         self.tick()
         self.until("g's gate", lambda: self.record("g", "gate")["exit"] == 0)
         self.tick()

@@ -124,7 +124,7 @@ def level(batch: str, up=None, down=None, why=None) -> int:
         file = common.work() / batch / "level.json"
         old = common.read(file) or {"head": None, "raised": None, "lowered": None}
         got = of(rec["tree"] if Path(rec["tree"]).is_dir() else common.main_checkout(), base, head)
-        got["raised"], got["lowered"] = old["raised"], old["lowered"] if old["head"] == head else None
+        got["raised"], got["lowered"] = old["raised"], old["lowered"] if old["head"] == head and (old["lowered"] or {}).get("level") != LEVELS[0] else None
         said = {"level": up or down, "why": why, "at": datetime.now().isoformat(timespec="seconds")}
         if up:  # free, and it stays: a smaller one takes nothing from it
             got["raised"], got["lowered"] = max(said, got["raised"] or said, key=lambda x: LEVELS.index(x["level"])), None

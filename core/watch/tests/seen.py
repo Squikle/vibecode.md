@@ -67,7 +67,7 @@ class Seen(World):
         items = rule.look(b, fake, b.now)
         os.utime(self.work / "kit/watch-seen.json", (b.now,) * 2)
         if not self.away:
-            for key in set(self.acts) - {x["key"] for x in items}:
+            for key in {k for k in self.acts if k.startswith("watch:")} - {x["key"] for x in items}:
                 del self.acts[key]
         said = []
         for x in items:

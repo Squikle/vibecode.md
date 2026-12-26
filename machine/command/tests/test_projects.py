@@ -318,6 +318,19 @@ class Projects(unittest.TestCase):
             t.join()
         self.assertEqual(set(projects.listed(self.home)), set(map(str, folders)))
 
+    def test_a_list_that_is_swapped_this_moment_is_read_again(self):
+        """Some systems refuse the read then, and the start was not noted."""
+        projects.remember(self.root / "a", self.home, NOW)
+        read, busy = Path.read_text, [PermissionError] * 2
+
+        def once_busy(path, *a, **k):
+            if path == projects.list_file(self.home) and busy:
+                raise busy.pop()
+            return read(path, *a, **k)
+        with mock.patch.object(Path, "read_text", once_busy):
+            projects.remember(self.root / "b", self.home, NOW)
+        self.assertEqual((set(projects.listed(self.home)), busy), ({str(self.root / "a"), str(self.root / "b")}, []))
+
     def test_ago(self):
         for s, want in ((-5, "just now"), (59, "just now"), (60, "1 min ago"), (7200, "2 h ago"), (86400, "1 day ago"),
                         (30 * 86400, "30 days ago")):

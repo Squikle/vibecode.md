@@ -22,7 +22,7 @@ class Words(unittest.TestCase):
         self.addCleanup(none.stop)
 
     def test_a_word_goes_to_its_file(self):
-        gate = types.SimpleNamespace(main=None)
+        gate = types.SimpleNamespace(main=None, parser=cli.gate_file().parser)
         for argv, file, rest in ((["run", "HEAD"], gate, ["run", "HEAD"]), (["flow", "--days", "1"], gate_flow, ["--days", "1"]),
                                  (["hold"], gate_hold, []), (["lock", "a", "b"], lock, ["a", "b"])):
             for front in ([], ["gate"]):
@@ -41,7 +41,7 @@ class Words(unittest.TestCase):
         self.assertIn("invalid choice: 'bogus'", done.stderr)
 
     def test_a_refusal_never_reads_as_a_red_gate(self):
-        gate = types.SimpleNamespace(main=None)
+        gate = types.SimpleNamespace(main=None, parser=cli.gate_file().parser)
         for raised, code in (("no such commit", 2), (2, 2), (None, 0)):
             with self.subTest(raised), mock.patch.object(gate, "main", side_effect=SystemExit(raised)), \
                     mock.patch.object(cli, "gate_file", return_value=gate):

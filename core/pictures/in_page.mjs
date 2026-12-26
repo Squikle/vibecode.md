@@ -17,7 +17,10 @@ export const SEE = () => {
     /** The words that a field shows; of a password only how many signs. */
     value(e) { return e.tagName === "SELECT" ? e.selectedOptions[0]?.text ?? "" : e.type === "password" ? "\u2022".repeat(e.value.length) : e.value; },
     /** A thing with a ground of its own hides what is under it; a clear one, however large, does not. */
-    solid(e) { if (/^(IMG|VIDEO|CANVAS)$/.test(e.tagName)) return true; const c = getComputedStyle(e), m = /^rgba?\(([^)]+)\)/.exec(c.backgroundColor), p = m ? m[1].split(/[,\s/]+/).map(Number) : null; return c.backgroundImage !== "none" || (p ? (p[3] ?? 1) >= 0.9 : !/^(transparent|color\(.*\/ 0(\.\d+)?\))$/.test(c.backgroundColor)); },
+    solid(e, css = getComputedStyle) {
+      const c = css(e), alpha = /^rgba\(.*, ([^ ]+)\)$|\/ ([^ ]+)\)$/.exec(c.backgroundColor);   // `rgba(0, 0, 0, 0.1)`, `oklch(0 0 0 / 0.1)`; else it has none
+      return /^(IMG|VIDEO|CANVAS)$/.test(e.tagName) || c.backgroundImage !== "none" || !alpha || +(alpha[1] ?? alpha[2]) >= 0.9;
+    },
     covered(e, x, y) { for (const o of document.elementsFromPoint(x, y)) { if (o === e || o.contains(e)) return false; if (see.solid(o)) return true; } return false; },
     /** From here on a part that lets the mouse through is seen too, until the answer is called. */
     through() { const all = new CSSStyleSheet(); all.replaceSync("*, *::before, *::after { pointer-events: auto !important }"); document.adoptedStyleSheets = [...document.adoptedStyleSheets, all]; return () => { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== all); }; },

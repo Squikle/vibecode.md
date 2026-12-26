@@ -1,17 +1,22 @@
-"""Work that stands still although nothing failed: no merge for hours, a free place and a job for it, an agent that says nothing."""
+"""Work that stands still although nothing failed: no merge for hours, a free place and a job for it, an agent that says nothing,
+what `breaker` stopped, and what did not follow `main`, when nobody took it up."""
+import contextlib
 import importlib.util
 
 import common
 from branch import state
 from tick import facts, run
+from tick.rules import moved
 from watch.eyes import Unknown
+from watch.locks import wrote
 from watch.machine import DISK_GB
 
 DROUGHT_S, DROUGHT_JOBS = 2 * 3600, 2
 SLOT_S = 15 * 60
-CHAT_S = 70 * 60  # a whole test run in one call takes less
+CHAT_S = 12 * 60  # the coding tool waits 10 for a call; well inside the hour that a model remembers a chat for a tenth of the price
 STAGES = {"mergeable": "", "checking": "", "gate-lost": "its tests broke off", "conflict": "it clashes with main",
           "changes": "its review asks for changes", "red": "its tests are red", "building": "it is being built"}  # the nearest to done first
+BEHIND = {"failed": "app-failed", "error": "notes-broken", "left": "notes-left"}  # by the last word of the key in `moved`
 
 
 def no_merge(w):
@@ -85,16 +90,55 @@ def _stopped(now):
 def chats(w):
     if w.b.trouble.get("sessions"):
         raise Unknown(w.b.trouble["sessions"])
-    helped = {s["parent"] for s in w.b.sessions.values() if s["busy"]}
+    helped, heads = {s["parent"] for s in w.b.sessions.values() if s["busy"]}, {x["id"]: x["head"] for x in w.b if x["head"]}
     out = []
     for s in w.b.sessions.values():
         if not s["busy"] or not (s["ours"] or s["parent"]) or s["id"] in helped or not s["last"]:
             continue
         since = facts.seconds(s["last"])
-        if w.now - max(since, w.awake) >= CHAT_S:
+        since = wrote(heads[s["batch"]][:8], since) if s["batch"] in heads else since  # it may wait for its test run
+        if w.now - max(since, w.awake, _asks_again(s["id"])) >= CHAT_S:
             out.append({"key": f"chat-{s['id'][-8:]}", "since": since, "mark": str(int(since)), "tell": True,
                         "what": f'the {s["role"]} "{s["title"]}" counts as at work and has said nothing since {w.clock(since)}: its command may hang'})
     return out
+
+
+def stopped(w):
+    """What `breaker` told and what still holds, in its words, for its key goes once it is over. It tells each at once and once; from the second
+    time on it is told here. Not what the owner stopped: that waits for them."""
+    out, jobs = [], {x["id"]: x for x in w.b}
+    for key, act in w.b.acts.items():
+        rule, name, *case = key.split(":")
+        kind = case[1] if len(case) > 1 else ""
+        if rule != "breaker" or act.get("resumed") or not _told(act) \
+                or kind == "owner" or name in jobs and facts.owner_stopped(w.b, jobs[name]):
+            continue
+        at, waits = facts.seconds(act["at"]), kind.startswith("not-now")
+        one = "main-red" if (name, kind) == ("main", "red") else f"held-{name}{kind[7:]}" if waits else f"stopped-{name}"
+        out.append({"key": one, "since": at, "mark": "-".join(case), "tell": True, "told": at,
+                    "what": act["what"] if waits else f"since {w.clock(at)}: {act['what']}"})
+    return out
+
+
+def behind(w):
+    """What `moved` told and what it would tell still: the app or the notes did not follow `main`."""
+    out = []
+    for item in moved.look(w.b, None, w.now):
+        if item["act"][0] == "tell" and _told(act := w.b.acts.get(item["key"])):
+            out.append({"key": BEHIND[item["key"].rsplit(":", 1)[1]], "since": facts.seconds(act["at"]), "mark": item["key"].split(":")[2],
+                        "tell": True, "told": facts.seconds(act["at"]), "what": item["what"]})
+    return out
+
+
+def _told(act):
+    return bool(act) and (act["done"] or act["tries"] >= run.TRIES)
+
+
+def _asks_again(sid):
+    """Until when it waits for its provider, whose limit is used up or who cannot be reached: `guard/waits.js` wrote it down, and it goes on by itself."""
+    with contextlib.suppress(common.Refused, LookupError, OSError, TypeError):
+        return common.read(common.work() / "kit/waits" / f"{sid}.json")["until"] / 1000
+    return 0
 
 
 def _begun(x):

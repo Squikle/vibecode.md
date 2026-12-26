@@ -25,12 +25,13 @@ The file lies in the project's hidden folder `.vibecode`, which has a git of its
 | `context` | how many tokens the chat of a role may hold, 50,000 to 1,000,000, before it is told to write down what is open and to end |
 | `warm` | `on`: the chat of a builder whose job is in review is kept ready while that costs less than to wake it later; `off`: never |
 | `notice` | your system tells you when something new waits on you: `on` or `off` |
+| `mails` | `noreply`: no push from this folder takes a commit or tag along in whose head a mail address other than a noreply one stands: the author's, committer's or tagger's, in a name too, from the next start of the coding tool on. Not read: a mail in a message or in a file. Not held back at all where git's hooks lie among the project's files, as with husky: [what to do then](guard.md#when-it-goes-wrong). `any`: git sends what is there |
 | `vault` | the folder of your page `Now.md`: a path from the project, or a whole one; one on the network (`//host/...`) counts only as your own word |
 | `docs_folder` | where the backlog, decisions and specs stand. If `docs/` is a website, name another folder; `.work/docs/` keeps them out of git |
 | `docs` | which files count as text: a change of them gets a short review, `kit find` reads them, `kit docs` checks them |
 | `links` | files and folders that git does not hold and each lane needs, such as installed packages: a lane gets a link to yours. Each is a path from the project |
 | `fixed` | patterns of files where each change gets the full review, whatever else is said |
-| `let_in` | what of your own OpenCode may work in this project's chats: a list of names, of a plug-in, a skill or a tool server, or `rules` for your own rule files. Without it none does, so that a project works the same on every machine; a rule file from a web address stays out too, also one that the project's own settings name, until `rules` stands here. A plug-in is named without its version; `kit roles gen` says which entry is no name. After a change `kit roles gen`, then restart OpenCode |
+| `let_in` | what of your own OpenCode may work in this project's chats: a list of names, of a plug-in, a skill or a tool server, or `rules` for your own rule files. Without it none does but vibecode's own add-ons (`/todo`, `/pacer`, `/polish`), so that a project works the same on every machine; a rule file from a web address stays out too, also one that the project's own settings name, until `rules` stands here. A plug-in is named without its version, and one that your settings name by a web address cannot be let in: such an address may hold a key, and git keeps this file; `kit roles gen` says which entry is no name. After a change `kit roles gen`, then restart OpenCode |
 | `gate` | a test command of your own that runs instead of the kit's gate |
 | `models` | the models the roles run on: another name of one, its price, or a new one with its `rank` |
 | `roles` | roles of your own, and what you change in the kit's: the next table |
@@ -61,7 +62,6 @@ After a change run `kit roles gen`, for the agent files are made from it.
 | `.kit/app.json` | how your app starts, whether it restarts after a merge, and how a second copy of it starts for a walk or a preview; without it the kit leaves your app alone |
 | `.kit/looks.json` | how `kit pictures` gets to the states of your pages; without it every page has the usual ones, such as rest and hover |
 | `.kit/worth.json` | from when on a role is worth its cost, in place of the kit's own lines |
-| `.kit/jobs.json` | your own timed jobs, as `kit move` found them in the older kit; no part of this kit runs them yet |
 
 Beside them: `.kit/profile.py`, your own steps before and after a merge, and `.kit/briefs/`, the texts of your own roles.
 
@@ -80,4 +80,5 @@ Set in `kit menu`, or by an agent that quotes your words. They stand on this mac
 | `kit owner set vault` | the folder of your page `Now.md` |
 | `kit owner set top_model` | the strongest model that may be used: no chat is started with a stronger one; not set: no limit |
 | `kit owner set send` | `yes`: the coordinator may push tested work to a branch of its own and open the merge request; not set: `no` |
+| `kit owner set backup` | the copy of your plans, lessons and records. Not set or `yes`: only on this computer, in `~/.vibecode-notes/`, which helps when the project's folder is lost and not when the disk breaks. `https://github.com/<name>/<private repository>`, or a bare repository in a folder of another disk: there too; a password with no name before it is not recognised and goes along. `no`: no copy from then on; one that is there stays until you delete it |
 | `kit owner set notice` | your system tells you when something new waits on you: `on` or `off`; not set: `on` |

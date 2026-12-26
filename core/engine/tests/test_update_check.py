@@ -2,16 +2,54 @@
 import contextlib
 import io
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+import by_hand
 import common
+import selftest
 import update_check
 
 GOOD = "print('ok  a turn ends'); print('ok  a guard refuses'); "
+
+
+class ByHand(unittest.TestCase):
+    """by_hand.py itself, without an OpenCode: does it say what it did not come to?"""
+
+    def run_it(self, main, **engine):
+        fake = mock.MagicMock(**engine)
+        with mock.patch.multiple(by_hand, main=main, engine=fake, until=lambda true, seconds=0: true(), red=[], came=set()), \
+                mock.patch.object(by_hand.time, "sleep"), contextlib.redirect_stdout(io.StringIO()) as out:
+            try:
+                fell = by_hand.whole(Path("x"))
+            except KeyError:
+                fell = "KeyError"
+        ran, _, left = out.getvalue().partition("RED it did not come to its end")
+        return fell, ran, left
+
+    def test_a_check_that_was_not_reached_is_named(self):
+        def falls(folder):
+            by_hand.timed(folder)
+            raise KeyError("id")
+        for main, want in ((falls, "KeyError"), (by_hand.timed, 1)):  # it ends as if all were well, and is red all the same
+            with self.subTest(want):
+                fell, ran, left = self.run_it(main)
+                self.assertEqual((fell, "the timer runs a command" in ran, "the timer runs a command" in left), (want, True, False))
+                for name in "the guards stand", "the kit's own guards stand", "refused('then one that throws in setup')", "shortened()", "a server that is away raises":
+                    self.assertIn(name, left)
+
+    def test_a_timer_without_its_session_is_red_and_the_rest_runs(self):
+        for timers, who, holds in (([], None, False), ([{"sessionID": "ses_1"}], None, False), ([{"sessionID": "ses_1"}], {"closed": False}, False),
+                                   ([{"sessionID": "ses_1"}], {"closed": True}, True)):
+            with self.subTest(timers=timers, who=who):
+                _, ran, _ = self.run_it(by_hand.timed, **{"_timers.return_value": ("kit-tick", timers), "who.return_value": who})
+                self.assertIn(f"{'ok ' if holds else 'RED'} the timer's session is closed", ran)
+                self.assertIn("the timer is seen, taken away", ran)
 
 
 @mock.patch.object(update_check.engine, "_exe", lambda: [sys.executable])
@@ -51,6 +89,20 @@ class Verdict(unittest.TestCase):
             self.assertEqual(update_check.main("newest"), 0)
         self.assertGreater(len(seen), 2)  # npm, `--version`, a part
         self.assertFalse(sum(seen, []))
+
+    def test_a_projects_own_copy_is_not_where_it_runs(self):
+        """There its made-up roles would be written over the project's real ones."""
+        with tempfile.TemporaryDirectory() as at:
+            kit = Path(at).resolve() / "p" / common.HIDDEN / "tools/kit"
+            shutil.copytree(common.HERE, kit, ignore=shutil.ignore_patterns("__pycache__"))
+            common.write(kit / "engine/tests/by_hand.py", "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).parents[2]))\n"
+                         "import common\nprint('ok  in', common.HERE, common._hidden())\n")
+            opencode = selftest.stand_in(Path(at) / "bin", "opencode", "print('2.6.7')")
+            done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(kit / "engine/tests/update_check.py")], cwd=kit, capture_output=True, encoding="utf-8",
+                                  env={**os.environ, "PATH": os.pathsep.join([opencode, os.environ["PATH"]])})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertRegex(done.stdout, r"(?m)^ok  in .* None$")
+        self.assertNotIn(str(kit), done.stdout)
 
     def test_never_the_installed_one_in_its_place(self):
         run = mock.patch.object(common, "run", return_value=mock.Mock(returncode=0, stderr=""))

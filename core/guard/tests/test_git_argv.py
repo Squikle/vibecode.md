@@ -7,9 +7,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import common  # noqa: E402, F401  # in a project it refuses a test that is started by itself
 
 WORK = Path(__file__).resolve().parents[1]
 PLUGIN = WORK / "tests" / "moved_plugin.mjs"  # git-guard.js over the table these cases were written for
@@ -103,6 +107,12 @@ cp.execFileSync = (f, a, o) => {
   if (!seen.has(key)) try { const v = real(f, a, o); seen.set(key, () => v) } catch (e) { seen.set(key, () => { throw e }) }
   return seen.get(key)()
 }
+const beside = cp.execFile, told = new Map()
+cp.execFile = (f, a, o, done) => {
+  const key = JSON.stringify([f, a, o?.cwd])
+  if (!told.has(key)) told.set(key, new Promise((ok) => beside(f, a, o, (...said) => ok(said))))
+  told.get(key).then((said) => done(...said))
+}
 syncBuiltinESMExports()
 const m = await import(process.argv[2]); let hook
 await m.default.setup({tool: {hook: async (_n, f) => { hook = f }}, location: {directory: process.argv[3]}})
@@ -163,7 +173,7 @@ class GitGuard(unittest.TestCase):
                  ("ssh box 'd=/tmp/a-1; mkdir $d; rm -rf \"$d\" $d.tar'", ""), ("d=src; rm -rf $d", "delete-guard"), ("d=/tmp/a; d=src; rm -rf $d", "delete-guard"),
                  ("Get-ChildItem $env:TEMP\\x -Filter *.tar | Remove-Item", ""), ("gci .work/b1 | ? { $_.Name -match 'a' } | Remove-Item -Force", ""),
                  ("$t = '/tmp/x'; ls $t | % { Remove-Item $_.FullName }", ""), ("gci src | ? { $_.Name } | ri", "delete-guard"), ("gci .work | ri", "delete-guard"),
-                 ('cd "$env:TEMP"; rm a.js; gci b, c | ri', ""), ('cd "$env:TEMP"; rm ../../src/a.js', "delete-guard"), ("cd /p; rm src/a.js", "delete-guard"), ('$d="$env:TEMP/a"; $w="$d/b"; ri $w/c.tar', ""), ('$d="C:/p"; $w="$d/b"; ri $w/c.tar', "delete-guard"), ('cd "$env:TEMP"; cd ../..; gci src | ri', "delete-guard"),
+                 ('cd "$env:TEMP"; rm a.js; gci b, c | ri', ""), ('cd "$env:TEMP"; rm ../../../../../../../../../../../../src/a.js', "delete-guard"), ("cd /p; rm src/a.js", "delete-guard"), ('$d="$env:TEMP/a"; $w="$d/b"; ri $w/c.tar', ""), ('$d="C:/p"; $w="$d/b"; ri $w/c.tar', "delete-guard"), ('cd "$env:TEMP"; cd ../../../../../../../../../../../..; gci src | ri', "delete-guard"),
                  ('cd "$env:TEMP"; ri a.js, b -Recurse', ""), ('cd "$env:TEMP/none-b1"; ri a.js', "delete-guard"), ("ssh box 'cd /tmp && rm -r a.b1 c'", ""), ("ssh box 'cd /tmp/none-b1 && rm a'", ""), ("ssh box 'cd /tmp/a && rm x && rm ../../src'", "delete-guard"),
                  ("bash -c 'cd /tmp/a && rm x'; rm -rf src", "delete-guard"), ("iex 'cd /tmp/a'; iex 'cd /p'; rm -rf src", "delete-guard"), ("cd /tmp/a; iex 'cd /p'; rm -rf src", "delete-guard"), ('cd "$env:TEMP"; iex "cd /p"; rm -rf src', "delete-guard"),
                  ("$d = '.work/a'; $d += '/../../src'; rm -rf $d", "delete-guard"),
@@ -522,6 +532,26 @@ class MainHook(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(git("rev-parse", "main^2").stdout, git("rev-parse", "plan").stdout)
         self.assertEqual(git("merge", "--no-ff", "-m", "m", "lane", permit=True).returncode, 0)  # integrate.py, gate.py ship
+
+    def test_a_push_is_read_from_its_end(self):
+        """git gives the hook the source as it was typed, and `lane^{/some words}` holds spaces: read from the front, one of its
+        words stood for the commit or for the branch there."""
+        git, tmp = self.repo()
+        there = lambda name="main": git("--git-dir={t}/o.git", "rev-parse", "-q", "--verify", f"refs/heads/{name}").stdout
+        git("commit", "-q", "--allow-empty", "-m", "the local main")
+        base, own = there(), git("rev-parse", "main").stdout
+        words = f"some fix, two more words, a\ttab here, two\nlines here, x {own.strip()} refs/heads/x y"
+        self.assertEqual(git("commit", "-q", "--allow-empty", "-m", words, cwd="lane").returncode, 0)
+        for source in ("lane", "lane^{/some fix}", "lane^{/two more words}", "lane^{/a\ttab}", "lane^{/a\ttab here}", "lane^{/two\nlines here}",
+                       f"lane^{{/x {own.strip()} refs/heads/x y}}", f"lane^{{/x {own.strip()} refs/heads/x}}", "HEAD^{/some fix}", ""):
+            with self.subTest(source=source):
+                done = git("push", "origin", f"{source}:refs/heads/main", cwd="lane")
+                self.assertEqual((done.returncode != 0, there()), (True, base), done.stderr)
+                self.assertIn("main-guard (git hook): a push of ", done.stderr)
+        for source, to, want in (("lane^{/some fix}", "other", git("rev-parse", "lane").stdout), ("main^{/the local main}", "main", own)):
+            with self.subTest(source=source, to=to):
+                done = git("push", "-q", "origin", f"{source}:refs/heads/{to}", cwd="lane")
+                self.assertEqual((done.returncode, there(to)), (0, want), done.stderr)
 
     def test_the_session_start_pull_passes_after_a_lane_took_the_new_upstream(self):  # round 8 M2
         # the upstream moves on another machine; a lane takes it first (a branch at it, a lane's merge of it); then

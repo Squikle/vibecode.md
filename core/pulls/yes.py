@@ -1,11 +1,11 @@
 """Is this the owner's word on this pull request, as it stands now? Whether it was a yes no code can tell: their whole message is
 shown with what was done."""
-import datetime
 import re
 
 import common
 from pulls import book
 from roles import owner
+from roles.owner import flat
 
 RUNS = "Its tests will run on your own computer, where your files and logins are."  # no yes to a take without it
 QUOTE = r"(?m)(?:^[ \t]*>.*(?:\n|\Z))+"
@@ -21,11 +21,6 @@ def tells(n, text):
     return bool(re.search(rf"#{n}(?!\w)", text))
 
 
-def flat(text):
-    """Without line ends and the marks of a quote, which a chat may set otherwise."""
-    return " ".join(re.sub(r"(?m)^[ \t]*(?:>[ \t]?)+", "", text).split())
-
-
 def _shown(n, told, reason):
     """Is this whole quote the reason, in the last message with one about this one alone? Else half of it goes out, that of another, or a draft they turned down."""
     about = [q for m in told if (q := re.findall(QUOTE, m["text"])) and {*re.findall(r"#(\d+)", re.sub(QUOTE, "", m["text"]))} == {str(n)}]
@@ -37,18 +32,15 @@ def need(n, words, head, reason=None):
     if not words.strip():
         common.refuse(f"#{n} waits for the owner's own word", 'ask them, then add --words "<their words>"', 2)
     found = owner._said(words)
-    since = (datetime.datetime.fromisoformat(found["at"]) - datetime.timedelta(days=7)).isoformat(timespec="seconds")
-    rows = [m for m in common.engine().messages(found["sid"], since) if m["who"] in ("owner", "agent") and m["text"].strip()]
-    at = next((i for i, m in enumerate(rows) if m["who"] == "owner" and (m["at"], m["text"]) == (found["at"], found["text"])), None)
-    told = [m for m in (rows[:at] if at is not None else [m for m in rows if m["at"] <= found["at"]]) if m["who"] == "agent"]
+    before, later = owner.around(found)
+    told = [m for m in before if m["who"] == "agent"]
     if found.get("question"):  # they chose an answer
         told.append({"at": found["at"], "text": found["question"]})
     asked = told[-1]["text"] if told else ""
     others = [k for k in re.findall(r"\d+", found["text"]) if tells(k, found["text"]) or names(k, found["text"]) and names(k, asked)]
     if not names(n, found["text"]) and (others or not tells(n, asked)):
         common.refuse(f"the message of {found['at']} is not about #{n}: neither it nor what it answers names it", f"ask them about #{n}, written like that")
-    later = rows[at + 1:] if at is not None else [m for m in rows if m["at"] > found["at"]]
-    if newer := next((m for m in later if m["who"] == "owner" and names(n, m["text"])), None):
+    if newer := next((m for m in later if (m["who"] == "owner" or m.get("unsure")) and names(n, m["text"])), None):
         common.refuse(f"they wrote about #{n} once more, {newer['at']}", "quote that one; is it no clear word: ask them")
     was = next((x for x in reversed(book.of(n).get("shown") or []) if x["at"] <= found["at"]), None)
     if was and was["head"] != head:
@@ -60,3 +52,20 @@ def need(n, words, head, reason=None):
     if reason is not None and not _shown(n, since, reason):
         common.refuse("they have not seen this reason, word for word and whole", f"a message about #{n} alone, the reason in it as a quote (`> `); ask, then this line again")
     return found
+
+
+def hourly(on, words):
+    """GitHub is asked once an hour, by their own sign-in: only once they said so. To stop it takes no word."""
+    if not on:
+        book.turn(False)
+        print("OFF: GitHub is asked only when somebody types kit pulls")
+        return 0
+    if not words.strip():
+        common.refuse("GitHub is asked once an hour only on the owner's own word", 'ask them, then add --words "<their words>"', 2)
+    found = owner._said(words)
+    about = re.compile(r"(?is)(?=.*(?:pull|github)).*hour").match
+    if owner.NO.search(found["text"]) or not about(found["text"]) and not (owner.agrees(found["text"]) and about(owner.asked(found, owner.around(found)[0])["text"])):
+        common.refuse(f"the message of {found['at']} is not about pull requests once an hour, nor a clear yes to a question about that", "ask them whether GitHub may be asked once an hour for new pull requests")
+    book.turn(True, found["text"])
+    print(f"ON: GitHub is asked once an hour for open pull requests, by the owner's own gh{owner._whole(found)}")
+    return 0

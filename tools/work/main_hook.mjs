@@ -102,9 +102,9 @@ remote=$1
 ${lines}case "$in" in *" refs/heads/main "*) ;; *) exit 0 ;; esac
 main=$(git rev-parse -q --verify refs/heads/main)
 for l in $in; do
-  IFS=' '; set -- $l; IFS=$nl
-  [ "$3" = refs/heads/main ] && [ "$2" != "$main" ] || continue
-  echo "main-guard (git hook): a push of $1 into $remote's \\\`main\\\`: only \\\`gate.py ship\\\` publishes \\\`main\\\`;" \\
+  n=\${l% *}; r=\${n##* }; n=\${n% *}; t=\${n##* }; n=\${n% *}  # from the end: a source may hold spaces, \`HEAD^{/some words}\`
+  [ "$r" = refs/heads/main ] && [ "$t" != "$main" ] || continue
+  echo "main-guard (git hook): a push of $n into $remote's \\\`main\\\`: only \\\`gate.py ship\\\` publishes \\\`main\\\`;" \\
     "${BY_HAND}" >&2
   exit 1
 done

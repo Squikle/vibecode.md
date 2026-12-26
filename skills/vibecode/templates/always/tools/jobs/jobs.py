@@ -196,7 +196,11 @@ def api(*args):
         if line:
             raise OldOpenCode(f"jobs: {line}")
         CHECKED.append(exe)
-    out = subprocess.run([exe, "api", *args], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    cmd, env = oc_cli.api(exe)  # a slow server is left alone
+    try:
+        out = subprocess.run([*cmd, *args], capture_output=True, text=True, encoding="utf-8", timeout=60, env=env)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"jobs: opencode api {args[0]}: no answer in 60 s; what was asked may be done all the same") from None
     if out.returncode:
         raise SystemExit(f"jobs: opencode api {args[0]}: {(out.stderr or out.stdout).strip()[:300]}")
     return out.stdout

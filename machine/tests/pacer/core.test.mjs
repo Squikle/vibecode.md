@@ -1,13 +1,21 @@
 // node --test "tests/pacer/*.test.*"   (one pacer per process: ref-counted core, hook dedupe, event failover)
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { pathToFileURL } from "node:url"
 import { acquireCore, makeOnce, hookKey } from "../../plugins/pacer/index.js"
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// every core here reads the usage: from this stand-in, never by the real pacer.py with the login of this computer
+const USAGE = mkdtempSync(join(tmpdir(), "pacer-usage-")), READS = join(USAGE, "reads")
+process.on("exit", () => rmSync(USAGE, { recursive: true, force: true }))
+process.env.PACER_PY = join(USAGE, "pacer.py")
+writeFileSync(process.env.PACER_PY, `import json, sys, time
+open(${JSON.stringify(READS)}, "a").write(" ".join(sys.argv[1:]) + "|")
+print(json.dumps({"ok": True, "at": time.time(), "usage": {"h5": {"pct": 3, "reset": None}, "d7": {"pct": 99, "reset": None}, "scoped": {}}, "mode": "SLOW", "lanes": 2}))
+`)
 
 test("acquireCore: one core per build, ref-counted, stop on the last release only", () => {
   const g = {}
@@ -84,6 +92,76 @@ function rpcCtx(loc) {
   }
   return c
 }
+
+test("the usage is read and saved also while no slot is paced, and nobody is told (the week ran to 99 % unseen, 2026-12-24)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pacer-unpaced-"))
+  process.env.PACER_DATA = dir
+  writeFileSync(join(dir, "toggles.json"), JSON.stringify({ week: false, global: false, slots: { main: { sid: "ses_A", title: "A", pace: false, batch: true, period: 60, me: true } } }))
+  writeFileSync(join(dir, "plugin-state.json"), JSON.stringify({ pace: { ok: true, mode: "GO", old: true } })) // GO, then SLOW: a paced slot would be told
+  rmSync(READS, { force: true })
+  try {
+    const m = (await import(pathToFileURL(join(import.meta.dirname, "..", "..", "plugins", "pacer", "index.js")).href + "?copy=unpaced")).default
+    const c = rpcCtx("w1"), dispose = await m.setup(c), state = join(dir, "plugin-state.json")
+    const pace = () => { try { return JSON.parse(readFileSync(state, "utf8")).pace } catch { return null } }
+    for (let i = 0; i < 40 && (!pace() || pace().old); i++) await sleep(200)
+    await sleep(2200) // two ticks more: not at every tick
+    dispose()
+    assert.equal(pace()?.usage.d7.pct, 99); assert.ok(Date.now() / 1000 - pace().at < 20)
+    assert.equal(readFileSync(READS, "utf8"), "status --json|")
+    assert.deepEqual([c.calls.synthetic, c.calls.interrupt], [[], 0])
+  } finally { delete process.env.PACER_DATA; rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("a reading, also a refused one, leaves the wake-ups another OpenCode holds in the file both share", async () => {
+  const usual = process.env.PACER_PY
+  const dir = mkdtempSync(join(tmpdir(), "pacer-shared-")), state = join(dir, "plugin-state.json")
+  process.env.PACER_DATA = dir
+  const read = () => { try { return JSON.parse(readFileSync(state, "utf8")) } catch { return null } }
+  try {
+    writeFileSync(process.env.PACER_PY = join(dir, "refused.py"), `print('{"ok": false, "err": "usage HTTP 429"}')\n`)
+    const m = (await import(pathToFileURL(join(import.meta.dirname, "..", "..", "plugins", "pacer", "index.js")).href + "?copy=shared")).default
+    const dispose = await m.setup(rpcCtx("w1"))
+    for (let i = 0; i < 200 && !read(); i++) await sleep(20) // its first save; its reading is saved a tick later
+    const other = { rt: { ses_A: { held: { ids: ["m1"] }, due: 1 } }, counters: {}, pid: 1 }
+    writeFileSync(state, JSON.stringify(other))
+    for (let i = 0; i < 40 && !read()?.pace; i++) await sleep(100)
+    dispose()
+    const { pace, prevPace, ...rest } = read()
+    assert.deepEqual([pace.ok, pace.err, pace.usage, rest], [false, "usage HTTP 429", undefined, other])
+  } finally { process.env.PACER_PY = usual; delete process.env.PACER_DATA; rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("a save that is refused, as when another OpenCode writes in that moment, is made at a later tick", async () => {
+  const usual = process.env.PACER_PY, unread = process.platform !== "win32"
+  const dir = mkdtempSync(join(tmpdir(), "pacer-refused-")), state = join(dir, "plugin-state.json"), log = join(dir, "plugin.log")
+  process.env.PACER_DATA = dir
+  const read = () => { try { return JSON.parse(readFileSync(state, "utf8")) } catch { return null } }
+  const until = async (true_) => { for (let i = 0; i < 50 && !true_(); i++) await sleep(100) }
+  let dispose
+  const said = (word) => { try { return readFileSync(log, "utf8").split(word).length - 1 } catch { return 0 } }
+  try {
+    mkdirSync(join(state, "in the way"), { recursive: true }) // no file takes the place of a folder that holds something
+    const m = (await import(pathToFileURL(join(import.meta.dirname, "..", "..", "plugins", "pacer", "index.js")).href + "?copy=refused")).default
+    dispose = await m.setup(rpcCtx("w1"))
+    await until(() => said(" pace ")); await sleep(2200)
+    assert.equal(said("ERR save"), 1) // said once, not at every try
+    rmSync(state, { recursive: true })
+    await until(read)
+    dispose()
+    assert.deepEqual([read()?.pid, read()?.pace?.ok], [process.pid, true])
+    if (!unread) return // Windows has no simple way to forbid the read alone
+    const other = { rt: { ses_A: { held: { ids: ["m1"] }, due: 1 } }, counters: {}, pid: process.pid }
+    writeFileSync(state, JSON.stringify({ rt: {}, counters: {}, pid: process.pid })); rmSync(log)
+    dispose = await m.setup(rpcCtx("w1"))
+    writeFileSync(state, JSON.stringify(other)); chmodSync(state, 0) // its reading finds a file it may not read: it is another one's, not gone
+    await until(() => said(" pace ")); await sleep(1500)
+    chmodSync(state, 0o600)
+    await until(() => read()?.pace)
+    dispose()
+    const { pace, prevPace, ...rest } = read()
+    assert.deepEqual([pace?.ok, rest], [true, other])
+  } finally { dispose?.(); process.env.PACER_PY = usual; delete process.env.PACER_DATA; rmSync(dir, { recursive: true, force: true }) }
+})
 
 test("RPC: the server registers `pacer` and no /pacer command; the period counts from the run's end; flush", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pacer-rpc-"))

@@ -2,7 +2,7 @@
 `kit deploy` puts the kit of a commit (`HEAD`, or the one that is named) into a made-up project, on a machine made here whose home is full of an
 owner's own things, each with a mark that would show in what the model is sent. The owner's OpenCode and home are not touched. A chat
 outside of the project shows that each mark would. Behind the commit: `let-in`: does the one line in `.kit/kit.json` bring them back?
-`open`: what changes while a chat is open."""
+`open`: what changes while a chat is open. `begins`: does each chat hold the goal and the core values from its first request on, once?"""
 import contextlib
 import http.server
 import json
@@ -112,7 +112,7 @@ def main(home, commit, mode=None):
         common.HOME = hidden
         os.chdir(hidden)
         b.check("the guards stand", b.until(lambda: engine.guards() == [], 60))
-        {"let-in": comes_back, "open": stays_out}.get(mode, looks)(hidden, home)
+        {"let-in": comes_back, "open": stays_out, "begins": begins}.get(mode, looks)(hidden, home)
     finally:
         common._kill_tree(proc)
 
@@ -175,6 +175,39 @@ def stays_out(hidden, home):
         print("    this OpenCode sends Claude its rules in the messages only (2.4.1 does)")
     else:
         b.check("the project's own rules stand where Claude is sent them", [x for x in OURS if x not in claude], [])
+
+
+def begins(hidden, _):
+    from roles import goal, roles
+    common.write(hidden / ".work/goal.md", "GOAL-MARK: the kettle is light.\n")
+    values = common.read(goal.VALUES).strip()
+    texts = lambda x: [m["content"] if isinstance(m["content"], str) else " ".join(p.get("text", "") for p in m["content"] or []) for m in x["messages"]]
+    holds = lambda x: tuple(sum(t.count(mark) for t in texts(x)) for mark in ("GOAL-MARK", values))
+    place = lambda x: [n for n, t in enumerate(texts(x)) if values in t]
+    work = f'CALL shell {json.dumps({"command": "echo hi", "description": "x"})}'
+
+    def sent(agent, text, chat=None):
+        n = len(b.seen)
+        ask(hidden, agent, text, chat)
+        return [x for x in b.seen[n:] if x.get("tools") and "<template>" not in texts(x)[-1]]
+    for agent in None, "coordinator", "product":  # None: as a new chat opens
+        name = agent or "a chat that names no role"
+        some = sent(agent, work) + sent(agent, "go on", ask.chat[agent])
+        b.check(f"{name}, opened by hand: the goal and the values in every request, once", [holds(x) for x in some], [(1, 1)] * 3)
+        b.check(f"{name}: always at the same place, above the first message, so it is paid for once", len({tuple(place(x)) for x in some}) == 1 and place(some[0]) != [])
+        chat, n = ask.chat[agent], len(b.seen)
+        engine._api("POST", f"/api/session/{chat}/compact", {})
+        b.until(lambda: len(b.seen) > n and b.ended(chat), 30)
+        time.sleep(3)
+        b.check(f"{name}: the request for its summary begins with the same letters", [(place(x), texts(x)[:2] == texts(some[0])[:2]) for x in b.seen[n:]], [(place(some[0]), True)])
+        some = sent(agent, work, chat) + sent(agent, "go on", chat)
+        b.check(f"{name}, shortened: once, and not twice", [holds(x) for x in some], [(1, 1)] * 3)
+    b.check("a chat with an agent of the owner's own: nothing of it", [holds(x) for x in sent("build", "hi")], [(0, 0)])
+    for role in "coordinator", "builder":  # as `kit spawn` does it
+        n, entry = len(b.seen), roles.table(hidden)[role]
+        chat = engine.start(role, "one", goal.on(work), "k", roles.models(hidden)[entry["model"]]["id"], entry.get("effort"))
+        b.until(lambda: b.ended(chat), 60)
+        b.check(f"{role}, started by the kit: once, in its order", [holds(x) for x in b.seen[n:] if x.get("tools")], [(1, 1)] * 2)
 
 
 def comes_back(hidden, _):

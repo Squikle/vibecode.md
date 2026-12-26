@@ -6,6 +6,7 @@ import importlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,22 @@ HIDDEN = ".vibecode"  # the folder in a project that holds all of ours: hidden, 
 HOME = HERE.parent.parent if HERE.parent.parent.name == HIDDEN else None  # None: the kit's own source, or a job's copy of it
 OF = None  # whose job this process works on, as its record says: "vibecode", one on the hidden folder itself; None, the project's
 WIN = sys.platform == "win32"
+
+
+def on_path(look):
+    """`shutil.which` for Windows before Python 3.12, which looks into the current folder first and knows no switch against it: a project's own
+    `opencode.cmd` would run. It is told to look there last, and what it finds there is none. `bin/start.py` has it too, for `vibecode`."""
+    def which(cmd, mode=os.F_OK | os.X_OK, path=None):
+        path = os.environ.get("PATH", os.defpath) if path is None else os.fsdecode(path)
+        found = look(cmd, mode, os.pathsep.join([*(x for x in path.split(os.pathsep) if x not in ("", os.curdir)), os.curdir]))
+        return None if found and not os.path.dirname(cmd) and os.path.dirname(found) == os.curdir else found
+    return which
+
+
+if WIN and sys.version_info < (3, 12):
+    shutil.which = on_path(shutil.which)
+
+
 # A hidden console of its own, not DETACHED_PROCESS: a `.cmd` started without a console opens a window and hangs.
 FLAGS = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
 BREAKAWAY = 0x01000000  # out of the coding tool's job object, which may end its processes with itself
@@ -30,7 +47,7 @@ CONTEXT = 350_000  # tokens of a role's chat until the owner's `context` is ther
 SECRETS = "*.env", "*.env.*", ".credentials.json", "auth.json", ".netrc", "_netrc", ".git-credentials"  # names of files that `kit send` does not send; which no agent reads: `roles/login_files.json`
 DEFAULTS = {"engine": "opencode", "vault": ".work/vault", "builders": 4, "ship": "hand", "links": [], "gate": None,
             "docs": ["docs/", "*.md"], "docs_folder": "docs/", "fixed": [], "models": {}, "roles": {}, "let_in": [],
-            "stop_at": 95, "pace": "off", "context": CONTEXT, "warm": "on", "notice": "on"}
+            "stop_at": 95, "pace": "off", "context": CONTEXT, "warm": "on", "notice": "on", "mails": "any"}
 
 
 class Refused(Exception):
@@ -66,10 +83,19 @@ def root(at=None):
     return next((folder for folder in (at, *at.parents) if (folder / ".git").exists()), None) or refuse(f"{at} is in no git repository", "run it inside the project")
 
 
-def _hidden():
-    """The hidden folder that this kit lies in, else the one that the current folder lies in or beside. None: there is none."""
-    here = Path.cwd().resolve()
+def _hidden(at=None):
+    """The hidden folder that this kit lies in, else the one that `at` (default: the current folder) lies in or beside. None: there is none."""
+    here = Path(at or Path.cwd()).resolve()
     return HOME or next((x if x.name == HIDDEN else x / HIDDEN for x in (here, *here.parents) if x.name == HIDDEN or (x / HIDDEN / ".git").exists()), None)
+
+
+_started = Path(getattr(sys.modules.get("__main__"), "__file__", None) or HERE).resolve()
+if _started.is_relative_to(HERE) and "tests" in _started.relative_to(HERE).parts and not _started.name.startswith("test_") and (_hidden() or _hidden(HERE)):
+    # a check that somebody starts by hand, such as `by_hand.py`: it would write its made-up roles over the project's, so it runs in a copy
+    sys.exit(subprocess.call([sys.executable, "-I", "-X", "utf8", str(HERE / "selftest.py"), str(_started), *sys.argv[1:]]))
+if any(Path(x.__file__).name.startswith("test_") and Path(x.__file__).resolve().is_relative_to(HERE) for x in [*sys.modules.values()] if getattr(x, "__file__", None)) and (_hidden() or _hidden(HERE)):
+    # a test started by itself, or by another runner: `selftest.py` loads us before it, and in a project it runs a copy
+    sys.exit(f"gate: a test of the kit is not started by itself in a project, for it would write its made-up settings over {_hidden() or _hidden(HERE)}; fix: python3 -I -X utf8 {HERE / 'selftest.py'} <the file> [<test> ...]")
 
 
 def home():
@@ -139,12 +165,21 @@ def unnamed(tree):
 
 
 def main_checkout(at=None):
-    """The worktree with `main` checked out: its kit code and its `.kit/` count."""
+    """The worktree with `main` checked out, by default of the repository whose job this is: the project's code. Not where `.kit/`, `.work/`
+    and the docs lie: that is `home()`."""
     return _on_main(main_tree(at))
 
 
 def work():
     return (_hidden() or main_tree()) / ".work"
+
+
+def notes():
+    """The copy of this project's notes in the owner's home, a bare repository that `kit backup` fills. Two projects of one name have two:
+    8 signs of the path stand in it."""
+    top = project()
+    word = re.sub(r"[^a-z0-9]+", "-", top.name.lower()).strip("-") or "project"
+    return Path.home() / ".vibecode-notes" / f"{word}-{hashlib.sha256(os.fsencode(os.path.normcase(top))).hexdigest()[:8]}.git"
 
 
 SWITCH = ("on", "off")
@@ -286,6 +321,12 @@ def refuse_planted(commit=None):
            + f"rename {aside}, for the forged files are still in it, " * whole + "and the owner says their settings again (kit owner)")
 
 
+def machines():
+    """{name: the owner's yes} of each machine that the coordinator may set up: `kit owner yes live.<name>`, and not taken back."""
+    said = (read(work() / "kit" / "owner.json") or {}).get("yes") or {}
+    return {} if planted() else {key[5:]: x for key, x in said.items() if key.startswith("live.") and not x.get("off")}
+
+
 def word(key):
     """The owner's own entry for `key` in `owner.json`, or None."""
     said = ((read(work() / "kit" / "owner.json") or {}).get("set") or {}).get(key)
@@ -338,6 +379,11 @@ def write(path, what):
         _again(lambda: os.replace(temp, path), path)
     finally:
         temp.unlink(missing_ok=True)
+
+
+def seen(text):
+    """A stranger's text for the terminal: a letter that cannot be seen, or that moves the cursor over other lines, stands as its code."""
+    return "".join(x if x.isprintable() else ascii(x)[1:-1] for x in str(text))
 
 
 def yes(kind, word, now=False):
@@ -432,6 +478,23 @@ def git(*args, cwd=None, permit=False):
     return done.stdout.rstrip("\n")
 
 
+@functools.cache
+def one_job():
+    """Windows only: from here on this process and all it starts are one job, whose processes the system ends with the job's last handle: with
+    this process, also after a kill that lets it run no code. False: Windows gave none."""
+    import ctypes
+
+    class Limits(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        _fields_ = [("times", ctypes.c_int64 * 2), ("flags", ctypes.c_uint32), ("set", ctypes.c_size_t * 2),
+                    ("count", ctypes.c_uint32), ("affinity", ctypes.c_size_t), ("classes", ctypes.c_uint32 * 2),
+                    ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateJobObjectW.restype = k32.GetCurrentProcess.restype = ctypes.c_void_p
+    limits, handle = Limits(flags=0x2000), ctypes.c_void_p(k32.CreateJobObjectW(None, None))  # 0x2000: ends with its last handle
+    return bool(handle and k32.SetInformationJobObject(handle, 9, ctypes.byref(limits), ctypes.sizeof(limits))  # 9: the extended limits
+                and k32.AssignProcessToJobObject(handle, ctypes.c_void_p(k32.GetCurrentProcess())))
+
+
 def _kill_tree(proc):
     if WIN:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, creationflags=FLAGS)
@@ -467,6 +530,9 @@ def run(args, timeout, cwd=None, env=None):
     return subprocess.CompletedProcess(args, code, texts[0], texts[1] + late)
 
 
+LEFT = []  # what `detach` started and still runs
+
+
 def detach(args, cwd=None, log=None):
     """Starts a command that outlives its caller, with no window: its pid. `log`: a file its output is added to."""
     env = {k: v for k, v in os.environ.items()
@@ -474,8 +540,10 @@ def detach(args, cwd=None, log=None):
     with open(log or os.devnull, "ab") as out:
         for flag in (BREAKAWAY, 0):
             with contextlib.suppress(PermissionError):  # the job forbids the breakaway
-                return subprocess.Popen([str(a) for a in args], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
-                    stderr=out, **({"creationflags": FLAGS | flag} if WIN else {"start_new_session": True})).pid
+                proc = subprocess.Popen([str(a) for a in args], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
+                    stderr=out, **({"creationflags": FLAGS | flag} if WIN else {"start_new_session": True}))
+                LEFT[:] = [*(x for x in LEFT if x.poll() is None), proc]  # a dropped handle: Python warns, and nobody waits for the child
+                return proc.pid
     raise PermissionError(f"cannot start {args[0]}")
 
 

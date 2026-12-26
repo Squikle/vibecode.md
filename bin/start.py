@@ -15,12 +15,28 @@ if sys.version_info < (3, 10):
 
 import hashlib, os, pathlib, re, runpy, shutil, subprocess
 
+os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"  # as vibecode.cmd, for who starts this file itself; all that it starts has it too
+
 TOP = pathlib.Path(__file__).resolve().parents[1]
 NEW, OLD = "machine/command", "skills/vibecode/scripts"
 MAIN = "vibecode_cli.py"
 COMMAND = ("VERSION", "addons.py", "copies.py", "home.py", "kit_install.py", "kit_update.py", "oc_cli.py", "projects.py", "row_ledger.py",
            "setup_new.py", "start_art.py", "start_art_cells.py", "start_art_scene.py", "vibecode.md", MAIN)
 REPO_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")  # set inside a git hook: another repo's
+
+
+def on_path(look):
+    """`shutil.which` for Windows before Python 3.12, which looks into the current folder first and knows no switch against it: a project's own
+    `opencode.cmd` would run. It is told to look there last, and what it finds there is none. `core/common.py` has it too: this file must run alone."""
+    def which(cmd, mode=os.F_OK | os.X_OK, path=None):
+        path = os.environ.get("PATH", os.defpath) if path is None else os.fsdecode(path)
+        found = look(cmd, mode, os.pathsep.join([*(x for x in path.split(os.pathsep) if x not in ("", os.curdir)), os.curdir]))
+        return None if found and not os.path.dirname(cmd) and os.path.dirname(found) == os.curdir else found
+    return which
+
+
+if os.name == "nt" and sys.version_info < (3, 12):
+    shutil.which = on_path(shutil.which)
 
 
 def filled(path: pathlib.Path) -> bool:

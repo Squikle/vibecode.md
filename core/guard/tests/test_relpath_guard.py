@@ -5,9 +5,13 @@ text (a string, a comment) passes."""
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import common  # noqa: E402, F401  # in a project it refuses a test that is started by itself
 
 WORK = Path(__file__).resolve().parents[1]
 MJS = WORK / "relpath.mjs"

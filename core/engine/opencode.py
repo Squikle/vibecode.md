@@ -1,19 +1,23 @@
 """OpenCode as the engine. What happened is read from its database, read-only: a session's 2,000 messages take 10 ms.
-Who works right now, and every change, goes through `opencode api`: 0.25 s a call. `README.md` lists the traps."""
+Who works right now, and every change, is asked of its server. `README.md` lists the traps."""
+import base64
 import contextlib
 import ctypes
 import datetime
 import hashlib
+import http.client
 import json
 import os
 import re
 import shlex
 import shutil
+import socket
 import sqlite3
+import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import common
 from engine import said
@@ -22,6 +26,11 @@ OWN = {"guarded": [".opencode/plugins/", "opencode.json", "opencode.jsonc"], "ge
 # What OpenCode loads by itself, from each folder on the way up from where it was started: roles, commands, skills, plugins, settings,
 # also from `agent/`, `command/` and `mode/` (seen in 2.6.6). The review level reads it.
 LOADS = [*(at + x for x in ("opencode.json", "opencode.jsonc") for at in ("", "*/")), ".opencode/", "*/.opencode", "*/.opencode/*"]
+NAMES, FILE, UNREAD = ("opencode.json", "opencode.jsonc"), "{file:", "what cannot be read"
+ENV = re.compile(r"\{env:[^}]+\}")
+# What a project may set without a question (`unasked`): these keys whole, and those that the older kit wrote, at its own value.
+PLAIN = ("$schema", "compaction", "tool_output", "permission", "permissions", "model")
+OLDER = {"instructions": [".opencode/owner-profile.md"], "agent": {"general": {"permission": {"skill": {"*": "deny"}}}}, "experimental": {"subagent_depth": 2}}
 OURS = "ses_kit"
 BUFFER = "30%"  # of a model's `input` limit stays free: 500,000 is shortened at 350,000
 # OpenCode lists some Claude models by a short name only, and some with a smaller window; the smaller of window and `input` counts.
@@ -30,6 +39,7 @@ CLAUDE = {"capabilities": {"tools": True, "input": ["text", "image", "pdf"], "ou
           "variants": [{"id": x, "settings": {"effort": x}} for x in ("low", "medium", "high", "xhigh", "max")]}
 LEVELS = 3  # how many sessions deep a child may start a child: `roles.py` asks for no more
 GUARDS = ("git-guard", "outside", "key-wall")  # nothing else stands between a shell command and the project
+ANSWER_S = 60  # for one question to the server
 SETTLE_S = 5  # just after a server start the first answers list nothing of the project
 GUARDS_S = 20  # its plugins take longer: 12.6 s were seen with the processor at 68 %, and a restart begins that anew
 EVERY = "5 minutes"
@@ -37,7 +47,8 @@ EVERY = "5 minutes"
 OPEN = [("*", "*", "allow")]
 # `*_*`: the tools of every MCP server, `<server>_<tool>`, whichever servers this machine has.
 SHUT = [("*_*", "*", "deny"), ("external_directory", "*", "allow"),
-        *((tool, "*", "deny") for tool in ("skill", "execute", "classify")),
+        # `question`: its pop-up holds the turn until somebody clicks, and at night nobody does. A question is a reply, or `kit ask`.
+        *((tool, "*", "deny") for tool in ("skill", "execute", "classify", "question")),
         *(("read", path, say) for say in ("deny", "allow") for path in json.loads((common.HERE / "roles/login_files.json").read_text(encoding="utf-8"))[say])]
 
 
@@ -56,8 +67,49 @@ def _exe():
     return [str(found)]
 
 
+def registered():
+    """(where OpenCode writes down its background server, what stands there: `id`, `url`, `pid`, `password`). The file may outlive the server."""
+    state = Path(os.environ.get("XDG_STATE_HOME") or "")
+    file = (state if state.is_absolute() else Path.home() / ".local/state") / "opencode/service.json"
+    return file, common.read(file) or {}
+
+
+def lives():
+    """What stands there while that server's process lives, else None. A slow one lives too."""
+    from app.commands import born
+    with contextlib.suppress(common.Refused, OSError, KeyError, TypeError, ValueError):  # a file that nobody can read names none
+        file, server = registered()
+        if began := born(server["pid"]):
+            at = int(began) / 1e7 - 11644473600 if common.WIN else time.mktime(time.strptime(began, "%a %b %d %H:%M:%S %Y"))
+            return server if at <= file.stat().st_mtime else None  # a later one has its number now
+
+
+def _ask(server, method, path, said):
+    """The answer, in the form of a command's. Its password goes to that server alone: to an address of this machine, past any proxy, after no redirect."""
+    try:
+        at = urlsplit(server["url"])
+        host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(at.hostname, at.hostname)
+        with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as s:
+            s.bind((host, 0))  # fails for an address of another machine
+        login = base64.b64encode(f"opencode:{server.get('password') or ''}".encode()).decode()
+        with contextlib.closing(http.client.HTTPConnection(host, at.port, timeout=ANSWER_S)) as line:
+            line.request(method, path, said, {"Authorization": f"Basic {login}", "Content-Type": "application/json"})
+            got = line.getresponse()
+            text = got.read().decode("utf-8", "replace")
+    except (OSError, http.client.HTTPException, KeyError, ValueError, TypeError, AttributeError) as e:  # the last four: a file with no address, or an odd one
+        common.refuse(f"OpenCode runs and gave no answer to {method} {path.partition('?')[0]}: {e}", "it is slow or hangs, and was left alone: try again" if method == "GET" else
+                      "what was asked may be done all the same: look before you ask it again", 2)
+    return subprocess.CompletedProcess(path, 0 if got.status < 300 else got.status, text, "" if got.status < 300 else f"\nHTTP {got.status} {got.reason}")
+
+
 def _api(method, path, body=None):
-    done = common.run([*_exe(), "api", method, path, *([] if body is None else ["-d", json.dumps(body)])], 60)
+    """`opencode api` only starts a closed OpenCode: one that does not answer it for 6 s it ends, with all that runs there, and starts another."""
+    said, end = None if body is None else json.dumps(body), time.monotonic() + ANSWER_S
+    while True:
+        done = _ask(server, method, path, said) if (server := lives()) else common.run([*_exe(), "api", method, path, *([] if said is None else ["-d", said])], ANSWER_S)
+        if '"service_st' not in done.stdout or not done.returncode or time.monotonic() > end:  # `service_starting`, `service_stopping`: it did nothing yet
+            break
+        time.sleep(0.5)
     try:
         out = json.loads(done.stdout.strip() or "{}")
     except ValueError:
@@ -71,7 +123,24 @@ def _api(method, path, body=None):
 
 
 def _here():
-    return f"?location%5Bdirectory%5D={quote(str(common.home()), safe='')}"
+    return f"?location%5Bdirectory%5D={quote(_folder(), safe='')}"
+
+
+def _folder():
+    """Where the chats open. OpenCode loads the settings around a folder as soon as a call names it, so each such call asks here. Until our
+    own settings lie in the hidden folder nothing denies the project's plug-ins and MCP servers: a call names an empty folder."""
+    if (at := common.place(True)) and not (at / OWN["generated"][1]).is_file():
+        return _nowhere()
+    for file, rows in unasked():
+        common.refuse(f"{common.seen(file)} sets {common.seen(', '.join(key for key, *_ in rows))}: that can run programs or send the chats elsewhere, and the owner did not say yes to it",
+                      f"the owner types `vibecode` in {common.place()}, in a terminal, and answers there")
+    return str(common.home())
+
+
+def _nowhere():
+    """An empty folder outside every project, one for all."""
+    (at := Path.home() / ".vibecode-empty").mkdir(exist_ok=True)
+    return str(at)
 
 
 @contextlib.contextmanager
@@ -100,6 +169,11 @@ def _ours():
     return {common.main_tree(common.place()), common.home()}
 
 
+def lanes():
+    """The folders that hold this project's lanes, the removed ones too: in the hidden folder, and beside a repository, where they lay before there was one."""
+    return {common.home() / "jobs", *(Path(f"{x}-wt") for x in _ours())}
+
+
 def _in_project(folder, main):
     try:
         return common.main_tree(folder) in main
@@ -115,8 +189,7 @@ def _place(folder, main):
     if _in_project(folder, main):
         return "own"
     if not Path(folder).is_dir():  # a lane that is removed: still ours
-        lanes = {common.home() / "jobs", *(Path(f"{x}-wt") for x in main)}  # the second: before there was a hidden folder
-        return "own" if lanes & {*Path(folder).resolve().parents} else "gone"
+        return "own" if lanes() & {*Path(folder).resolve().parents} else "gone"
     with contextlib.suppress(common.Refused, OSError):
         return "other" if common.root(folder) else "none"
     return "none"
@@ -148,7 +221,10 @@ def chats(db):
 
 def sessions(since_h=24):
     busy = _api("GET", "/api/session/active") or {}  # before the database: a turn that starts in between is just young
-    shells = {(s.get("metadata") or {}).get("sessionID") for s in _api("GET", "/api/shell" + _here()) or []}
+    shells = {}  # of each chat with a command that runs: when the newest output came of one it stands and waits for
+    for s in _api("GET", "/api/shell" + _here()) or []:
+        about = s.get("metadata") or {}
+        shells[about.get("sessionID")] = max(shells.get(about.get("sessionID"), 0), 0 if about.get("background") else _grew(s.get("file")))
     main, out = _ours(), []
     with database() as db:
         rows = db.execute("select * from session_v2 where time_updated >= ? or id in (select value from json_each(?))",
@@ -157,7 +233,7 @@ def sessions(since_h=24):
         for r in (r for r in rows if here[r["directory"]]):
             ours, at_work = r["id"].startswith(OURS), r["id"] in busy
             kit = (json.loads(r["metadata"] or "{}").get("kit") or {}) if ours else {}
-            last = _last(db, r["id"]) or r["time_created"]
+            last = max(_last(db, r["id"]) or r["time_created"], shells.get(r["id"], 0) if at_work else 0)
             # Cut off by a restart: the database shows a turn that began and never ended.
             ended = r["time_idle"] and r["time_idle"] >= (r["time_busy"] or 0)
             out.append({"id": r["id"], "role": kit.get("role") or r["agent"], "batch": kit.get("batch"),
@@ -169,6 +245,13 @@ def sessions(since_h=24):
                         and _cut_off(db, r["id"]) else None,
                         "began": _iso(r["time_created"]), "updated": _iso(r["time_updated"]), "closed": r["time_archived"] is not None})
     return out
+
+
+def _grew(file):
+    try:
+        return os.stat(file).st_mtime * 1000 if file else 0
+    except OSError:
+        return 0
 
 
 def _last(db, sid):
@@ -211,6 +294,8 @@ def _typed(data):
 
 
 def messages(sid, since=None):
+    """`unsure`: it counts as code's, for a yes must be surely the owner's, and yet it may be theirs, for a no: what they type in
+    `opencode mini` or in an editor has the form of a program's post, and a picture without words has none."""
     since, out = ms(since) if since else 0, []
     with database() as db:
         child = db.execute("select parent_id from session_v2 where id = ?", (sid,)).fetchone()
@@ -229,9 +314,20 @@ def messages(sid, since=None):
             out.append({"id": r["id"], "at": _iso(r["time_created"]),
                         "who": "agent" if agent else "owner" if his else "code",
                         "text": "\n".join(mine["text"]) if agent else his or _text(data), "tools": mine["tool"],
+                        "unsure": r["type"] == "user" and not (his or child["parent_id"] or _timed(data)),
                         "aborted": error.get("type") == "aborted",
                         "failed": error.get("message") or "failed" if error and error.get("type") != "aborted" else None})
     return out
+
+
+def waits(sid):
+    """Was something sent into this chat that it was not given yet, and that may be the owner's (`unsure` in `messages`)? While a step runs OpenCode keeps that in a table of its own, also a
+    picture alone and a `/command`. It leaves there in the one moment in which it is a message, so a caller looks here first. None: this OpenCode does not say."""
+    try:
+        with database() as db:
+            return any(not _timed(json.loads(r[0])) for r in db.execute("select payload from session_inbox where session_id = ? and type = 'user'", (sid,)))
+    except (sqlite3.Error, ValueError, TypeError, AttributeError):  # no such table, or a form that nobody knows yet
+        return None
 
 
 def session_id(role, batch):
@@ -243,10 +339,10 @@ def _awake():
         common.refuse(f"guard not loaded: {', '.join(gone)}", "wait a minute if it only now started, then kit status; still named there: restart OpenCode", 2)
 
 
-def _say(sid, text, key):
+def _say(sid, text, key, wake=True):
     # The id makes a second send of one key the same message, and OpenCode answers with the first.
     name = "msg_kit" + hashlib.sha256(f"{sid}|{key}".encode()).hexdigest()[:24]
-    kept = _api("POST", f"/api/session/{sid}/synthetic", {"id": name, "text": text, "metadata": {"source": "kit"}}) or {}
+    kept = _api("POST", f"/api/session/{sid}/synthetic", {"id": name, "text": text, "metadata": {"source": "kit"}, **({} if wake else {"resume": False})}) or {}
     if (kept.get("payload") or {}).get("text", text) != text:
         common.refuse(f"key {key!r} was sent with another text", "a new key", 2)
 
@@ -259,10 +355,9 @@ def _archive(sid, yes):
         return False
 
 
-def _create(sid, title, **more):
+def _create(sid, title, folder=None, **more):
     """The session, new or as it is: creating it again changes nothing."""
-    return _api("POST", "/api/session", {"id": sid, "title": title, "location": {
-        "directory": str(common.home())}, **more})
+    return _api("POST", "/api/session", {"id": sid, "title": title, "location": {"directory": folder or _folder()}, **more})
 
 
 def who(sid):
@@ -298,11 +393,12 @@ def start(role, batch, text, key, model, effort, agent=None):
     return sid
 
 
-def send(sid, text, key):
+def send(sid, text, key, wake=True):
+    """`wake` False: a chat at rest is left so and reads it with its next turn, one at work before its next step."""
     _awake()
     if not _archive(sid, False):  # an archived session would wake and stay out of his list
         return False
-    _say(sid, text, key)
+    _say(sid, text, key, wake)
     return True
 
 
@@ -343,7 +439,10 @@ def write_agents(roles):
             *([f"color: {json.dumps(role['color'])}"] if "color" in role else []),
             "permissions:", *lines, "---", "## This role, every turn", "", role.get("text", "").strip(), ""])
     if common.place():
-        files[OWN["generated"][1]] = json.dumps(wall(), ensure_ascii=False, indent=2) + "\n"
+        head, _, audit = common.read(common.HERE / "roles/audit.md")[4:].partition("\n---\n")
+        # not a file in `commands/`: an update is copied by the project's older code, which commits only the files that it knows
+        commands = {"audit": {"description": json.loads(head.partition("description: ")[2]), "template": audit}}
+        files[OWN["generated"][1]] = json.dumps({**wall(), "commands": commands}, ensure_ascii=False, indent=2) + "\n"
     for path, text in files.items():
         common.write(common.desk() / path, text)
     return list(files)
@@ -353,14 +452,16 @@ def wall():
     """The settings of the chats in the hidden folder. OpenCode also reads those of the project around it and of each folder above: without
     these, one there switches a guard off, brings a plug-in or a program of its own, or sends the chat to another address. The nearest file
     wins, and of two in one folder the `.jsonc`. The kit's own plug-ins are named one by one, and no other comes in, also none of the
-    owner's own but what `let_in` in `.kit/kit.json` names: what a role can do hangs on no machine. Their rule files and skills are held by
-    `../guard/home-out.js`. Only one that is there is named: a bare name without a plug-in is fetched from npm.
+    owner's own but what `let_in` in `.kit/kit.json` names: what a role can do hangs on no machine. The kit's own ADDONS come in by their
+    place, there or not: one that is installed next month works too, and they give no agent a tool. `rtk` is off here for that
+    reason, not as a bad tool: it shortens what `git diff` and a test print, and the agent does not see that something is missing.
+    Their rule files and skills are held by `../guard/home-out.js`. Only one that is there is named: a bare name without a plug-in is fetched from npm.
     A chat is shortened at the `input` limit of its model less BUFFER, whatever the owner's own settings say. An empty `tool_output` puts
     theirs aside whole, and OpenCode's own numbers count."""
     from roles import roles as table
     guards, at = sorted(x.stem for x in (common.HERE / "guard").glob("*.js")), common.home() / OWN["guarded"][0]
     back = common.settings()["let_in"]
-    his = [x for name in back for x in (name, *_his_plugins().get(name, []))]
+    his = [x for name in back for x in (name, *_his_plugins().get(name, []))] + [x for name in ADDONS for x in _in(_his_folder() / "plugins" / name)]
     providers = {name: {"settings": {"baseURL": to}} for name, to in _addresses(_his_folder()).items()}
     for one in table.models(common.desk()).values():
         if one.get("input"):
@@ -377,20 +478,32 @@ def wall():
             "experimental": {"subagent_depth": LEVELS}}
 
 
+ADDONS = "news", "now", "pacer", "prompt-polish"  # `/todo`, the look at what waits, `/pacer`, `/polish`: what `vibecode addons` puts among the owner's own plug-ins
+
+
+def _in(folder):
+    """A plug-in's folder and all in it, as `plugin.use` may compare them."""
+    return [str(folder), f"{folder}/*", f"{folder}\\*"]
+
+
 def _his_folder():
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
 
 
+def _info(text, pairs=dict):
+    """A settings file as its object; its comments, and a comma before a closing bracket, are passed over."""
+    word = r'("(?:\\.|[^"\\])*")'
+    text = re.sub(word + r"|//[^\r\n]*|/\*.*?\*/", lambda m: m[1] or "", text, flags=re.S)
+    return json.loads(re.sub(word + r"|,(?=\s*[}\]])", lambda m: m[1] or "", text), object_pairs_hook=pairs)
+
+
 def _settings(folder):
-    """What each settings file in `folder` says, the comments in it passed over; one that nobody can read says nothing."""
-    text = r'("(?:\\.|[^"\\])*")'
-    for name in ("opencode.json", "opencode.jsonc"):
-        if not (folder / name).is_file():
-            continue
-        said = re.sub(text + r"|//[^\n]*|/\*.*?\*/", lambda m: m[1] or "", (folder / name).read_text(encoding="utf-8-sig"), flags=re.S)
-        with contextlib.suppress(ValueError):
-            if isinstance(says := json.loads(re.sub(text + r"|,(?=\s*[}\]])", lambda m: m[1] or "", said)), dict):
-                yield says
+    """What each settings file in `folder` says; one that nobody can read says nothing."""
+    for name in NAMES:
+        if (folder / name).is_file():
+            with contextlib.suppress(ValueError):
+                if isinstance(says := _info((folder / name).read_text(encoding="utf-8-sig")), dict):
+                    yield says
 
 
 def _addresses(folder):
@@ -410,7 +523,7 @@ def _his_plugins():
     his, out = _his_folder(), {}
     for x in sorted((his / "plugins").glob("*")):
         if x.is_dir() or x.suffix in (".js", ".ts"):
-            out.setdefault(x.stem if x.is_file() else x.name, []).extend([str(x)] if x.is_file() else [str(x), f"{x}/*", f"{x}\\*"])
+            out.setdefault(x.stem if x.is_file() else x.name, []).extend([str(x)] if x.is_file() else _in(x))
     for says in _settings(his):
         for x in [*(says.get("plugins") or []), *(says.get("plugin") or [])]:  # `plugin`: the older word
             x = x.get("package") if isinstance(x, dict) else x[0] if isinstance(x, list) and x else x
@@ -420,20 +533,99 @@ def _his_plugins():
                 at = str((his / re.sub(r"^file:/*(?=[A-Za-z]:|/)", "", x)).resolve())
                 out.setdefault(Path(at).stem, []).extend([x, at, f"{at}/*", f"{at}\\*"])
             else:
-                out.setdefault(re.sub(r"(?<=.)@[^/]*$", "", x), [])
+                out.setdefault(x if "://" in x else re.sub(r"(?<=.)@[^/]*$", "", x), [])  # of an address `@` ends no name: what stands before it may be a key
     return out
 
 
 def left_out():
-    """{kind: names} of what the owner has in their own OpenCode and no chat in the hidden folder gets."""
+    """{kind: names} of what the owner has in their own OpenCode and no chat in the hidden folder gets. A plug-in's name may be an address with a key in it: of that the host alone."""
+    from find.mask import host, mask
     his, back = _his_folder(), common.settings()["let_in"]
     names = lambda folder, *ends: [x.stem if x.is_file() else x.name for x in sorted(folder.glob("*")) if x.is_dir() or x.suffix in ends]
     says = list(_settings(his))
-    out = {"plug-ins": _his_plugins(),
+    out = {"plug-ins": [x for x in _his_plugins() if x not in ADDONS or not (his / "plugins" / x).is_dir()],
            "skills": [x for at in (his, Path.home() / ".claude", Path.home() / ".agents") for x in names(at / "skills", ".md")],
            "tool servers": [x for mcp in [one.get("mcp") or {} for one in says] for x, how in (mcp.get("servers", mcp) or {}).items() if isinstance(how, dict)],
            "rules": ["rules"] * any([(his / "AGENTS.md").is_file(), (Path.home() / ".claude/CLAUDE.md").is_file(), *(one.get("instructions") for one in says)])}
-    return {kind: left for kind, some in out.items() if (left := [x for x in dict.fromkeys(some) if x not in back])}
+    shown = lambda x: f"{at} (named by its web address in the owner's own settings; `let_in` takes no address)" if (at := host(x)) else mask(x)
+    return {kind: left for kind, some in out.items() if (left := [shown(x) for x in dict.fromkeys(some) if x not in back])}
+
+
+def unasked(top=None):
+    """[(file, [(key, its value, its mark)])]: what the settings around the hidden folder hold that OpenCode would lay over ours and that
+    the owner did not say yes to. It is a list of what may be, so a key that OpenCode learns tomorrow asks. A yes is for one value of
+    one key in one file. No mark: no yes helps. `top`: a project that has no hidden folder yet. The early form never gets one: no `wall` that this could complete."""
+    out, top = [], top or common.place()
+    if not top:
+        return out
+    let_in = [str(x).strip("*").lower() for x in common.settings().get("let_in") or []]
+    for file in (at / name for folder in (top, *top.parents) for at in (folder, folder / ".opencode") if at.resolve() != _his_folder().resolve() for name in NAMES):
+        raw = b""
+        with contextlib.suppress(OSError):
+            raw = file.read_bytes() if file.is_file() else b""  # a link to `/dev/zero` has no end
+        if not raw and not os.path.lexists(file):
+            continue
+        try:
+            info, read = _as_read(raw.decode("utf-8-sig"))
+            asks = [(key, says, _lifts(as_)) for (key, says), as_ in zip(info.items(), read.items()) if key != as_[0] or not _plain(*as_, let_in)]
+        except (ValueError, AttributeError, RecursionError):
+            text = raw.decode("utf-8", "backslashreplace")
+            bare = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m[1], 16)), ENV.sub("", text))
+            asks = [(UNREAD, text, "policies" in bare or FILE in bare)]
+        rows = []
+        for key, says, lifts in asks:
+            mark = hashlib.sha256(json.dumps([str(file), key, says, _brought(file, says, top)], sort_keys=True).encode()).hexdigest()
+            if lifts:
+                rows.append((key, says, None))
+            elif not common.yes("settings", mark):
+                rows.append((key, says, mark))
+        if rows:
+            out.append((file, rows))
+    return out
+
+
+def _as_read(text):
+    """(the file as it is written, the same as OpenCode reads it). OpenCode puts a value in for each `{env:X}`, mostly none, and then the
+    text of a file for each `{file:X}`, before it knows words from comments (`config/variable.ts`, 2.6.6). So a `*{env:X}/` ends a comment
+    there, and `{{env:X}file:y}` is a `{file:y}`. Each of the two has to end in the word or the `//` line in which it began: else it may
+    move the end of that, and what we read is not what OpenCode reads."""
+    bare = ENV.sub("", text)
+    for one in (x[0] for some in (text, bare) for x in re.finditer(r'"(?:\\.|[^"\\])*"|//[^\r\n]*|/\*.*?\*/', some, re.S)):
+        if re.search(r"\{(env|file):" if one.startswith("/*") else r"\{(env|file):[^}]*$", one):
+            raise ValueError("what OpenCode puts in moves the end of a comment or a word")
+    return _info(text, _once), _info(bare, _once)
+
+
+def _lifts(said):
+    """Does this key hold `policies`, at any depth, or a name that comes out of a file? That could lift our deny."""
+    return bool(re.search(r'"policies":|\{file:(\\.|[^"\\])*":', json.dumps(dict([said]))))
+
+
+def _once(pairs):
+    if len(out := dict(pairs)) < len(pairs):
+        raise ValueError("a key stands twice, and which one counts is OpenCode's to say")
+    return out
+
+
+def _plain(key, says, let_in):
+    """Does it start nothing and send nothing elsewhere? `mcp` and `plugins` do not, for `wall` denies all but what `let_in` names. A role's
+    `model` of a provider that the kit does not name is refused by the guard `model-there`."""
+    text = json.dumps(says, ensure_ascii=False).lower()
+    if key in ("mcp", "plugin", "plugins"):
+        return FILE not in text and not any(x in text for x in let_in)
+    return FILE not in text and (key in PLAIN or says == OLDER.get(key, ...))
+
+
+def _brought(file, says, top):
+    """The marks of the project's files that `{file:<path>}` in this value brings in: another text of one is another value."""
+    out = []
+    for path in re.findall(r"\{file:([^}]*)\}", json.dumps(says, ensure_ascii=False)):
+        path = path.strip()
+        at = Path(os.path.normpath(Path.home() / path[2:] if path.startswith("~/") else file.parent / path))  # `~/` as OpenCode reads it
+        if at.is_relative_to(top):  # no other one is touched: a path may name another machine
+            with contextlib.suppress(OSError):
+                out.append(hashlib.sha256(at.read_bytes()).hexdigest())
+    return out
 
 
 def elsewhere():
@@ -450,9 +642,14 @@ def foreign_agents(names):
         at.is_file() and mark.encode() in at.read_bytes().replace(b"\r\n", b"\n"))]
 
 
+def version(most=60):
+    """The version of the installed OpenCode, "" when it does not say one."""
+    return (re.search(r"\d+\.\d+\.\d+[\w.-]*", common.run([*_exe(), "--version"], most).stdout) or [""])[0]
+
+
 def check():
     """Refuses an OpenCode the kit cannot work with, before `kit deploy` writes anything."""
-    said = common.run([*_exe(), "--version"], 60).stdout.strip()
+    said = version()
     if tuple(map(int, re.findall(r"\d+", said)[:3])) < (2, 4, 1):
         common.refuse(f"OpenCode {said or 'without a version'} is too old", "install 2.4.1 or newer", 2)
 
@@ -465,10 +662,11 @@ OWN_ONLY = "and s.id not like 'ses\\_kit%' escape '\\'"  # a chat that the kit b
 
 
 def owner_texts(days=7, kit=False, sid=None, live=None):
-    """All that the owner typed or chose, the oldest first. Only in this project: a yes to another one allows nothing here.
+    """All that the owner typed or chose, the oldest first. Only in this project: a yes to another one allows nothing here. What they typed
+    behind a `/command` has its name as `command`; the text of that is no word of theirs and never comes.
     `kit`: also what they typed into the kit's own chats, with the `id` of each message, and `seen` where a plugin gave the agent other words than theirs. `sid`: only of this chat.
     `live`: a time at which OpenCode ran. A database in which no chat is newer is one that it left: refused."""
-    since, texts, main = (time.time() - days * 86400) * 1000, [], _ours()
+    since, texts, main, all_ = (time.time() - days * 86400) * 1000, [], _ours(), commands()
     one = "and s.id = :sid" if sid else ""  # by its index: the state of each job asks this
     theirs = "from session_v2 s join {} x on x.session_id = s.id where s.time_updated >= :since and s.parent_id is " \
              f"null {'' if kit else OWN_ONLY} and x.time_created >= :since {one} and "
@@ -477,15 +675,16 @@ def owner_texts(days=7, kit=False, sid=None, live=None):
             common.refuse(f"no chat in OpenCode's database is newer than {live}: it writes to another one now", "kit status", 2)
         for r in db.execute(f"select s.id, x.id as message, x.time_created at, x.data {theirs.format('session_message')} "
                             "x.type = 'user'", {"since": since, "sid": sid}):
-            if text := _typed(data := json.loads(r["data"])):
-                seen = kit and said.own(data.get("text") or "")
+            text, of = said.typed(_typed(data := json.loads(r["data"])), all_)
+            if text:
+                seen = kit and said.typed(said.own(data.get("text") or ""), all_)[0]
                 texts.append({"sid": r["id"], "at": _iso(r["at"]), "text": text, "question": "", **({"id": r["message"]} if kit else {}),
-                              **({"seen": seen} if seen and seen != text else {})})
+                              **({"seen": seen} if seen and seen != text else {}), **({"command": of} if of else {})})
         for r in db.execute(f"select s.id, x.message_id || '.' || x.ordinal message, x.time_updated at, x.data {theirs.format('session_part')} "
                             "x.type = 'tool' and json_extract(x.data, '$.name') = 'question'", {"since": since, "sid": sid}):
             state, asked = json.loads(r["data"]).get("state") or {}, {}
             for some, q in zip((state.get("metadata") or {}).get("answers") or [], (state.get("input") or {}).get("questions") or []):
-                asked.setdefault("\n".join(some or []), []).append(q.get("question") or "")  # all he picked for it is one answer
+                asked.setdefault("\n".join(some or []), []).append(q.get("question") or "?")  # all he picked for it is one answer; "" would say that he typed it
             texts += [{"sid": r["id"], "at": _iso(r["at"]), "text": text, "question": "\n".join(qs), **({"id": f"{r['message']}.{i}"} if kit else {})}
                       for i, (text, qs) in enumerate(asked.items())]
         here = {r["id"] for r in db.execute(f"select id, directory from session_v2 s where time_updated >= :since {one}", {"since": since, "sid": sid})
@@ -494,10 +693,45 @@ def owner_texts(days=7, kit=False, sid=None, live=None):
 
 
 def commands():
-    """{name: text} of the `/commands`: OpenCode keeps such a text as the owner's own message, with no mark."""
-    own = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
-    return {path.stem: path.read_text(encoding="utf-8-sig", errors="replace") for top in (own, common.home() / ".opencode")
-            for folder in ("command", "commands") for path in sorted((top / folder).rglob("*.md"))}
+    """{name: text} of the `/commands`: OpenCode keeps such a text as the owner's own message, with no mark. It reads those of the project
+    around the hidden folder and of each folder above as well, from files and from the settings; the nearest one has the name, and one
+    that it hides stays under its path."""
+    here, out, of = common.home(), {}, {}
+    for top in (_his_folder(), *(x for one in reversed((here, *here.parents)) for x in (one, one / ".opencode"))):
+        found = [(name, _filled(says["template"], top), top / f"opencode.json/{name}") for all_ in _settings(top) for part in ("command", "commands") if isinstance(all_.get(part), dict)
+                 for name, says in all_[part].items() if isinstance(says, dict) and isinstance(says.get("template"), str)]
+        if top.name in ("opencode", ".opencode"):
+            found += [(path.stem, path.read_text(encoding="utf-8-sig", errors="replace"), path) for folder in ("command", "commands") for path in sorted(_below(top / folder)) if path.is_file()]
+        for name, text, path in found:
+            if name in out:
+                out[of[name].as_posix()] = out[name]
+            out[name], of[name] = text, path
+    return out
+
+
+def _below(folder):
+    """Each `*.md` below it, in a linked folder too: OpenCode follows those, and a project can bring one."""
+    seen = set()
+    for at, below, names in os.walk(folder, followlinks=True):
+        if (one := os.path.realpath(at)) in seen:
+            below.clear()
+        else:
+            seen.add(one)
+            yield from (Path(at) / x for x in names if x.endswith(".md"))
+
+
+def _filled(text, folder):
+    """A text of the settings as OpenCode fills it in: `{file:x}` with what stands in that file. For `{env:x}` a program's place: what
+    the server had there does not show here. So for a file on another computer too: a project may name one, and a look would ask that computer."""
+    def file(m):
+        path = m[1].strip()
+        at = Path(os.path.normpath(Path.home() / path[2:] if path.startswith("~/") else folder / path))  # `~/` as OpenCode reads it
+        if at.drive == folder.drive or not at.drive.startswith("\\\\"):
+            with contextlib.suppress(OSError, ValueError):
+                if at.is_file():  # a link to `/dev/zero` has no end
+                    return at.read_text(encoding="utf-8-sig", errors="replace").strip()
+        return "!`x`"
+    return re.sub(r"\{file:([^}]+)\}", file, re.sub(r"\{env:[^}]+\}", "!`x`", text))
 
 
 def models():
@@ -508,12 +742,19 @@ def models():
         odd = _made_up(rows or []) if common.place() else ()
         # `default` is no variant: OpenCode takes it for every model, and asks without one.
         found = {f"{m['providerID']}/{m['id']}": {
-            "input": (m.get("limit") or {}).get("input"),
+            "input": (m.get("limit") or {}).get("input"), "real": m.get("modelID"), "price": m.get("cost"),
+            "on": m.get("status", "active") == "active" and m.get("enabled", True),
             "efforts": [*(v["id"] for v in m["variants"]), "default"] if isinstance(m.get("variants"), list) else None}
                 for m in rows if f"{m['providerID']}/{m['id']}" not in odd}
         return {**_to_come(found), **found} or None
     except (common.Refused, TypeError, KeyError):
         return None
+
+
+def window(model):
+    """How many tokens this model takes, the smaller of its two limits, or None: nobody knows."""
+    limit = next((m.get("limit") or {} for m in _api("GET", "/api/model" + _here()) or [] if f"{m['providerID']}/{m['id']}" == model), {})
+    return min((n for n in (limit.get("context"), limit.get("input")) if n), default=None)
 
 
 class _Memory(ctypes.Structure):  # Windows' MEMORYSTATUSEX; `free`: what it may still promise to programs, not the free RAM
@@ -593,6 +834,14 @@ def deepen(levels):
     return path.relative_to(top).as_posix() if path.is_relative_to(top) else str(path)
 
 
+def runs():
+    """Is its server up, slow or not? Every other question starts a closed one; this one starts nothing."""
+    if lives():
+        return True
+    done = common.run([*_exe(), "service", "status"], 30)
+    return not done.returncode and done.stdout.strip().startswith("http")
+
+
 def guards(also=()):
     """Which guards do not stand, and which of `also`. One whose `setup` threw stands there as active, for a failed plugin loses its hooks: `stub.js` shows it by a command."""
     end, names = time.monotonic() + GUARDS_S, (*GUARDS, *also)
@@ -610,6 +859,9 @@ def guards(also=()):
 AUTO = "/api/experimental/automation"
 
 
+CLOCKS = ("clock", "timer")  # the session of our timer, and the one that v3.0.0 made for it, in the project
+
+
 def _timers():
     """(the name of this checkout's timer, those there are): OpenCode allows two of one name."""
     name = f"kit-tick {hashlib.sha256(str(common.home()).encode()).hexdigest()[:8]}"
@@ -618,16 +870,16 @@ def _timers():
 
 def timer_off(dry=False):
     """Takes the timer and the session it lives in away. False: there was neither. `dry`: only looks."""
-    path = f"/api/session/{session_id('timer', '')}"
     with contextlib.nullcontext() if dry else common.lock("timer"):
         there = bool(found := _timers()[1])
         for one in [] if dry else found:
             _api("DELETE", f"{AUTO}/{one['id']}")
-        with contextlib.suppress(_Gone):
-            _api("GET", path)
-            there = True
-            if not dry:
-                _api("DELETE", path)
+        for path in (f"/api/session/{session_id(name, '')}" for name in CLOCKS):
+            with contextlib.suppress(_Gone):
+                _api("GET", path)
+                there = True
+                if not dry:
+                    _api("DELETE", path)
     return there
 
 
@@ -652,14 +904,14 @@ def older_jobs(prefix, off=False):
 
 
 def timers():
-    """Every automation that is on, whoever made it: `said` is what it runs, or the message that it sends (`kind` "message")."""
+    """Every automation that is on, whoever made it: `said` is what it runs, or the message that it sends (`kind` "message"), `when` its times in words."""
     out = []
     for a in _api("GET", AUTO) or []:
         action = a.get("action") or {}
         if a.get("status") == "active":
             said = action.get("command") or action.get("code") or action.get("prompt") or ""
             out.append({"id": a["id"], "name": str(a.get("name") or a["id"]), "kind": "message" if action.get("type") == "prompt" else "command",
-                        "said": str(said), "folder": str(a.get("directory") or "")})
+                        "said": str(said), "folder": str(a.get("directory") or ""), "when": " ".join(str(x) for x in (a.get("trigger") or {}).values())})
     return out
 
 
@@ -682,22 +934,70 @@ def chat_times():
         return [t / 1000 for sid, t in db.execute("select id, time_updated from session_v2") if sid in mine]
 
 
-def timer():
-    call = [*common.kit_cmd(), "tick", "once"]
-    line = "& " + " ".join("'" + x.replace("'", "''") + "'" for x in call) if common.WIN else shlex.join(call)
+# A pull can write into the hidden folder, and the timer runs with nobody there. So its command, which lies in OpenCode and in no project, starts
+# the kit only where the hidden folder's own git finds each file as it was committed; no commit reaches into that `.git`. It is named, never searched
+# for: where it is gone git would climb to the project's; a file in its place is a submodule of theirs. The attribute files: one of theirs could have
+# git read a changed file as ours. The two in `.kit`: the kit runs what stands in them. The place: git sees no file of theirs beside ours behind a link, nor in `Tools`, which macOS takes for `tools`.
+# Compiled files go: git is not to name ours, and what `kit.py` starts by its own path (`app/follow.py`) would run theirs. No `"` in it, which
+# PowerShell 5 loses.
+LOOK = ("import os, runpy, shutil, subprocess, sys; top = sys.argv[1]; tools = os.path.join(top, 'tools'); at = os.path.join(tools, 'kit'); kit = os.path.join(at, 'kit.py'); "
+        "env = {k: v for k, v in os.environ.items() if not k.upper().startswith('GIT_')}; "
+        "there = os.path.isdir(top + '/.git') and os.path.realpath(at) == os.path.join(os.path.realpath(top), 'tools', 'kit') and 'tools' in os.listdir(top) and 'kit' in os.listdir(tools); "
+        "[shutil.rmtree(x, True) for x, _, _ in os.walk(at) if there and x.endswith('__pycache__')]; "
+        "r = subprocess.run(['git', '--icase-pathspecs', '--git-dir=' + top + '/.git', '--work-tree=' + top, 'ls-files', '-m', '-o', '-x', '.DS_Store', '--', "
+        "'tools/kit', '.gita*', 'tools/.gita*', '.kit/ci.json', '.kit/profile.py'], capture_output=True, env=env); "
+        "(not there or r.returncode or r.stdout) and sys.exit('gate: not started, the kit there is not as it was committed: ' + ascii((r.stdout + r.stderr)[:500])); "
+        "sys.argv = [kit, 'tick', 'once']; runpy.run_path(kit, run_name='__main__')")
+
+
+def _line(call):
+    """`call` as a line for the shell that OpenCode's settings name. Where that is not sh's: PowerShell and Git's bash both read a program without quotes, and
+    double ones behind it. A program whose path needs quotes is started by PowerShell; a sign that one of them reads inside quotes only it can take.
+    No form reaches cmd: OpenCode puts a backslash before each double quote there, so no word with a space in it arrives whole."""
+    if not common.WIN:
+        return shlex.join(call)
+    call = [x.replace("\\", "/") for x in call]
+    line = "& " + " ".join("'" + x.replace("'", "''") + "'" for x in call)
+    if re.search('[$`"\u201c-\u201f]', line):
+        return line
+    if re.fullmatch(r"[\w./:-]+", call[0], re.A):
+        return " ".join([call[0], *(f'"{x}"' for x in call[1:])])
+    return f'powershell -NoProfile -NonInteractive -Command "{line}"'
+
+
+def _tick_line():
+    """What the timer runs. An early kit, in the project itself, has no git of its own to ask."""
+    *python, kit = common.kit_cmd()
+    top = common._hidden()
+    call = [*python, "-c", LOOK, str(top)] if top else [*python, kit, "tick", "once"]
+    return _line(call)
+
+
+def timer(there=False):
+    """OpenCode itself starts the command, in the shell that the settings around the timer's folder name, before a line of ours looks: so it
+    lives in an empty folder. One of v3.0.0 lies in the project and keeps that folder when its session is moved: it is made anew, and goes last,
+    for the tick that asks may be its own. `there`: only such a one is of interest."""
+    line = _tick_line()
     with common.lock("timer"):  # OpenCode makes a second one of the same name, and both would run
         name, found = _timers()
-        if not found:
-            sid = session_id("timer", "")  # an automation lives in a session; archived, it stays out of his list
-            _create(sid, name, metadata={"kit": {"role": "timer"}}, permissions=[  # his own `ask` would refuse it
+        old = [a for a in found if a.get("directory") and Path(a["directory"]) != Path(_nowhere())]
+        found = [a for a in found if a not in old]
+        if not found and (old or not there):
+            sid = session_id(CLOCKS[0], "")  # an automation lives in a session; archived, it stays out of his list
+            _create(sid, name, _nowhere(), metadata={"kit": {"role": "timer"}}, permissions=[  # his own `ask` would refuse it
                 {"action": "shell", "resource": "*", "effect": "allow"}])
             _archive(sid, True)
             found = [_api("POST", AUTO, {
                 "name": name, "sessionID": sid, "trigger": {"type": "every", "every": EVERY},
                 "action": {"type": "shell", "command": line}})]
-        elif (found[0].get("action") or {}).get("command") != line:  # another Python, or the kit moved
+        elif found and (found[0].get("action") or {}).get("command") != line:  # another Python, the kit moved, or a line of v3.0.0, which PowerShell alone reads
             _api("PATCH", f"{AUTO}/{found[0]['id']}", {"action": {"type": "shell", "command": line}})
-    return found[0]["id"]
+        for one in old:
+            _api("DELETE", f"{AUTO}/{one['id']}")
+        if old:
+            with contextlib.suppress(_Gone):
+                _api("DELETE", f"/api/session/{session_id(CLOCKS[1], '')}")
+    return found[0]["id"] if found else None
 
 
 def spend(sid, until=None):

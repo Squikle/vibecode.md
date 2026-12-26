@@ -40,8 +40,9 @@ FILES = 3  # names of files in one line
 LIVE = ("starting", "waiting", "on", "ending")
 INNER = ("n", "inputs", "home", "spawned", "keeper")  # in state.json, but of no use to who asks
 
-# top: a checkout of the project. out: the folder for the state. copies: `walk_copy.folder()`, or a test's own. settings(job): the app.json that
-# counts before anything is merged. own: this machine's word over it. jobs(): the open jobs, the oldest first, each {"id", "commit"}.
+# top: a checkout of the project. out: the folder for the state. copies: `walk_copy.folder()`, or a test's own. settings(job, tree): the
+# app.json for a job before anything is merged, or for the checkout `tree`; with neither main's. own: this machine's word over it.
+# jobs(): the open jobs on the app, the oldest first, each {"id", "commit"}.
 # links: folders that git does not hold and every checkout needs, [(path in the checkout, the real folder)]. link(real, there) makes one.
 # keeper(): starts `keep` as a program of its own. idle: files that never change the app, when app.json names none
 Place = namedtuple("Place", "top out copies settings own jobs links link keeper idle")
@@ -446,8 +447,7 @@ class _Keeper:
         return logs / f"copy-{time.strftime('%Y%m%d-%H%M%S')}-{self.trees}.log"
 
     def _up(self, want, tree, log, state, still):
-        here = tree / ".kit" / "app.json"
-        conf = walk_copy.settings(here if here.is_file() else self.place.settings(None), self.place.own)
+        conf = walk_copy.settings(self.place.settings(None, tree), self.place.own)
         never = [conf["own_port"]]  # the job may name another address for the owner's app; it runs where main says
         conf["own_port"] = walk_copy._port(str(walk_copy.said(self.place.settings(None), self.place.own).get("url") or "")) or conf["own_port"]
         end = time.time() + GIVE_UP_S

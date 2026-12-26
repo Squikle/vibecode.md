@@ -21,9 +21,9 @@ from pathlib import Path
 HERE = str(Path(__file__).resolve().parent)
 if HERE not in sys.path:
     sys.path.append(HERE)  # it runs by itself too; last, as others have files of these names
-from commands import WIN, Wrong, awake, born, side, start, stop, tail, until  # noqa: E402
+from commands import WIN, Wrong, awake, born, hide, side, start, stop, tail, until  # noqa: E402
 from keeper import add  # noqa: E402
-from place import IDLE, LIMIT_S, Place, git, idle, patient, read, settings, state, walk_holds, write  # noqa: E402, F401
+from place import IDLE, LIMIT_S, Place, git, idle, patient, read, settings, stamp, state, walk_holds, write  # noqa: E402, F401
 from running import ALONE, arrived, due, look, newer, same, says, taken  # noqa: E402, F401
 
 ANSWER_S = 60  # from the end of `up` to the first answer; and from that to the right version
@@ -116,7 +116,7 @@ def once(place, then, how):
     on, good = git(place, "symbolic-ref", "-q", "--short", "HEAD")[1] or "no branch", was.get("runs")
     save = lambda **more: write(place, {**state(place), **more})
     save(running={"head": head, "at": _now()})
-    word, conf, more = "skip", None, {}
+    word, conf, more, form = "skip", None, {}, stamp(place)
     try:
         conf = settings(place)
         if conf is None:
@@ -129,15 +129,16 @@ def once(place, then, how):
             yes, why, runs = due(place, conf, was, head, how, SURE_S)
             if yes:
                 why, tail_, doubt, runs = restart(place, conf, head, was, save)
-                word, more = "fail" if why else "ok", {"failed": head if why else None, "doubt": doubt}
+                word, more = "fail" if why else "ok", {"failed": head if why else None, "doubt": doubt, "settings": form}
             elif not runs:
                 return save(running=None)
             else:
-                more = {"failed": was.get("failed")}
+                more = {"failed": was.get("failed"), "settings": form}
             good = runs or good
     except Exception as e:  # noqa: BLE001 - nobody watches a run in the background: its word has to say it
         word, why = "fail", str(e) if isinstance(e, Wrong) else f"{type(e).__name__}: {e}"
-        more = {"failed": head, "doubt": was.get("doubt") or "a restart broke off"}
+        more = {"failed": head, "doubt": was.get("doubt") or "a restart broke off", "settings": form}
+    why = hide(why)
     save(word=word, head=head, runs=good, at=_now(), took=round(time.time() - t0), why=why, tail=tail_, running=None, **more)
     _log(place, [f"{_now()} {head[:8]} {word} {round(time.time() - t0)}s {why}".rstrip(), *(f"  {x}" for x in [*tail_, *([f"not sure which version runs: {more['doubt']}"] if more.get("doubt") else [])])])
     if word == "ok" and then:
@@ -260,6 +261,7 @@ def publish(place, sha, then=None):
         now = state(place)
     conf = settings(place)
     what, runs, doubt = look(place, conf, now, LOOK_S)
+    doubt = hide(doubt)
     if now["word"] == "fail":
         return 1, ": ".join([now["why"], *now["tail"][-1:]])
     if what == "unsure":
@@ -301,8 +303,9 @@ def status(place):
         return (f"app: a restart is running since {now['at'][11:16]}" + f", to {now['head'][:8]}" * bool(now["head"]) + ", and one more after it" * place.pending.exists()
                 + f" | before it: {(runs or '')[:8]}" * bool(runs) + also), 0
     what, runs, doubt = look(place, conf, s, LOOK_S)
+    doubt = hide(doubt)  # each piece by itself: behind a password the rest of its line goes too
     main, name = git(place, "rev-parse", "--verify", "-q", "refs/heads/main")[1], (runs or "")[:8]
-    gone = f"{conf['url']}{conf['answers']} does not answer 200 now" if conf["url"] else "it does not run now"
+    gone = hide(f"{conf['url']}{conf['answers']} does not answer 200 now") if conf["url"] else "it does not run now"
     unsure, more, code = f"not sure which version runs: {doubt}", newer(place, conf, runs, main), 0
     if s.get("word") == "fail":
         code, more = 1, "" if s["head"] == main else more
@@ -359,7 +362,7 @@ def main(argv=None):
     try:
         return do(got.what, Place(got.top, got.settings, got.out), got.then)
     except Wrong as e:
-        print(e, file=sys.stderr)
+        print(hide(str(e)), file=sys.stderr)
         return 1
 
 

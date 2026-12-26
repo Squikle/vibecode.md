@@ -87,6 +87,7 @@ const read = (file) => {
   try { return JSON.parse(readFileSync(file, "utf8")) } catch { return null }
 }
 const SLEPT = 60e3 // a look that took this long: the machine slept. A shorter sleep over the reset lets up to 12 chats go at once: no harm
+const OVER = 5 * 60e3 // an end this long past, with no new one written: nobody waits there any more, as `branch/steps.py` has it
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
 
 export const plugin = ({ root = rootOf(), minute = 60e3, apart = 5e3, look = 500 } = {}) => ({
@@ -111,8 +112,8 @@ export const plugin = ({ root = rootOf(), minute = 60e3, apart = 5e3, look = 500
       } catch { return 0 }
     }
 
-    try { // after a restart, or a new copy of this file: those that waited ask again, and keep since when
-      for (const file of readdirSync(dir)) if (file.endsWith(".json")) asking.add(file.slice(0, -5))
+    try { // after a restart, or a new copy of this file: those that waited ask again, and keep since when. A file whose end is long over was left by a turn that ended
+      for (const file of readdirSync(dir)) if (file.endsWith(".json") && read(join(dir, file))?.until > Date.now() - OVER) asking.add(file.slice(0, -5))
     } catch {}
 
     await ctx.session.hook("experimental.model.resolve", async (e) => {

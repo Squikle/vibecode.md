@@ -7,7 +7,7 @@ from pathlib import Path
 import common
 from tick import facts
 from watch import noted
-from watch.eyes import gate
+from watch.eyes import Unknown, gate
 
 DISK_GB, AGAIN_GB = 20, 22  # below the first no job starts (`tick/rules/open.py`); told anew only once it was over the second
 NAMES = ("python", "python3")
@@ -109,6 +109,21 @@ def hosts(w):
             out.append({"key": f"host-disk-{name}", "since": w.first(f"host-disk-{name}")["at"], "mark": "-", "tell": True,
                         "what": f"the disk of the test machine {name} is nearly full, {seen['gb']:.1f} GB are free: test runs fail there"})
     return out
+
+
+def walls(w):
+    """Did `/audit security` look at this OpenCode with this vibecode? After an update a guard may stand there loaded and blind, and only a
+    refused call shows that. For the page alone: the owner decides whether it is looked at."""
+    if not w.b.engine or not (kit := common.read(common.HERE / "manifest.json")):  # the kit's own repository has no copy, and no such command
+        return []
+    if not (version := w.b.engine.version(ANSWER_S)):
+        raise Unknown("OpenCode does not say its version")
+    name = f"opencode-{version}-vibecode-{kit['from'][:7]}"
+    said = re.search(r"(?m)^[#*`\s]*(holds|stop)\b", common.read(common.work() / "security" / f"{name}.md") or "")  # a title may stand above it
+    if said and said[1] == "holds":
+        return []
+    return [{"key": "walls", "since": w.first("walls", name)["at"], "mark": name, "tell": False, "what": f"OpenCode {version} with this vibecode: " + (
+        f"its walls do not hold, see .work/security/{name}.md" if said else "walls not checked yet. /audit security")}]
 
 
 def mtime(path):

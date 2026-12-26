@@ -1,14 +1,15 @@
 """What the project says about its app, and what the last restart left: for `follow.py` and `running.py`."""
 import contextlib
-import fnmatch
+import hashlib
 import json
 import os
+import re
 import subprocess
 import time
 import urllib.parse
 from collections import namedtuple
 
-from commands import WIN, Wrong, env, tail
+from commands import WIN, Wrong, env, hide, tail
 
 IDLE = ("docs/", "*.md", "tests/", "test/", ".kit/", "tools/kit/", ".opencode/")
 LIMIT_S = 20 * 60  # a build may take long
@@ -61,7 +62,7 @@ def settings(place):
         out["port"] = url.port or (443 if url.scheme == "https" else 80)
         out["host"] = url.hostname if url.scheme in ("http", "https") and url.path in ("", "/") and not url.query else None
     if out.get("url") and not out["host"]:
-        raise Wrong(f'{place.settings}: "url" is not right: {out["url"]}', f'give "url" as {KINDS["url"][1]}')
+        raise Wrong(f'{place.settings}: "url" is not right', f'give "url" as {KINDS["url"][1]}')
     out.setdefault("answers", "/")
     for key in ("answers", *(["version"] if out.get("version") else [])):
         if not out[key].startswith("/"):
@@ -71,15 +72,15 @@ def settings(place):
     return {"follows": False, "idle": IDLE, "version": "", **out, "url": out.get("url", "").rstrip("/")}
 
 
-def idle(changed, patterns, own):
-    """Only files that never change the app. `own`: the settings file, which always counts."""
-    return bool(changed) and all(path != own and any(path.startswith(p) if p.endswith("/") else fnmatch.fnmatchcase(path, p) for p in patterns) for path in changed)
+def idle(changed, patterns):
+    """Only files that never change the app."""
+    return bool(changed) and all(any(path.startswith(p) if p.endswith("/") else re.fullmatch(".*".join(map(re.escape, p.split("*"))), path) for p in patterns) for path in changed)
 
 
-def own(place):
-    """The settings file as git names it."""
-    with contextlib.suppress(ValueError):
-        return place.settings.relative_to(place.top).as_posix()
+def stamp(place):
+    """The settings file as it is now, in a few signs: its change always counts, and is in no commit of the project."""
+    with contextlib.suppress(OSError):
+        return hashlib.sha256(place.settings.read_bytes()).hexdigest()[:16]
 
 
 def git(place, *args):
@@ -100,6 +101,7 @@ def read(path):
 def state(place):
     """The last restart, and what became of its `up` since: a page may answer before `up` finds that the start failed."""
     s = read(place.out / "state.json")
+    s.update({key: [*map(hide, s[key])] if key == "tail" else hide(s[key]) for key in ("why", "tail") if s.get(key)})  # an older kit wrote them as they were
     end = read(place.ended) if s.get("pid") and s.get("up") else {}
     if end.get("id") != s.get("up") or not end:
         return s

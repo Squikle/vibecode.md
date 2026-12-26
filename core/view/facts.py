@@ -9,7 +9,8 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from view.ask import wait_ends, wait_of, waits
+from tick.facts import woke
+from view.ask import parts, wait_ends, wait_of, waits
 from view.now import LATE, RENEW, SHIPS, SILENT, WANTED, at_work, clean, day_start, page, stamp, undone, urgency
 from view.try_it import try_line
 
@@ -64,7 +65,8 @@ def live(mode, rule):
 def collect(batches, queue, main, tick, asks, sessions, commits, reports, messages, settings, disk_gb, now, others=None):
     """Everything `now.page` needs. `batches`, `queue`, `main`: what `branch.state` says; `tick`, `asks`: `state.json` and
     `asks.json`; `sessions`, `messages(sid, since)`: the engine's; `commits(a, b)`: the shas in b that a lacks;
-    `reports(id)`: a report's text; `settings`: `builders`, `ship` and `night` as `common.owner` gives them, `unfit`. In the place of any
+    `reports(id)`: a report's text; `settings`: `builders`, `ship` and `night` as `common.owner` gives them, `unfit`,
+    `unheld`: a hook without the check of `mails`. In the place of any
     of them, and of one batch, an error may stand. `others`: what `others.gather` gives."""
     bad = Trouble()
     tick = bad.given(tick, "state.json", {})
@@ -89,6 +91,7 @@ def collect(batches, queue, main, tick, asks, sessions, commits, reports, messag
     whole, bad.partial = not bad.partial, bad.partial or before
     unanswered = [bad.attempt("a message with no reply", lambda: _unanswered(bad, key, act, messages, now))
                   for key, act in acts.items() if key.startswith("silent:")]
+    two_chats = [(key, act["what"]) for key, act in acts.items() if key.endswith(":two:page") and isinstance(act, dict) and act.get("what")]     # there as long as it holds
     main = bad.given(main, "the state of the main version", {})
     bad.partial |= bool(main.get("stop"))                   # named under Stuck by its own line
     shipping = bad.attempt("what is not shipped", lambda: _shipping(main, batches, commits), QUIET) if main else QUIET
@@ -98,6 +101,8 @@ def collect(batches, queue, main, tick, asks, sessions, commits, reports, messag
         bad.append('.kit/kit.json says ship auto, which only you can say. Want it? Then tell the coordinator: "finished work may be pushed by itself"')
     elif "ship" in unfit:
         bad.append(f'"ship": {json.dumps(unfit["ship"], ensure_ascii=False)} in `.kit/kit.json` is none of {", ".join(SHIPS)}, so {SHIPS[settings["ship"]]}')
+    if settings.get("unheld"):
+        bad.append(f'a private mail address can go out with a push: `mails` is on, but {settings["unheld"]} is not the check of the kit. Tell the coordinator: "put the mail check back before the next push"')
     if "vault" in unfit:
         bad.append(f'.kit/kit.json puts this page on the network, which only you can say. Want it? Then tell the coordinator: "put my page into {unfit["vault"]}"')
     sends = settings.get("ship") == "request" and not live(mode, "merge") and shipping["remote"] and not shipping["red"] and not shipping["unread"]
@@ -109,7 +114,7 @@ def collect(batches, queue, main, tick, asks, sessions, commits, reports, messag
             **{key: [a for a in asks if a and a["stands"] == stands] for key, stands in (("asks", "open"), ("went_on", "went on"))}, "settled": settled,
             "lost": [a for a in asks if a and a["stands"] == "lost"],
             "decided": sorted((a for a in asks if a and a["stands"] == "decided"), key=lambda a: (a["at"] or datetime.min, a["n"]), reverse=True),
-            "over": over, "replaced": replaced, "unanswered": [a for a in unanswered if a],
+            "over": over, "replaced": replaced, "unanswered": [a for a in unanswered if a], "two_chats": two_chats,
             "main": {**shipping, "stop": (stopped.get("main") or {}).get("why")},
             "merges": live(mode, "merge"), "sends": sends, "opens": live(mode, "open"), "pulls": live(mode, "ship"), "tests_again": live(mode, "regate"),
             "first": none,
@@ -120,7 +125,7 @@ def collect(batches, queue, main, tick, asks, sessions, commits, reports, messag
     if f["night"]:
         f["night"]["on"] = settings.get("night") not in (None, "off")
     n_asks = len(f["asks"])
-    alone = {**f, "batches": [], "asks": [], "went_on": [], "lost": [], "decided": [], "replaced": [], "unanswered": [], **dict.fromkeys(EXTRA, [])}
+    alone = {**f, "batches": [], "asks": [], "went_on": [], "lost": [], "decided": [], "replaced": [], "unanswered": [], "two_chats": [], **dict.fromkeys(EXTRA, [])}
     for key, name in (("batches", lambda b: f"a record of \"{b['title']}\""), ("asks", lambda a: f"question {a['n']} in asks.json"),
                       ("went_on", lambda a: f"question {a['n']} in asks.json"), ("lost", lambda a: f"question {a['n']} in asks.json"), ("decided", lambda a: f"question {a['n']} in asks.json"),
                       ("unanswered", lambda _: "a message with no reply"), *((key, lambda _, what=what: what) for key, what in EXTRA.items())):
@@ -152,7 +157,8 @@ def _others(bad, others, rows, now):
         if row.get("merged_at"):
             row["walk"] = bad.attempt(f"walk.json of \"{row['title']}\"", lambda: _walk(walk(row["id"]), row["head"]))
     return {"at_hand_known": isinstance(others.get("at_work"), list), "at_hand": each("at_work", "at_hand", lambda x: {**x, "since": bad.time(x["since"], "since of who is at work"), "role": x["role"], "topic": x["topic"]}),
-            "watched": each("watch", "watched", lambda x: {"what": x["what"], "since": _day(x.get("since")), "until": _day(x.get("quiet_until")), "why": x.get("why")}),
+            "watched": each("watch", "watched", lambda x: {"what": x["what"], "since": _day(x.get("since")), "until": _day(x.get("quiet_until")), "why": x.get("why")}
+                            if not str(x.get("key")).startswith(("stopped-", "main-red")) else None),  # those stand under Stuck
             "due": each("rounds", "due", lambda x: _due(x, now)), "ended": each("planning", "ended", lambda x: _ended(x, now)),
             "alone": each("planning", "alone", lambda x: {"role": x["role"], "why": x["alone"]} if x.get("alone") else None),
             "night": bad.attempt("night.json", lambda: _night(given("night", "night.json", {}))),
@@ -264,9 +270,10 @@ def _jobs(bad, batches, names, queue, acts, reports, today):
 
 
 def _owed(b, acts):
-    """Since when the next step is owed: a job from the line was asked for long before the tick started or woke its session."""
+    """Since when the next step is owed: a job from the line was asked for long before the tick started or woke its session. Only
+    what woke the role that owes the step counts."""
     woken = [stamp(act.get("at")) for key, act in acts.items() if isinstance(act, dict) and act.get("done")
-             and key.split(":")[0] in ("start", "route", "idle") and key.split(":")[1:3] == [b["id"], b["mark"]]]
+             and key.split(":")[1:3] == [b["id"], b["mark"]] and b["owes"] and woke(key) == b["owes"][0]]
     return max((at for at in [stamp(b["since"]), *woken] if at), default=None)
 
 
@@ -328,7 +335,7 @@ def question(a, b, now):
         stands = "decided" if at is None or now - at >= WEEK else "open" if late else "went on"
     limit = stamp(a.get("until")) if wait_ends(a, b) else None
     return {"n": a["n"], "batch": a.get("batch"), "ask": a["ask"], "pick": a["pick"], "title": b.get("title"), "stands": stands, "at": at, "ended": ended or None,
-            "others": [x for x in a.get("choices") or [] if x != a["pick"]], "until": waits(a, b, now), "limit": limit, "taken": stamp(a.get("taken_at"))}
+            "others": [x for x in a.get("choices") or [] if x != a["pick"]], "until": waits(a, b, now), "limit": limit, "taken": stamp(a.get("taken_at")), **parts(a)}
 
 
 def unsettled(b, asks, now):

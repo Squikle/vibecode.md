@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from vault import logs, parse, props as cheap_props
-from vault.text import BAD_HEAD, clip, dangling, first_sentence, first_words, h12, history_key, ids, one_line, safe, sections
+from vault.text import BAD_HEAD, clip, dangling, first_sentence, first_words, h12, history_key, ids, noted, one_line, safe, sections
 
 SPLIT_KB = 50                      # a mirrored doc over this becomes an index note plus one note per `## `
 WHO = {"red": "a fix row; known red", "follow-up": "the product lead grooms it into a row",
@@ -103,7 +103,7 @@ class Build:
     def linkify(s, text):
         """Backticked doc paths and known batch ids become wikilinks; every other byte stays as written."""
         def path(m):
-            rel, part = m.group(1), m.group(2)
+            rel, part = noted(m.group(1), s.folder), m.group(2)
             if rel.startswith(SPECS + "/"):
                 i = Path(rel).stem
                 return s.bl(i) if i in s.specs else m.group(0)
@@ -115,9 +115,7 @@ class Build:
             if h is None or BAD_HEAD.search(h):
                 return f"[[{rel[:-3]}]] {part}"
             return f"[[{part_name(rel, h)}]]" if s.big[rel] else f"[[{rel[:-3]}#{h}]]"
-        if s.folder != "docs/":
-            text = text.replace("`" + s.folder, "`docs/")
-        text = re.sub(r"`((?:docs/|AGENTS)[\w/.-]*?\.md)(#\d+)?`", path, text)
+        text = re.sub(rf"`((?:{re.escape(s.folder)}|docs/|AGENTS)[\w/.-]*?\.md)(#\d+)?`", path, text)
         return re.sub(r"`([a-z0-9][a-z0-9-]+)`", lambda m: s.bl(m.group(1)) if m.group(1) in s.batches else m.group(0), text)
 
     def put(s, rel, data):
@@ -143,7 +141,7 @@ class Build:
         text, kb, when = s.text[doc], len(s.text[doc].encode("utf-8")) / 1024, s.when(doc)
         if not s.big[doc]:
             return s.note(doc, {"tags": [s.tag + "doc"], **when}, s.linkify(text), doc, text)
-        moc = [f"# {Path(doc).stem}", "", f"> [!info] Split from `{doc}` ({kb:.0f} KB) into {len(s.heads[doc])} parts", ""]
+        moc = [f"# {Path(doc).stem}", "", f"> [!info] Split from `{s.real(doc)}` ({kb:.0f} KB) into {len(s.heads[doc])} parts", ""]
         for head, _, body in sections(text):
             if head is None:
                 moc.append(s.linkify(body.split("\n", 1)[-1]))
@@ -203,7 +201,7 @@ class Build:
         body += [x for line in lines for x in (line, "")]
         read = [d for d, on in (("docs/BACKLOG.md", r), (th.get("path", "docs/ROADMAP.md"), th), ("docs/MERGES.md", m)) if on and d in s.text]
         if read and not sp:     # the docs it is read from, linked: a note links something though its cause has no doc
-            props["read_from"] = [s.linkify(f"`{d}`") for d in read]
+            props["read_from"] = [f"[[{d[:-3]}]]" for d in read]
             body += ["**Read from:** " + ", ".join(props["read_from"]), ""]
         if sp:                  # the batch note holds the spec: one name per batch
             body += ["---", "", s.linkify(spec_text)]
@@ -244,7 +242,7 @@ class Build:
         report part; a report split into parts (`mirror`) is linked at its part."""
         entry = {"From": (m or {}).get("from"), "text": s.entry_text.get(bid, "")}
         small = {d: t for d, t in s.reports.items() if not s.big[d]}
-        props, lines = cheap_props.cheap(bid, entry, s.land_of(bid, m) or {}, s.batches, s.out, s.amap, small)
+        props, lines = cheap_props.cheap(bid, entry, s.land_of(bid, m) or {}, s.batches, s.out, s.amap, small, s.folder)
         head = None if props.get("report") else cheap_props.report_head(bid, {d: t for d, t in s.reports.items() if s.big[d]})
         if head:
             props["report"] = [f"[[{part_name(*head)}]]"]

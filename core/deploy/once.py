@@ -13,13 +13,15 @@ import common
 from deploy import look
 
 SWITCHES = "ci/machines.json"  # in `.work`: what the project's own hooks do on this computer
-NIGHTLY, JOBS, OWN_JOBS, HOOK = "tools/ci/nightly.py", "tools/jobs/jobs.py", ".kit/jobs.json", "tools/vault/hook.py"
+NIGHTLY, JOBS, HOOK = "tools/ci/nightly.py", "tools/jobs/jobs.py", "tools/vault/hook.py"
 KITS_JOBS = ("role-telemetry", "coord-audit", "flow-mine", "watchdog")  # they watch the agents' own work, as the new kit does
 PLUGS = {"spawn-gate.ts": ("guard/", "the new kit's guards say who may start whom"), "core-keep.ts": ("guard/", "the new roles' texts hold the coordinator's rules"),
-         "alive-alarm.js": ("watch/", "the new kit's alarm.js puts the alert into the prompt, for each program that you name to it: kit watch add")}
+         "alive-alarm.js": ("watch/", "the new kit's alarm.js tells the chat in a message of its own, for each program that you name to it: kit watch add")}
 WARNS = ("relpath-guard.ts",)  # it only warns, and nothing of the new kit does the same
 GUARD, PAGE = "vibecode-main-guard", "<!-- kit Now"  # in a text of the kit: a git hook that keeps `main`, the page of the owner
 HOOKS = re.compile(rb"(?<![\w.-])tools/(?:kit|vault|preview|docs)/")  # the new kit's own, and three that it does not double or that ask `SWITCHES`
+
+SCRIPT = re.compile(r"""(?<![^\s"'])(?:[A-Za-z]:)?[\w./-]*\w\.(?:py|[cm]?js|ts|ps1|sh|bat|cmd|rb)(?![^\s"'])""")  # a word of its own in a command
 
 
 class Found:
@@ -27,8 +29,8 @@ class Found:
         self.off, self.stays, self.new, self.open = [], [], [], []  # [(what it is, why)]; the first are dicts that `_turn` knows
 
 
-def look_at(top, has, plugs, off, keep, jobs):
-    """`has(path)`: is this of the new kit there? `plugs`: the plug-ins that would stay. `jobs`: the names in `.kit/jobs.json`."""
+def look_at(top, has, plugs, off, keep):
+    """`has(path)`: is this of the new kit there? `plugs`: the plug-ins that would stay."""
     out = Found()
     for thing in [*_timers(top), *_hooks(top), *({"kind": "plug-in", "name": name} for name in plugs)]:
         name = thing["name"]
@@ -38,7 +40,7 @@ def look_at(top, has, plugs, off, keep, jobs):
             out.stays.append((thing, "you said so"))
         elif name in off and thing["kind"] != "hook":
             out.off.append((thing, "you said so"))
-        elif row := _row(thing, jobs):
+        elif row := _row(thing):
             part, why = row
             if part and not has(part):
                 out.stays.append((thing, "the new kit has no part for it yet"))
@@ -49,7 +51,7 @@ def look_at(top, has, plugs, off, keep, jobs):
     return out
 
 
-def _row(thing, jobs):
+def _row(thing):
     """(the part of the new kit that does it from now on, in words), ("", why it stays), or None: no row."""
     if thing["kind"] == "plug-in":
         return ("", "it only warns") if thing["name"] in WARNS else PLUGS.get(thing["name"])
@@ -60,8 +62,7 @@ def _row(thing, jobs):
     if job := re.search(rf"/{re.escape(JOBS)}[\"']? run ([\w.-]+)\s*$", thing["said"]):
         if job[1] in KITS_JOBS:
             return "habits/", "`kit habits` does it"
-        if job[1] in jobs:
-            return "jobs/", f"it stands in {OWN_JOBS} now"
+        return "", f"a job of your own, and {JOBS}, which runs it, stays too"
     return None
 
 
@@ -69,8 +70,14 @@ def words(thing):
     return f"the {thing['kind']} \"{thing['name']}\"" if thing["kind"] != "plug-in" else f"the plug-in {thing['name']}"
 
 
+def runs(one):
+    """When a timer runs, and its script. Never its whole command or message: a password may stand there, and no pattern knows each form of one."""
+    script = SCRIPT.search(one["said"])
+    return f"{one['when']}, " * bool(one.get("when")) + ("sends a message" if one.get("message") else f"runs {script[0].rpartition('/')[2]}" if script else "runs a command")
+
+
 def asks(some):
-    return ("these work at this project too, and nobody has said what becomes of them: " + ", ".join(words(one) + f" ({one.get('said', '')[:90].strip()})" * bool(one.get("said")) for one in some),
+    return ("these work at this project too, and nobody has said what becomes of them: " + ", ".join(words(one) + (f" ({runs(one)}; the whole of it stands in {'OpenCode' if one['kind'] == 'timer' else 'the Task Scheduler'})" if one.get("said") else "") for one in some),
             'for each: --off "<name>" when the new kit or nobody is to do it, --keep "<name>" when it is to go on; '
             "a git hook can only be kept, or taken out by hand")
 
@@ -98,7 +105,7 @@ def _timers(top):
         said, here = one["said"].replace("\\", "/"), _names(one["folder"], folders)
         loose = one["kind"] == "message" or not re.search(r"[A-Za-z]:/|(?<![\w.:/])/\w", said)  # no full path: it means the folder it runs in
         if not re.fullmatch(r"kit-tick [0-9a-f]{8}", one["name"]) and (_names(said, folders) or here and loose):
-            out.append({"kind": "timer", "id": one["id"], "name": one["name"], "said": said})
+            out.append({"kind": "timer", "id": one["id"], "name": one["name"], "said": said, "when": one.get("when"), "message": one["kind"] == "message"})
     return out + [{**one, "said": one["said"].replace("\\", "/")} for one in tasks(common.run(["schtasks", "/Query", "/XML", "ONE"], 120).stdout if common.WIN else "") if _names(one["said"], folders)]
 
 
@@ -146,8 +153,7 @@ def switch(top):
     if not (said := pending()):
         return []
     has = lambda path: (top / look.KIT / path).exists()  # noqa: E731
-    jobs = [str(job.get("name")) for job in (common.read(top / OWN_JOBS) or {}).get("jobs") or []]
-    found = look_at(top, has, [], said["off"], said["keep"], jobs)
+    found = look_at(top, has, [], said["off"], said["keep"])
     if found.open:
         common.refuse(*asks(found.open))
     out = []
@@ -221,7 +227,9 @@ def back(dry=False):
                     _put(at, one["was"], one["mode"])
         else:
             there = dry or _turn(one, True)
-            out.append(words(one) + "" if there else f"{words(one)} is gone, so it stays off; it ran: {one['said']}")
+            if not there:  # what it ran is known here alone
+                common.write(gone := _at().with_name("once-gone.json"), [*(common.read(gone) or []), one])
+            out.append(words(one) if there else f"{words(one)} is gone, so it stays off: {runs(one)}; the whole of it stands in {gone}")
         if not dry:
             said["done"].pop()
             common.write(_at(), said)

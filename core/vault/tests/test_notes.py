@@ -210,12 +210,20 @@ class Notes(unittest.TestCase):
         self.assertEqual(text, '---\n"no": 1\n"On": "x"\nrev: abc\nwhere: "y"\n---\nBody\n')
 
     def test_docs_in_a_folder_of_another_name_are_linked_and_named_as_they_are(self):
-        files = {k: v.replace("docs/", "notes/") for k, v in FILES.items()}
-        b = self.build(files, folder="notes/")
+        big = "# Big\n\n## 1. One\n\n" + "a line of the first part\n" * 2200
+        files = {k: v.replace("docs/", "notes/") for k, v in {**FILES, "docs/BIG.md": big}.items()}
+        files["docs/MERGES.md"] += "- **From:** `notes/HANDOVER.md#3`, `notes/gone.md`\n"
+        b = self.build(files, folder="notes/", hist={"merge": {"185a7f18": {"files": ["docs/HANDOVER.md", "notes/HANDOVER.md", "notes/gone.md"], "base": None, "ids": []}}})
         self.assertEqual((b.miss, b.lost), ([], []))
         p, body = self.front("batches/alpha.md")
         self.assertEqual((p["source"], p["spec"]), ("notes/specs/alpha.md", "notes/specs/alpha.md"))
         self.assertIn("[[docs/HANDOVER]]", body)
+        self.assertIn("`notes/gone.md`", self.text("docs/HANDOVER.md"))
+        self.assertIn("Split from `notes/BIG.md`", self.text("docs/BIG.md"))
+        self.assertIn("[[docs/BACKLOG]]", self.front("batches/gone.md")[0]["read_from"])
+        old, body = self.front("batches/old.md")
+        self.assertEqual((old["from"], old["docs"], old["files"]), (["[[docs/HANDOVER]]", "`notes/gone.md`"], ["[[docs/HANDOVER]]"], ["docs/HANDOVER.md", "notes/HANDOVER.md", "notes/gone.md"]))  # one more folder `docs/` is not that of the notes
+        self.assertIn("**From:** [[docs/HANDOVER]], `notes/gone.md`", body)
 
     def test_what_a_preview_runs_is_marked_and_a_branch_without_a_batch_gets_a_note(self):
         self.build(preview={"alpha": "aaaa1111", "tmp/x": "bbbb2222", "old": "cccc3333"})

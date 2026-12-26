@@ -1,5 +1,5 @@
 """A second copy of the project's app beside the owner's: started by `second` of `.kit/app.json`, on free ports, with an empty folder
-for its data. It imports nothing of the kit, and says nothing about what the copy is for.
+for its data. It imports nothing of the kit but what hides a password in a log, and says nothing about what the copy is for.
 
   conf = settings(<app.json>, <this machine's settings>)
   with up(<checkout>, conf, <log file>) as copy:  # copy.url, .port, .port2, .work; gone after the block, also when this program is killed
@@ -255,13 +255,20 @@ def until(ready, seconds):
 
 
 def tail(path, lines=TAIL):
-    try:
-        with open(path, "rb") as f:
-            f.seek(max(0, os.path.getsize(path) - 65536))
-            text = f.read().decode("utf-8", "replace")
-    except OSError:
-        return []
-    return [x.rstrip() for x in re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text).splitlines() if x.strip()][-lines:]
+    return _mask().log_end(path, lines)
+
+
+def hide(text):
+    """Without what looks like a password or a key: what a program of the project said goes into a chat."""
+    return _mask().mask(text)
+
+
+def _mask():
+    top = str(Path(__file__).resolve().parents[1])
+    if top not in sys.path:
+        sys.path.append(top)
+    from find import mask
+    return mask
 
 
 def last_words(path):

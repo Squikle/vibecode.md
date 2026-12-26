@@ -16,7 +16,7 @@ The project writes it, all of the kit reads it. `kit app` starts the owner's app
  "version": "/version",
  "idle": ["docs/", "*.md", "tests/"],
  "second": {"up": "docker compose -p shop-{port} up -d --build --wait", "down": "docker compose -p shop-{port} down -v", "port": 3100},
- "walk": "npx playwright test {spec} --output {out} --reporter=line,json",
+ "walk": "npx --no playwright test {spec} --output {out} --reporter=line,json",
  "walks": "tests/try",
  "walk_holds": false
 }
@@ -88,7 +88,7 @@ The project writes it, all of the kit reads it. `kit app` starts the owner's app
 | `WALK_WORK` | the copy's data, as `{work}` of `second.up` |
 
 - **Playwright:** it takes no address on its command line, so its settings file needs `baseURL: process.env.WALK_URL`. `walk` needs `--reporter=line,json`: then each test and each `test.step` is a step of its own. Without that report no file is ever ok.
-- **Any other program:** exit code 0 is ok.
+- **Any other program** writes a report too, else nothing it says counts as ok: [walk](../walk/README.md) has the form.
 - **Exit code 75** of `second.up` or `walk` says "not now", neither passed nor broken, for example while something else needs the graphics card. `second.up` is asked again every 30 seconds for an hour; a walk that began ends with 3, which means: run it again. The `up` of the owner's app has no such code: there 75 is a failed start.
 <!-- format: end -->
 
@@ -115,7 +115,7 @@ With an `up` there, `ship.deploy` and `ship.health` are not used.
 - **How it knows:** with `version` the app said it. Without it, and with an `up` that stays, the kit's own process runs. Without it, and with an `up` that ended, the word adds "the app does not tell its version, so this is what was started, not what was seen": an old one that went away for a moment and came back looks the same from outside.
 - **A merge needs no restart** when the app answers and runs this state of `main` already, or when only `idle` files changed since. When it does not answer, as after a reboot, it is started in both cases. The exception: an app that ended with an error within 20 minutes of its start counts as one that did not start.
 - **A merge during a restart** gives exactly one more after it, with the last state, however many merges there were.
-- **A start that fails** keeps its reason and last lines, and `status` names the state that ran before and whether it still answers. **That version is not tried again** by `kick`, whoever calls it: only a newer `main`, a publish or `kit app run` starts it. An app whose `up` stays is down after a failed start, for the old one had to make room; one that `up` replaces itself mostly goes on.
+- **A start that fails** keeps its reason and last lines, and `status` names the state that ran before and whether it still answers. **That version is not tried again** by `kick`, whoever calls it: only a newer `main`, a publish or `kit app run` starts it. Where the app follows `main`, the coordinator is told, at once and every two hours until a start goes well or it is marked as seen to ([watch](../watch/README.md)). An app whose `up` stays is down after a failed start, for the old one had to make room; one that `up` replaces itself mostly goes on.
 - **What the kit started, it ends:** an `up` that stays is known by its number and its start time. No other process is touched.
 - **The first time, close an app that was started by hand** and whose `up` stays: the two would want the same address. `status` says so.
 - **After a restart that worked** `kit walk main` starts by itself, when that part is there and `walk` is given. Nobody else starts it for a merge.
@@ -129,7 +129,7 @@ With an `up` there, `ship.deploy` and `ship.health` are not used.
 | `running.py` | which version runs now, or why nobody can say; and the one rule for whether a restart is due (`due`) |
 | `follow.py` | the commands, one restart at a time. None of these imports anything of the kit; `python -I follow.py --help` has its arguments |
 | `cli.py` | where this kit keeps the settings and the files |
-| `.work/app/state.json` | the last restart: `word` (`ok`, `skip`, `fail`), `head` (the commit it was for), `runs` (the last commit the app came up with), `at`, `took` (seconds), `why`, `tail` (last lines of a failure), `running` (`head`, `at`, while one works), `failed` (the commit that did not start), `doubt` (why nobody can say what runs), `pid` and `born` of the keeper while `up` stays, `up` (the name of this start). **To know what runs, ask `kit app status`:** the file cannot know what happened since |
+| `.work/app/state.json` | the last restart: `word` (`ok`, `skip`, `fail`), `head` (the commit it was for), `runs` (the last commit the app came up with), `at`, `took` (seconds), `why`, `tail` (last lines of a failure), `running` (`head`, `at`, while one works), `failed` (the commit that did not start), `settings` (`.kit/app.json` as it was then, in 16 signs: a change of it restarts the app at the next merge or publish), `doubt` (why nobody can say what runs), `pid` and `born` of the keeper while `up` stays, `up` (the name of this start). **To know what runs, ask `kit app status`:** the file cannot know what happened since |
 | `.work/app/app.log` | every restart, 256 KB at most |
 | `.work/app/up.log` | what the last `up` printed, and an app that stays goes on printing: the newest part, 256 KB at most |
 | `.work/app/up.end` | how that `up` ended |

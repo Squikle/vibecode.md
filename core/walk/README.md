@@ -55,12 +55,12 @@ A second copy of the app starts, a real browser does the steps the owner would d
 - **What the steps leave in the app stays for the next file.** An app that needs a clean start for each does that in its `walk` command.
 
 ## A second copy, for other parts too
-`walk_copy.py` is the one starter of a second copy. It knows nothing of walking, and imports nothing of the kit.
+`walk_copy.py` is the one starter of a second copy. It knows nothing of walking, and imports nothing of the kit but what hides a password in a log (`find/mask.py`).
 
 ```python
 from walk import walk_copy  # a program that also runs alone: put core/walk on its path, then `import walk_copy`
 
-conf = walk_copy.settings(top / ".kit" / "app.json", common.work() / "app" / "here.json")  # the second one may be missing, or None
+conf = walk_copy.settings(common.desk(top) / ".kit" / "app.json", common.work() / "app" / "here.json")  # the second one may be missing, or None
 with walk_copy.up(top, conf, log) as copy:   # it answers 200 now; after the block it is gone, also when this program is killed
     look_at(copy.url)
 

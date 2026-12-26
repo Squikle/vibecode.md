@@ -147,7 +147,7 @@ class ComeBack(unittest.TestCase):
     def test_the_two_lines_on_the_kits_own_roles_are_true(self):
         """What its guards refuse is asked in `guard/tests/test_outside.py`."""
         opens, closed = older.RIGHTS
-        self.assertRegex(opens, r"^Open in the new kit, .*: websearch for coordinator and builder; npx, uvx and pipx \(.*\) with any tool for every role; gh pr close for the coordinator$")
+        self.assertRegex(opens, r"^Open in the new kit, .*: websearch for coordinator and builder; npx --no with any tool that is installed, for every role; gh pr close for the coordinator$")
         self.assertRegex(closed, r"^Closed now: the coordinator edits only \.work/ and docs/, the reviewer only \.work/; no role uses .* MCP server \(.*searxng\) "
                          r"or sends anything off this machine \(git push, gh pr create, comment and merge on GitHub, curl with data\)$")
         kits = json.loads((CORE / "roles/roles.json").read_text(encoding="utf-8"))["roles"]
@@ -253,12 +253,12 @@ class Move(unittest.TestCase):
         said["roles"]["builder"].update(model="other/claude-sonnet-5-6#medium")
         said["roles"]["builder"]["agent"]["word_deny"] = [["make deploy", "only he does"], "rm * x"]
         said["roles"]["librarian"]["mode"] = said["roles"]["integrator"]["mode"] = "off"
-        said["roles"]["security"] = {**role("docs/workflow/security.md", description="Reads for leaks", word_deny=[["curl -d", "no leak"], "a * b"]), "from": "reviewer", "commands": ["security"]}
+        said["roles"]["sentry"] = {**role("docs/workflow/sentry.md", description="Reads for leaks", word_deny=[["curl -d", "no leak"], "a * b"]), "from": "reviewer", "commands": ["sentry"]}
         put(self.main / "tools/work/roles.json", json.dumps(said))
         put(self.main / ".opencode/agents/builder.md", AGENT.format("other/claude-sonnet-5-6#medium"))
-        put(self.main / ".opencode/agents/security.md", AGENT.format(HAIKU))
-        put(self.main / "docs/workflow/security.md", OLD["docs/workflow/reviewer-brief.md"] + "- Never print a token.\n")
-        put(self.main / ".opencode/commands/security.md", "---\nagent: security\n---\nGo.\n")
+        put(self.main / ".opencode/agents/sentry.md", AGENT.format(HAIKU))
+        put(self.main / "docs/workflow/sentry.md", OLD["docs/workflow/reviewer-brief.md"] + "- Never print a token.\n")
+        put(self.main / ".opencode/commands/sentry.md", "---\nagent: sentry\n---\nGo.\n")
         put(self.main / ".opencode/commands/tidy.md", "---\nagent: librarian\n---\nGo.\n")
         put(self.main / ".opencode/plugins/sound.js", "// his\n"), put(self.main / "tools/mine.py", "print(4)\n")
         self.edit(".opencode/opencode.json", lambda text: json.dumps({**json.loads(text), "mcp": {"maps": {"key": "SECRET"}}}))
@@ -268,7 +268,7 @@ class Move(unittest.TestCase):
         put(self.main / "tools/ci/known-reds.json", '{"reds": [{"test": "a::b"}]}')
         put(self.main / "tools/jobs/jobs.json", json.dumps({"prefix": "demo:", "jobs": [{"name": "watchdog"}, {"name": "export"},
             {"name": "lk", "every": "1 hour", "run": ["tools/work/lk.py"]},
-            {"name": "backup", "every": "2 hours", "os": ["darwin"], "alert_exit": [1], "run": ["tools/mine.py", "--all"]}]}))
+            {"name": "backup", "every": "2 hours", "os": ["darwin"], "alert_exit": [1], "run": ["tools/mine.py", "--all", "{work}/a copy", "--from={root}"]}]}))
         put(self.main / "größe.txt", "1\n")
         commit(self.main, "His own.")
         put(self.main / "größe.txt", "2\n"), put(self.main / ".opencode/plugins/new.js", 'run("tools/work/lk.py")\n')
@@ -287,17 +287,21 @@ class Move(unittest.TestCase):
         said = self.move("--dry-run")
         self.assertEqual((self.all(), git(self.main, "rev-parse", "HEAD"), git(self.main, "tag"), self.world()["older_jobs"]),
                          (before, head, "", ["demo:watchdog", "demo-2:watchdog"]))
+        self.assertIn(OLD["AGENTS.md"].splitlines()[0], git(self.main, "show", re.search(r"stays in git: git show (\S+:)<file>", said)[1] + "AGENTS.md"))
         lose, carried, stays = re.fullmatch(r"(?s).*?WHAT YOU LOSE\n(.*)\n\nCARRY OVER BY HAND \(this look writes nothing\)\n(.*)\n\nSTAYS AS IT IS\n(.*?)\n\n.*", said).groups()
+        here = self.main.resolve().as_posix()
         for where, words in ((lose, (
                 "AGENTS.md: your line 15, which names a tool",
                 "guard or plugin .opencode/plugins/git-guard.js", "command .opencode/commands/ask.md", "older kit's tool tools/work/lk.py",
                 "agent file .opencode/agents/reviewer.md", "the older kit's timers in OpenCode: demo:watchdog\n", "your jobs export, lk: nothing starts them", "ship: your notes",
+                f"your own timed job backup, every 2 hours, on macOS only: nothing in the new kit runs it. It runs tools/mine.py in {here}. "
+                f"The whole command stands in tools/jobs/jobs.json, for it may hold a password; there {{root}} is {here}, and {{work}} is {here}/.work\n",
                 "test part own: ", "your nightly", "role librarian: you had switched it off, and it works again",
                 "role integrator, your change of mode: the new kit has no such role", "a part of your change of word_deny",
-                "your role security: it writes no code any more", "a part of agent.word_deny", *older.RIGHTS)),
+                "your role sentry: it writes no code any more", "a part of agent.word_deny", *older.RIGHTS)),
                 (carried, ("AGENTS.md: 4 lines of yours", "lane-brief.md: 1 line of yours, to .kit/briefs/builder.md", "librarian.md: 1 line of yours, to .kit/briefs/librarian.md", "3 builders at once",
                            "the provider of sonnet-5.6", "role builder: model sonnet-5.6, effort medium and 1 forbidden command",
-                           "your role security: to .kit/kit.json and .kit/briefs/security.md; ", "role reviewer: model haiku-5.5, effort high", "your tests (unit)", "1 known red test,", "your own job backup, to .kit/jobs.json",
+                           "your role sentry: to .kit/kit.json and .kit/briefs/sentry.md; ", "role reviewer: model haiku-5.5, effort high", "your tests (unit)", "1 known red test,",
                             "how your app starts again after each merge, to .kit/app.json", ".opencode/opencode.json: your mcp",
                            "told to read .work/coordinator-now.md, docs/BACKLOG.md")),
                 (stays, ("your own files: .opencode/plugins/sound.js, tools/mine.py\n", ".opencode/commands/tidy.md, your own, but it names",
@@ -308,12 +312,49 @@ class Move(unittest.TestCase):
                     self.assertIn(word, where + "\n")
         self.assertNotRegex(said, "SECRET|make deploy|Whole cents|Traceback")
         self.assertNotRegex(carried, "now in|CARRIED", "nothing is there yet")
+        self.assertNotRegex(said, r"\.kit/jobs\.json|carried.*backup", "nothing runs such a file")
+        self.assertNotIn("backup", carried + stays)
         self.assertNotIn("agents/builder.md", said)  # that kit's generator wrote it from the roles: no edit by hand
         shown = re.findall(r"To see it: (git .+)|, to see it: (git .+)", said)
         self.assertGreater(len(shown), 5)
         shows = {line: subprocess.run(line, cwd=self.main, shell=True, capture_output=True, text=True).stdout for line in map("".join, shown)}
         self.assertEqual([line for line, text in shows.items() if not text], [])
         self.assertTrue(any("+- Run `tools/work/lk.py` first." in text for text in shows.values()))
+
+    def test_the_look_shows_no_key_of_a_timed_job(self):
+        key = "Zq7" + "x9Lm2Rt5"  # in two pieces: no text of the kit looks like a key
+        put(self.main / "tools/mine.py", "print(1)\n")
+        for words in (['{"apiKey": "%s"}' % key], ["--header", f"Authorization: Bearer {key}"], [f"https://bob:{key}@db.example.org/x"], ["--env", f"DB_PASSWORD={key}"], ["--token", key], [f"--password={key}"]):
+            with self.subTest(words[0].replace(key, "x")):
+                old = SimpleNamespace(top=self.main, json=lambda path: {"jobs": [  # noqa: B023
+                    {"name": "backup", "every": "2 hours", "run": ["tools/mine.py", *words]}, {"name": "never ran", "every": "2 hours", "run": [" ".join(["tools/mine.py", *words])]}]})
+                out = SimpleNamespace(lost=[])
+                left = older.own_jobs(old, out, SimpleNamespace(names=lambda text: False), {})
+                self.assertNotIn(key, "\n".join(out.lost))
+                self.assertEqual((left, len(out.lost)), (["never ran"], 1))
+                self.assertEqual([word in out.lost[0] for word in ("backup", "every 2 hours", "tools/mine.py", "tools/jobs/jobs.json")], [True] * 4)
+
+    def test_a_role_of_his_own_whose_name_the_kit_has_now(self):
+        """It is not carried over: the look says so, and its text is still in his project after the new kit came, and in git when the old one goes."""
+        brief, his = "docs/workflow/security.md", "- Never print a token of ours.\n"
+        said = json.loads(OLD["tools/work/roles.json"])
+        said["roles"]["security"] = {**role(brief, description="Reads for leaks", edit="none"), "from": "reviewer"}
+        put(self.main / "tools/work/roles.json", json.dumps(said)), put(self.main / brief, OLD["docs/workflow/reviewer-brief.md"] + his)
+        put(self.main / ".opencode/agents/security.md", AGENT.format(HAIKU)), commit(self.main, "Our own role.")
+        looked = self.move("--dry-run")
+        lose, carried = re.fullmatch(r"(?s).*?WHAT YOU LOSE\n(.*)\n\nCARRY OVER BY HAND .*?\n(.*)\n\nSTAYS AS IT IS\n.*", looked).groups()
+        self.assertRegex(lose, "(?m)^- your role security: ")
+        self.assertNotIn("security", carried)
+        before, code = self.all(), self.kit / "core/common.py"
+        put(code, code.read_bytes().decode("utf-8").replace('"engine": "opencode"', '"engine": "fake"')), commit(self.kit)
+        self.run_kit("deploy", self.main)  # the move by the page: beside what is there
+        self.assertTrue((self.main / ".vibecode/tools/kit/manifest.json").is_file())
+        self.assertEqual(self.all(), before)
+        (self.main / ".vibecode").rename(self.main.with_name("the new one"))
+        self.take_out()
+        self.assertFalse((self.main / brief).exists())
+        self.assertIn(his.strip(), git(self.main, "show", f"before-core:{brief}"))
+        self.assertIn("Reads for leaks", git(self.main, "show", "before-core:tools/work/roles.json"))
 
     def test_a_record_without_a_list(self):
         """Before 3.0.0-beta.31 that kit wrote none: its files are known by name, and each as it first came in."""
@@ -417,10 +458,6 @@ class Move(unittest.TestCase):
                 ("worked on in pi", lambda: put(self.main / ".work/seat.json", '{"env": "pi"}'), "worked on in pi, .* --leave-chats", False),
                 ("an open edit in a file that goes", lambda: self.edit("AGENTS.md", lambda text: text + "more\n"), "open edits in files that the move changes: AGENTS.md; ", True),
                 ("a tag of an earlier try", lambda: git(self.main, "tag", "before-core", "HEAD^"), "the tag before-core .* git tag -f before-core", True),
-                ("his own guard of a name that the new kit needs", lambda: put(self.main / ".fake/plugins/alarm.js", "// his\n"),
-                 "not the kit's, and in the way of the new one: .fake/plugins/alarm.js; ", True),
-                ("his own tools/kit", lambda: put(self.main / "tools/kit/his.py", "print(5)\n"), "in the way of the new one: tools/kit/his.py; ", True),
-                ("an open .gitignore that needs a line", lambda: put(self.main / ".gitignore", ".work/\n"), "open edits in .gitignore, ", True),
                 ("an open merge", lambda: put(self.main / ".git/MERGE_HEAD", head + "\n"), "a merge is open in ", True),
                 ("a git that was cut off", lambda: put(self.main / ".git/index.lock", ""), "another git command is at work .*, or one was cut off; "
                  "fix: .*over 10 minutes, first ask whether a commit message is open .*: delete \".*/.git/index.lock\", if nothing has changed it", True),
@@ -438,6 +475,51 @@ class Move(unittest.TestCase):
                 self.assertEqual(((self.all(), git(self.main, "rev-parse", "HEAD")), git(self.main, "tag")), (before, tag))
                 self.assertEqual(self.world()["older_jobs"], ["demo:watchdog", "demo-2:watchdog"])
                 clear()
+
+    def test_what_stands_in_the_project_is_in_nobody_s_way(self):
+        """The new kit and its commits lie in the hidden folder, a repository of its own. So the look refuses nothing for a file or a git
+        hook of the project, as the deploy does not."""
+        hook = self.main / ".git/hooks/pre-commit"
+        for what, act in (("his own guard of a name that the new kit has too", lambda: put(self.main / ".fake/plugins/alarm.js", "// his\n")),
+                          ("his own tools/kit", lambda: put(self.main / "tools/kit/his.py", "print(5)\n")),
+                          ("an open .gitignore", lambda: put(self.main / ".gitignore", ".work/\n")),
+                          ("a git hook that refuses each commit", lambda: (put(hook, "#!/bin/sh\nexit 1\n"), hook.chmod(0o755))),
+                          ("git settings of this project alone", lambda: (git(self.main, "config", "core.hooksPath", hook.parent.as_posix()), git(self.main, "config", "commit.gpgsign", "true"),
+                                                                          git(self.main, "config", "gpg.program", "no-such-program")))):
+            with self.subTest(what=what):
+                act()
+                self.assertIn("Nothing was changed. To do it", self.move("--dry-run"))
+        code = self.kit / "core/common.py"
+        put(code, code.read_bytes().decode("utf-8").replace('"engine": "opencode"', '"engine": "fake"')), commit(self.kit)
+        self.assertIn("DEPLOYED", self.run_kit("deploy", self.main))
+
+    def test_a_git_that_takes_no_commit_of_the_kit(self):
+        """What the owner's git asks in every repository holds in the hidden folder too. Said by the look: after it the older kit is taken out."""
+        hook, mine = self.home / "hooks/pre-commit", (self.home / ".gitconfig").read_text(encoding="utf-8")
+        put(hook, "#!/bin/sh\necho not this one >&2\nexit 1\n"), hook.chmod(0o755)
+        signs, hooks = "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = no-such-program\n", f'[core]\n\thooksPath = "{hook.parent.as_posix()}"\n'
+        here = mine + f'[includeIf "gitdir:{self.main.as_posix()}/"]\n\tpath = "{(self.home / "here.gitconfig").as_posix()}"\n'
+        for what, config, words in (("no name and no mail", "[user]\n\tuseConfigOnly = true\n", "no (name|email) was given"),
+                                    ("a signature that fails", mine + signs, "sign"), ("one for this folder only", here, "sign"),
+                                    ("a hook for each repository", mine + hooks, "not this one"), ("one for each in this folder", here, "not this one")):
+            with self.subTest(what):
+                put(self.home / ".gitconfig", config), put(self.home / "here.gitconfig", signs if words == "sign" else hooks)
+                before = self.all()
+                self.assertRegex(self.move("--dry-run", code=1), rf"(?s)git takes no commit of the new kit here: .*{words}")
+                self.assertEqual(self.all(), before)
+
+    def test_the_look_names_what_of_their_own_opencode_stays_out(self):
+        """Only the deploy said it, after their yes."""
+        title = "STAYS OUT OF THE NEW CHATS"
+        self.assertNotIn(title, self.move("--dry-run"))
+        self.world(left_out={"plug-ins": ["news"], "skills": ["tidy", "deep"], "tool servers": ["maps"], "rules": ["rules"]})
+        said = self.move("--dry-run")
+        self.assertRegex(said, title + r".*\n- plug-ins: news\n- skills: deep, tidy\n- tool servers: maps\n- rules: rules\nTo have one thing of it here, say its name; .*\n.*\"let_in\" in \.kit/kit\.json")
+        self.assertLess(said.index(title), said.index("Nothing was changed"))
+        many = [f"skill-{n}" for n in range(12)]
+        self.world(left_out={"skills": many})
+        whole = self.move("--dry-run")
+        self.assertEqual([x for x in many if x not in whole], [])  # they answer by name, so none is cut
 
     def test_the_look_while_opencode_is_down(self):
         self.world(away=True)
@@ -484,7 +566,7 @@ class Move(unittest.TestCase):
         three, yes, stay = (" ".join(fix(name, x) for name in lead) for x in (big, kits, small))
         asks = "the provider is other with the older kit and would be claude-agent now; fix: if the owner agrees, as another provider may cost money, run the same line with this at its end: "
         away, nobody = r"\. To stay with other: sign in to it in OpenCode, then run this again\Z", "gives no list of its models.*; fix: open OpenCode "
-        security = {"from": "reviewer", "model": own + "#high", "agent": {"description": "Reads for leaks"}}
+        sentry = {"from": "reviewer", "model": own + "#high", "agent": {"description": "Reads for leaks"}}
         lane, whole = "docs/workflow/lane-brief.md", {*goes, "one works alone, and moved"}
         kept = {x: ("opus-5.6", "high") for x in lead}  # written down too; a row of the table names who ends on something else
         for what, live, older, more, want in (
@@ -498,8 +580,8 @@ class Move(unittest.TestCase):
                 ("he changed the builder", there(kits), (kits, kits, kits, {"builder": {"model": own + "#high"}}), (), f"gate: builder: {asks}{fix('builder', kits)}{away}"),
                 ("he changed the builder alone", there(kits, big), (kits, kits, kits, {"builder": {"model": big + "#high"}}), (),
                  ({"claude-opus-5-6": big}, {"builder": ("claude-opus-5-6", "high")})),
-                ("a role of his own", there(kits), (kits, kits, kits, {"security": security}), (), f"gate: security: {asks}{fix('security', kits)}{away}"),
-                ("a role of his own, and he says yes", there(kits), (kits, kits, kits, {"security": security}), (f"security={kits}#high",), ({}, {"security": ("opus-5.6", "high")})),
+                ("a role of his own", there(kits), (kits, kits, kits, {"sentry": sentry}), (), f"gate: sentry: {asks}{fix('sentry', kits)}{away}"),
+                ("a role of his own, and he says yes", there(kits), (kits, kits, kits, {"sentry": sentry}), (f"sentry={kits}#high",), ({}, {"sentry": ("opus-5.6", "high")})),
                 ("one taken out", there(kits, own), (own, own, own, {"reviewer": None}), (), ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
                 ("one taken out, and he says yes", there(kits, own), (own, own, own, {"reviewer": None}), [f"{x}={kits}#high" for x in lead], ({}, {x: ("opus-5.6", "high") for x in lead})),
                 ("one taken out, and he stays", there(kits, own), (own, own, own, {"reviewer": None}), [f"{x}={own}#high" for x in lead], ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
@@ -521,8 +603,8 @@ class Move(unittest.TestCase):
                  ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
                 ("one moved, one switched off, one taken out", there(kits, own), (kits,) * 3 + ({"coordinator": {"model": own + "#high"}, "builder": {"mode": "off"}, "reviewer": None},), (),
                  ({"gpt-9": own}, {x: ("gpt-9", "high") for x in lead})),
-                ("all three taken out, a role of his own stands", there(kits, own), (kits,) * 3 + ({"security": security, **dict.fromkeys(lead)},), (),
-                 ({"gpt-9": own}, {x: ("gpt-9", "high") for x in (*lead, "security")})),
+                ("all three taken out, a role of his own stands", there(kits, own), (kits,) * 3 + ({"sentry": sentry, **dict.fromkeys(lead)},), (),
+                 ({"gpt-9": own}, {x: ("gpt-9", "high") for x in (*lead, "sentry")})),
                 ("builders on agy", there(kits), (kits,) * 3 + ({"builder": {"models": {"agy": "gemini-4"}}},), (),
                  f"gate: builder: the provider is agy with the older kit and would be claude-agent now; fix: [^.]*: {fix('builder', kits)}"
                  r"\. agy is a program of its own, and the new kit starts no role on it\Z"),
@@ -534,8 +616,8 @@ class Move(unittest.TestCase):
                 ("one works alone, and moved", there(kits), (kits,) * 3 + ({"build": {"model": own + "#high", "unless": ["docs/workflow/lane-brief.md"]}},), (),
                  f"gate: builder: {asks}{fix('builder', kits)}{away}"),
                 ("his own one switched off at the provider he left", there(kits, own), (kits,) * 3 + (
-                    {**{x: {"model": own + "#high"} for x in lead}, "security": {**security, "model": kits + "#high", "mode": "off"}},), (),
-                 ({"gpt-9": own}, {x: ("gpt-9", "high") for x in (*lead, "security")})),
+                    {**{x: {"model": own + "#high"} for x in lead}, "sentry": {**sentry, "model": kits + "#high", "mode": "off"}},), (),
+                 ({"gpt-9": own}, {x: ("gpt-9", "high") for x in (*lead, "sentry")})),
                 ("the kit's by its other name", there(kits, mid), (mid,) * 3, (f"builder={mid}#medium",), ({"opus": mid}, {**{x: ("opus", "high") for x in lead}, "builder": ("opus", "medium")})),
                 ("nobody changed them", there(kits, mid), (mid, mid + "#medium", mid), (), ({"opus": mid}, {**{x: ("opus", "high") for x in lead}, "builder": ("opus", "medium")})),
                 ("nobody changed them, a small one", there(kits, HAIKU[:-5]), (HAIKU,) * 3, (), ({}, {x: ("haiku-5.5", "high") for x in lead})),

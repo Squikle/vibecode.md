@@ -5,8 +5,8 @@ first, listed or not, and with one left nothing else is touched.
 
 No work gets lost from sight: files not committed and a repository inside the lane stop the removal. A file that git
 ignores stops nothing: `spare.py` keeps those that no tool makes again. What an earlier try left is looked at again. The
-batch's own commits hang on no branch, and git would throw them away in time: they are kept in its record (`_bundle`), and
-`kit batch` lists those that were not merged."""
+batch's own commits hang on no branch, and git would throw them away in time: they are kept below `.work/kit/` (`_bundle`), and
+`kit batch` lists those that were not merged. So are those that only the lane's own log names; `kept` in `closed.json` says which."""
 import contextlib
 import os
 import shutil
@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 import common
-from branch import gits, half, land, records, shared, spare
+from branch import gits, half, land, merge_gate, records, shared, spare, state
 
 PROBE = ".busy-probe"
 BEGUN = "kit-drop"  # in the lane's own part of `.git`: git has begun to remove it
@@ -33,6 +33,7 @@ def drop(a) -> int:
             gits.unlock(a.lock)
         shared.tick()
         return 0
+    _over()
     if shared.need(a.id)["tree"]:
         _drop(a)
         with contextlib.suppress(common.Held), common.lock("start", 5):  # held: the next start or drop does it
@@ -43,6 +44,30 @@ def drop(a) -> int:
             shared.keep_out()
     shared.tick()
     return 0
+
+
+def _over() -> None:
+    """What an older kit kept in the folder of a job, where every agent may delete it, goes to where none may."""
+    for old in common.work().glob("*/commits.bundle"):
+        with contextlib.suppress(common.Held, OSError), common.lock(f"drop-{old.parent.name}", 0):  # held or open: the next drop does it
+            new = _kept(old.parent.name)
+            if state.of(old.parent.name) and not new.exists():  # else it is a file of somebody's own
+                os.replace(old, new)
+
+
+def _kept(name: str) -> Path:
+    path = common.work() / "kit/kept" / f"{name}.bundle"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def aside(batch: str) -> None:
+    """What was kept of an earlier job of this name, whose record somebody deleted, gets a name that no job can have."""
+    if (path := _kept(batch)).is_file():
+        n = 2
+        while (to := _kept(f"{batch} ({n})")).exists():
+            n += 1
+        common._again(lambda: os.rename(path, to), path)
 
 
 def _drop(a) -> None:
@@ -66,10 +91,10 @@ def _end(a, b: dict) -> None:
     left = why = None
     if tree and (not old or old["left"]):
         with _no_gate(b):
-            _bundle(a.id, tree)
+            _bundle(b, tree)
             if why := _remove(a.id, tree, shared.tip(b), bool(b["merged"] or old), a.with_hidden):
                 left = tree.as_posix()
-    kept = spare.kept(a.id) or None
+    kept = "; ".join(x for x in (spare.kept(a.id), _lone(a.id)) if x) or None
     if isinstance(why, spare.Unmoved):
         kept = "; ".join(x for x in (kept, f"{left} stays, as {why}. That is the only copy: git ignores it, so main has none of it") if x)
     merged = bool(b["merged"]) if not old else old["as"] == "merged"
@@ -106,10 +131,13 @@ def _no_gate(b: dict):
     """None runs, and none begins until the lane is gone: the tick starts a cancelled one once more, and it stands in the lane."""
     with contextlib.ExitStack() as held:
         if b["head"]:
+            no = lambda: common.refuse(f"the gate of {b['id']} runs", f"kit gate cancel {b['head'][:12]}, or wait for its end", 3)
             try:
                 held.enter_context(common.lock(f"check-{b['id']}-{b['head'][:8]}", 1))
             except common.Held:
-                common.refuse(f"the gate of {b['id']} runs", f"kit gate cancel {b['head'][:12]}, or wait for its end", 3)
+                no()
+            if merge_gate.live(common.work() / "ci", b["head"]):  # it outlives its wrapper
+                no()
         yield
 
 
@@ -120,19 +148,33 @@ def _holds(b: dict, tip: str) -> bool:
     return shared.in_main(tip) or rec.get("head") == tip and shared.in_main(rec["merge"])
 
 
-def _bundle(batch: str, tree: Path) -> None:
-    """Its commits go into its record, in a file that any clone of the project can fetch from: those that its folder stands at, and
-    those that were handed in, if it left them. git looks at it before the only other copy goes. Of a folder that somebody deleted
-    git still knows where it stood, until `_remove` ends that too."""
-    head = shared.sha("HEAD", tree) if (tree / ".git").is_file() else _stood(tree)
+def _bundle(b: dict, tree: Path) -> None:
+    """Its commits go into a file that any clone of the project can fetch from: those that its folder stands at,
+    those that were handed in, if it left them, and those that only its folder's log names. git looks at it before the only other
+    copy goes. Of a folder that somebody deleted git still knows where it stood, and its log, until `_remove` ends that too. So
+    what an earlier run kept goes into the new file: that log may be gone by now. Its name says of a commit that `main` has its work."""
+    from branch import dead  # it reads this file first
+    batch = b["id"]
+    path = state.bundle(batch)
+    had = [x.split() for x in shared.told("bundle", "unbundle", path).splitlines()] if path.is_file() else []
+    was = [x for x, name in had if not name.endswith(shared.LONE)]
+    here = (tree / ".git").is_file()
+    head = shared.sha("HEAD", tree) if here else _stood(tree)
     given = (records.whole(shared.folder(batch) / "ready.json", "ready") or {}).get("head")
-    keep = [x for x in (head,) if x and not shared.in_main(x)]
-    keep += [x for x in (given,) if x and shared.sha(x) and not (head and shared.within(x, head)) and not shared.in_main(x)]
-    if not keep:
+    keep, lone = [], []
+    for x in (head, given, *was) if head else (*was, given):  # where it stands comes first: `shared.tip` reads that
+        if x and shared.sha(x) and not shared.in_main(x) and not any(shared.within(x, y) for y in keep):
+            keep.append(x)
+    mine = dead.alone(tree, None, keep) if head or not here else []  # it stands at no commit: `_remove` refuses that, and nothing goes
+    for x in (*map(shared.sha, mine), *(x for x, name in had if name.endswith(shared.LONE))):
+        if x not in lone and not shared.in_main(x) and not any(shared.within(x, y) for y in keep):
+            lone.append(x)
+    if not keep and not lone:
         return
-    path = shared.folder(batch) / shared.BUNDLE
+    path = _kept(batch)
     new = path.with_name(f".{path.name}.new")
-    names = {f"refs/kit/kept/{batch}/{n}": x for n, x in enumerate(keep)}  # a bundle holds what has a name, in their order
+    names = {f"refs/kit/kept/{batch}/{n}{state.LANDED if _holds(b, x) else ''}": x for n, x in enumerate(keep)}  # a bundle holds what has a name, in their order
+    names |= {f"refs/kit/kept/{batch}/{n}{shared.LONE}": x for n, x in enumerate(lone)}
     try:
         for name, x in names.items():
             shared.told("update-ref", name, x)
@@ -142,6 +184,14 @@ def _bundle(batch: str, tree: Path) -> None:
         for name in names:
             shared.git("update-ref", "-d", name)
     common._again(lambda: os.replace(new, path), path)
+
+
+def _lone(batch: str) -> str:
+    """What of its commits was neither handed in nor there at its end, in a sentence for the owner; or ""."""
+    path = state.bundle(batch)
+    rows = [x.split() for x in shared.told("bundle", "list-heads", path).splitlines()] if path.is_file() else []
+    some = [x[:12] for x, name in rows if name.endswith(shared.LONE)]
+    return f"commits taken back, or made beside the work, that only its folder knew: {shared.names(some)}. They are kept in {path.as_posix()}" if some else ""
 
 
 def _remove(batch: str, tree: Path, tip: str | None, may_stay: bool, yes: bool) -> str:

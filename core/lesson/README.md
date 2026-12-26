@@ -1,4 +1,6 @@
-# `lesson`: what went wrong once, told before it happens again
+# `lesson`: what went wrong once, written down to be looked up
+
+**No agent is told a lesson at its start or at its hand-in: it is a record and no rule.** A rule comes only by the owner's yes.
 
 For agents, and for who changes this part. For the owner: [Lessons](../guide/parts/lesson.md).
 
@@ -14,7 +16,7 @@ For agents, and for who changes this part. For the owner: [Lessons](../guide/par
 | `kit lesson tag <ids> --act <act>[:<role>]` | gives lessons their act, such as `L4 L7-9` |
 | `kit lesson owed [--all]` | the 12 without a check that came back most; `--all`: each one that no check holds. It asks git, so it never belongs in a tick |
 | `kit lesson check` | a lesson without an act, a number twice, a `lesson candidate: <rule> \| check: <check>` in a report or review that nobody filed, a private list that git sees, a list in the place nobody reads. Exit 1 when it names one |
-| `kit lesson decline "<candidate>" "<why>"` | a candidate that is no lesson |
+| `kit lesson decline "<candidate>" "<why>"` | a candidate that is no lesson: its first 60 letters without signs, as `check` prints the command |
 | `kit lesson take <file>... [--act <act>]` | lessons kept in another file |
 
 **Acts:** `start` (starting or merging work), `build`, `review`, `plan`, `design`, `docs`, `answer` (a reply to the owner). `build` is for each role that builds, `build:builder` only for the builder. The older kit's `spawn`, `merge` and `pace` are read as `start`.
@@ -41,7 +43,7 @@ A lesson came back when it was counted up, or when later lessons name its number
 
 - `.work/LESSONS.md` of the main checkout: private, one for all lanes, never in git. Each write asks git first: when it has the list, or does not ignore the whole of `.work/`, nothing is written, and the one line says what to do. The same when git gives no answer or `.work` is a link. Its form is `## L<n>. [<acts>] <rule>` and lines such as `- Guard:`. It has no size limit: it is searched, never read whole.
 - `.work/.LESSONS.before/`: the last 10 states, one more with each change. To go back, copy one over the list. Who deletes `.work` deletes the list and these states.
-- `"lessons": "docs"` in `.kit/kit.json`: the list is `LESSONS.md` in the docs folder, and each lane commits what it files. After a change of this line, `kit lesson check` names what the list left behind knows and this one does not, a lesson or a newer count, check, act or note, and the `take` that brings it over. `for`, `add`, `owed` and what an agent is told at its start say the same.
+- `"lessons": "docs"` in `.kit/kit.json`: the list is `LESSONS.md` in the docs folder, and each lane commits what it files. After a change of this line, `kit lesson check` names what the list left behind knows and this one does not, a lesson or a newer count, check, act or note, and the `take` that brings it over. `for`, `add` and `owed` say the same.
 - `.work/kit/lesson.json`: the last number given out, so that two lanes never take the same.
 
 | File | Its job |
@@ -67,6 +69,6 @@ A lesson came back when it was counted up, or when later lessons name its number
 - **What only the file knows comes over:** a note, a check, acts, and each repeat. `again` leaves a `Missed` line, so what was counted in both places is added up and nothing is counted twice. The same reason on the same day in both places counts once: it looks like a copy.
 - **A number that stands twice in the list here** stops the command, and the one line says where. Give the second one the next free number first.
 - **Changed on both sides:** the check here stays and the other one is under `Guard before`, the acts are those of both, and the command names the lesson.
-- **A `docs/LESSONS.md` that is no list of mistakes,** such as a course with numbered lines: `check` names it each time, and so does an agent's first message.
+- **A `docs/LESSONS.md` that is no list of mistakes,** such as a course with numbered lines: `check` names it each time.
   Give that file another name, such as `docs/COURSE.md`, and it ends. Do not take it over, and do not set `"lessons": "docs"`: the course would become the list.
 - What looks like a password or key becomes `<masked>`, and its lesson is named. `The last pass: green` is a sentence and stays. So does a password of letters only behind `pass:`, so read the list before it goes into git.

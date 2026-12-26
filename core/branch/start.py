@@ -1,12 +1,13 @@
 """`kit start`: a batch gets its record, then a lane and a builder, or a place in the queue. Every step can be run
 again: the record comes first with no tree, and `kit start <id>` goes on from whatever is there."""
+import os
 import re
 import sys
 import time
 from pathlib import Path
 
 import common
-from branch import shared, state
+from branch import drop, records, shared, state
 from plan import rows
 
 TAKEN = ("main", "head", "kit", "ci", "vault", "docs", "app")  # branches, folders of `.work/` and lanes that are no batch
@@ -127,10 +128,12 @@ def _new(a, rec_path: Path) -> None:
         common.refuse(f"there is another {target} already", "another id, or move that file")
     if not target.is_file():
         common.write(target, brief)
+    drop.aside(a.id)
     common.write(rec_path, {
         "id": a.id, "kind": "build", "plan": None, "title": a.title, "branch": a.id, "base": None, "tree": None,
-        "touch": touch, "at": shared.now(), "from": base, **({"spawn": False} if a.no_spawn else {}),
-        **({"of": common.OF} if common.OF else {}), **({"replaces": a.replaces} if a.replaces else {}), **({"goal": a.goal} if a.goal else {})})
+        "touch": touch, **records.stamp(), "from": base, **({"spawn": False} if a.no_spawn else {}),
+        **({"of": common.OF} if common.OF else {}), **({"replaces": a.replaces} if a.replaces else {}), **({"goal": a.goal} if a.goal else {}),
+        "chat": os.environ.get("OPENCODE_SESSION_ID")})  # which chat started it, if one did
 
 
 def _from(name: str) -> str | None:
@@ -138,9 +141,20 @@ def _from(name: str) -> str | None:
     return shared.sha(name) or (shared.tip(b) if re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,59}", name) and (b := state.of(name)) else None)
 
 
+def _held(sha: str, cwd=None) -> bool:
+    return bool(shared.told("for-each-ref", "--count=1", "--contains", sha, "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags", cwd=cwd).strip())
+
+
+def ours(sha: str, cwd=None) -> bool:
+    """For `kit gate run`: a branch, a tag or an open job holds this commit, also an earlier one of that job. A pull request that was taken is a job.
+    Only jobs of the same repository, the project's or the hidden folder's: git knows no commit of the other one."""
+    jobs = (b for b in state.batches() if b["below"] not in ("merged", "closed") and (b["batch"] or {}).get("of") == common.OF)
+    return _held(sha, cwd) or any((tip := shared.tip(b)) and shared.within(sha, tip) for b in jobs)
+
+
 def _strangers(job: str, sha: str) -> bool:
     """A commit that no branch, tag or job of ours holds: somebody fetched it by hand, or it was dropped. `kit pulls take` wrote this job and this commit down before."""
-    if shared.told("for-each-ref", "--count=1", "--contains", sha, "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags").strip():
+    if _held(sha):
         return False
     if any(shared.tip(b) == sha for b in state.batches() if b["below"] != "closed"):  # a job is on no branch
         return False

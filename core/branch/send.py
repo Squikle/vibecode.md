@@ -7,11 +7,13 @@ import shutil
 
 import common
 from branch import missing, server, shared, state
+from find import mask
 
 ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GH_PROMPT_DISABLED": "1"}
 REQUEST = re.compile(r"https?://(?!\S*/api/v\d)\S+/(?:pull|merge_requests)/\d+")  # one that is there
 ASK = re.compile(r"https?://\S+/(?:pull/new/|merge_requests/new)\S*")  # the page that opens one
 KEYS = "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "*.pem", "*.key", "*.pfx", "*.p12", "*.ppk"
+KEY = mask.RULES[1][1]  # the forms that the keys of known services have
 PUSH_S, TOOL_S = 900, 120
 JOINS = """
 
@@ -63,6 +65,9 @@ def send(told: bool = False) -> int:
         if secret := _secrets([sha, "--not", there] + [before] * bool(before), there):
             common.refuse(f"by its name this is a secret, and git keeps it for good: {shared.names(secret)}", "tell the owner. It is theirs to take it out of the "
                           f"commits, or, if it holds none, to send it: {by_owner}")
+        if keys := _keys([sha, "--not", there] + [before] * bool(before), there):
+            common.refuse(f"a key stands in the lines of {shared.names(keys)}, and git keeps it for good", "tell the owner. One that opens something is made new "
+                          f"where it comes from. It is theirs to take it out of the commits, or, if it opens nothing, to send it: {by_owner}")
         if not told and (his := _by_hand(new, ":(exclude)docs")):
             common.refuse(f"these did not come through kit merge, so no review of them is on record here: {shared.names(his)}", "tell the owner in one line, then kit send --told", 3)
         done = shared.git("push", "--porcelain", "--no-follow-tags", "--no-recurse-submodules", "origin", f"{sha}:refs/heads/{name}", wait=PUSH_S, env=env)
@@ -86,7 +91,7 @@ def send(told: bool = False) -> int:
 
 def _asked(*args, env):
     """What the server says to a question; nothing goes out."""
-    done = shared.git(*args, wait=server.FETCH_S, env=env)
+    done = shared.git(*args, wait=server.FETCH_S, env={**env, "LC_ALL": "C"})  # `asked.may` reads git's own words
     if done.returncode:
         common.refuse(f"the server gives no answer: {shared.said(done)}", "run this again once git fetch works", 3)
     return done.stdout
@@ -135,15 +140,40 @@ def _by_hand(new: list[str], *but: str) -> list[str]:
 
 
 def _secrets(new: list[str], there: str) -> list[str]:
-    """Files named like a secret in any of these commits, also one that a later commit deletes; not as the server's `main` has it."""
+    """Files named like a secret in any of these commits, also one that a later commit deletes; not as the server's `main` has it.
+    `--root`: a setting of git's (`log.showRoot`) leaves what the first commit of all brought out of its log."""
     out = []
-    for row in shared.told("log", "-z", "-c", "--no-renames", "--name-only", "--format=%x01%h", *new).split("\x01")[1:]:
+    for row in shared.told("log", "--root", "-z", "-c", "--no-renames", "--name-only", "--format=%x01%h", *new).split("\x01")[1:]:
         at, *files = row.split("\0")
         for file in (x.lstrip("\n") for x in files):
             if any(fnmatch.fnmatchcase(file.rsplit("/", 1)[-1].lower(), x) for x in (*common.SECRETS, *KEYS)):
                 blob, known = (shared.git("rev-parse", "-q", "--verify", f"{x}:{file}").stdout for x in (at, there))
                 if blob and blob != known:
                     out.append(f"{file} ({at})")
+    return out
+
+
+def _keys(new: list[str], there: str) -> list[str]:
+    """Files into which any of these commits writes a key, also one that a later commit takes away; not one that the server's `main`
+    has in that file. The key itself is never printed."""
+    lines, at, file, above = {}, "", "", False
+    for row in shared.told("log", "--root", "-p", "-c", "-U0", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--dst-prefix=b/", "--format=commit %h", *new).split("\n"):
+        if row.startswith("commit "):
+            at = row[7:]
+        elif row.startswith("diff "):
+            above = True
+        elif row.startswith("@@"):
+            above = False
+        elif above and row.startswith("+++ "):  # below the @@ it is a line that begins with `++ `
+            file = row[6:].rstrip("\t")
+        elif "+" in row[:2] and row[0] in "+ ":  # a merge has a sign for each side
+            lines.setdefault((file, at), []).append(row[1:])
+    out = []
+    for (file, at), text in ((x, "\n".join(some)) for x, some in lines.items()):
+        found = [m[0] for m in KEY.finditer(text) if re.search(r"\d", m[0])]  # `sk-` begins names of styles too
+        found += [body[0] for m in mask.HEADER.finditer(text) if (body := mask.BODY.match(text, m.end()))]
+        if found and any(x not in known for known in [shared.git("show", f"{there}:{file}").stdout] for x in found):
+            out.append(f"{file} ({at})")
     return out
 
 

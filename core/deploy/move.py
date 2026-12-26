@@ -40,17 +40,17 @@ def move(project, dry=False, leave=False, undo=False, models=(), branch=None, of
     if not between and ((own := grown.stands(top)) or older.stands(top)):
         chats, seat = _chats(top)
         remove._idle(top)
-        source = kit, _, _, files = look.source(None)
+        _, sha, version, files = look.source(None)
         if (off or keep) and not own:
             common.refuse("--off and --keep are for a project that made its agents itself", "leave them away", 2)
         plan = grown.plan(top, models, files, branch, off, keep) if own else older.plan(top, models, branch)
-        again = "".join(f' {word} "{x}"' for word, some in (("--model", models), ("--with", [branch] * bool(branch)), ("--off", off), ("--keep", keep), ("--past-hook", past)) for x in some)
-        deploy.before_first(top, kit, files, plan.drop)
+        again = "".join(f' {word} "{x}"' for word, some in (("--model", models), ("--with", [branch] * bool(branch)), ("--off", off), ("--keep", keep)) for x in some)
+        deploy.tools_there(top, files)
+        deploy.commits_there(top, files, deploy.title(version, sha))
         deploy.models_there(files, json.loads(plan.put[".kit/kit.json"]))
         _show(plan, chats, seat)
         if plan.open:
             common.refuse(*once.asks(plan.open))
-        deploy.hooks_first(top, plan.work["tree"], source, past)
         if dry:
             print(f"\nNothing was changed. To do it: {PAGE}. This look again: {_call('move', top)} --dry-run{again}" + " --leave-chats" * (seat != "opencode"))
             return 0
@@ -100,7 +100,11 @@ def _show(plan, chats, seat):
         print(f"- {many} chat{'s' * (many > 1)} in {NAMES[tool]}, the newest of {when}: they stay "
               + ("in OpenCode's list, but the work goes on in a new coordinator chat" if tool == "opencode" else
                  f"on this computer, and {NAMES[tool]} still opens them, but the work goes on in a new chat in OpenCode"))
-    for title, rows in (("", plan.lost), ("CARRY OVER BY HAND (this look writes nothing)", plan.carried), ("SWITCHED OFF", plan.off), ("STAYS AS IT IS", plan.stays)):
-        if rows or title != "SWITCHED OFF":
+    for title, rows in (("", plan.lost), ("CARRY OVER BY HAND (this look writes nothing)", plan.carried), ("SWITCH OFF BY HAND", plan.off), ("STAYS AS IT IS", plan.stays)):
+        if rows or title != "SWITCH OFF BY HAND":
             print(*([f"\n{title}"] if title else []), *(f"- {row}" for row in rows), sep="\n")
-    print(f"\n{len(plan.drop - {*plan.put})} files of {'its own' if plan.version == grown.Grown.version else 'the older kit'} go. Each file as it was stays in git: git show {remove.START}:<file>")
+    if some := deploy.left_out():
+        print("\nSTAYS OUT OF THE NEW CHATS (your own setup of OpenCode; in your other projects it works as before)", *(f"- {row}" for row in some),
+              "To have one thing of it here, say its name; to have all of it, say so.",
+              '(for the agent: what they name goes into "let_in" in .kit/kit.json, by section 3 of move.md)', sep="\n")
+    print(f"\n{len(plan.drop - {*plan.put})} files of {'its own' if plan.version == grown.Grown.version else 'the older kit'} go. Each file as it was stays in git: git show {common.git('rev-parse', '--short', 'HEAD', cwd=plan.top)}:<file>")

@@ -25,6 +25,7 @@ kit gate run <sha> --fresh       # reuse no part; what runs green is stored
 kit gate hosts                   # each other machine reached, or its refusal and its fix
 ```
 
+- **A stranger's commit runs nothing:** `run` refuses one that no branch, tag or open job holds (exit 2), as `kit start --from` does. A pull request comes in by `kit pulls take`. The branches of a remote that the owner added count as theirs: after `git fetch fork` a commit of that fork runs.
 - **Status line:** `GATE <sha8> <VERDICT> 2m52s | types ok | unit 3593/0 | e2e 151/5 (known 4, alone 1, new 0) | shipped: no`.
   Each new red follows on its own line: part, test id, `alone g/n`, first error line, log. The classes count failed
   tests, so `known + alone + waited + old + new` is the part's red count; one id failing twice in a run (two projects or
@@ -128,13 +129,12 @@ kit gate hosts                   # each other machine reached, or its refusal an
     it is back. With it runs each test file that changed since that red: the red test may be in it now. Only a pass since
     that red stands for a run, of a commit with the very same files: the same commit again, a merge that changed nothing.
   - **The red test may be in another part now** (its part renamed, split, or gone and its name taken): a red is held against
-    its own part and against each part that `.kit/ci.json` names now and did not in the red commit. Each of them whose
+    its own part and against each part of this gate that the gate which noted it had not (its line names them). Each of them whose
     machines this machine's config names runs whole in each gate of the range, until it is published. No other part runs
     for it, so one that cannot pass here holds nobody up; one that is new in the range does: give it a `host` and another
     name, or take it out until the range is published. A `host` alone is not enough: its own red asks for it by name.
-    When that file cannot be read in one of the two commits and the red part is gone, or a red part that only
-    `.git/vibecode/machine.json` named is gone from there: every part, as for a line that cannot be read, and then one that
-    cannot pass here does hold the range up; the same two ways lead out.
+    When its line is of an older kit, which did not name them, and the red part is gone: every part, as for a line that
+    cannot be read, and then one that cannot pass here does hold the range up; the same two ways lead out.
   - **Not seen: a test moved into a part that the red commit had already,** or two parts that exchanged their names.
   - **Not seen: a mending taken back after the ship.** The red commit is published then, so it is in no range.
     A red noted in a commit below after the gate was planned: `ship` refuses, `NOT-GREEN: a commit below it, <sha8>, is red
@@ -322,6 +322,10 @@ what stands above the sha is not pushed, and `HEAD` is not looked at (but for a 
 - **The newest run of the sha counts,** never an older green one: it runs: `NOT-NOW`, exit 3; it was killed, cancelled or
   its json cannot be read: `NOT-GATED`; a red of it is open, or came after that gate began, an `--only` run's too: `NOT-GREEN` (Open reds, above). A run is known by the name in its
   `gate.pid` and its json (`run`), not by the files' times. A gate that begins during the ship stops it before the push.
+- **A secret** in any commit that origin lacks, also one that a later commit takes out: `SECRET`, exit 1, nothing pushed. By its name or
+  as a key in a line, as `kit send` looks for it (`../branch/README.md`). Asked last, of a sha that may go out else. What holds none, such
+  as a `.env.example`, the owner pushes by the line that it prints; then the same ship once more: it does the deploy, which is owed by then.
+  Before a project's own `gate` it is asked first, and names no line: whether the sha may go out only that gate knows.
 - After a fetch it refuses, exit 1, nothing pushed: `NOT-IN-MAIN`; `NOT-GATED` (no gate of this sha, or not
   every part of its `ci.json` ran, below); `NOT-GREEN`; `NO MAIN` (origin has none); `PUSH-URL` (a push to `origin` goes to
   another repository than a fetch from it); `MOVED` (origin/main moved:
@@ -340,7 +344,7 @@ what stands above the sha is not pushed, and `HEAD` is not looked at (but for a 
   `old=<part>:<id>`: whoever ships commits each `listing` (the entry and its row).
 - Then: the push of that one commit to that one branch, never forced, no tag, whatever git's settings add, and a look that
   origin holds it now; the deploy (`ship.deploy`, not for a docs-only diff) and its health check; the remote's
-  fast-forward.
+  fast-forward. What `ship.deploy` prints stands in `.work/ci/deploy.log`, its errors in `deploy.err.log`; if it fails, the line names both.
 - **Again is safe.** A sha in `origin/main` already, as origin says now: `OK in origin/main already`, exit 0, nothing pushed.
 - **Published and deployed are two facts.** From before the push until they worked, the deploy and the other machine's
   fast-forward are owed, in `.work/ci/ship-owed`, whatever later gates say. The next ship of that sha, or of one above

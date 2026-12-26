@@ -43,7 +43,7 @@ def main(argv):
         print(f"LATER {one['key']} until {_day(one['until'])}, {noted.weekday(one['until'])}")
     elif a.verb == "quiet":
         said = noted.read()
-        known = {x["key"] for x in (*look.shown()[0], *said["later"])} | {f"program-{x['name']}" for x in said["programs"]}
+        known = {x["key"] for x in (*look.shown()[0], *said["later"])} | {f"program-{x['name']}" for x in said["programs"]} | run.problems()
         until = noted.quiet(a.key, a.until, a.why, known)["until"]
         print(f"QUIET {a.key} until {_day(until)}, {noted.weekday(until)}")
     elif a.verb == "done":

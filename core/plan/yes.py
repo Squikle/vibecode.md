@@ -42,7 +42,7 @@ def _before(engine, found):
     since = (datetime.datetime.fromisoformat(found["at"]) - datetime.timedelta(days=3)).isoformat(timespec="seconds")
     before = ""
     for m in engine.messages(found["sid"], since):
-        if m["who"] == "owner" and (m["at"], m["text"]) == (found["at"], found["text"]):
+        if m["who"] == "owner" and m["at"] == found["at"] and all(x in m["text"] for x in found["text"].split("\n")):  # a `/command` says more there
             return before
         if m["who"] == "agent" and m["text"].strip():
             before = m["text"]
@@ -56,7 +56,7 @@ def show(found, ids=()):
     after = [[f"AFTER it they wrote, {t['at']}, does it still hold?", *quote(t["text"])] for t in found.get("since", ())]
     if len(after) > 3:
         after[1:-2] = [[f"({len(after) - 3} more in between, not shown)"]]
-    return "\n".join([*([f"kept as their word on {', '.join(f'`{x}`' for x in ids)}:"] if ids else []), f"The owner, {found['at']}, the whole message:", *quote(found["text"]),
+    return "\n".join([*([f"kept as their word on {', '.join(f'`{x}`' for x in ids)}:"] if ids else []), f"The owner, {found['at']}, {quotes.behind(found) or 'the whole message'}:", *quote(found["text"]),
                       *(["Before it the agent wrote:", *quote(found["before"])] if found["before"] else []),
                       *(x for lines in after for x in lines)])
 
@@ -111,7 +111,7 @@ def store(found, ids, new=False):
     none about it. The caller has the lock `plan`."""
     have = _kept()
     rows = [{**x, "rows": left} for x in have if (left := [y for y in x["rows"] if y not in ids])] if new else have
-    more = [{**{key: found[key] for key in ("text", "at", "sid", "before")}, "rows": ids}] if found else []
+    more = [{**{key: found[key] for key in ("text", "at", "sid", "before", "command") if key in found}, "rows": ids}] if found else []
     if (all_ := rows + [x for x in more if x not in rows]) != have:
         common.write(common.work() / FOUND, all_)
 

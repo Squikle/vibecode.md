@@ -1,4 +1,6 @@
 """`kit view` over a scratch project with the fake engine: from files to files."""
+import contextlib
+import io
 import json
 import os
 import re
@@ -12,7 +14,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).res
 import common  # noqa: E402
 from branch import state, steps  # noqa: E402
 from shop import Shop, ago, said, session  # noqa: E402
-from view import files, now  # noqa: E402
+from view import cli, files, now  # noqa: E402
 
 
 FORMS = {"crlf": lambda b: b.replace(b"\n", b"\r\n"), "bom": lambda b: b"\xef\xbb\xbf" + b, "no line end": lambda b: b[:-1],
@@ -60,6 +62,13 @@ class View(Shop):
         self.assertIn("no garden", self.notes()["A herb page"].split("\n")[0])
         self.assertNotIn("sign of life", self.notes()["Paint the shed"])
 
+    def test_a_stand_in_stands_beside_the_job(self):
+        self.commit()
+        self.batch("herbs", "A herb page")
+        self.world(session("ses_kit1", batch="herbs", busy=True, last=ago(minutes=1)))
+        self.put(".work/kit/standin.json", {"ses_kit1": {"role": "builder", "batch": "herbs", "says": "`p/a` is not there, using `p/b`"}})
+        self.view()
+        self.assertIn("Its model `p/a` is not there, using `p/b`", self.page())
     def test_a_note_stays_until_its_questions_are_settled(self):
         """The answer to a job that ended is written nowhere else."""
         tip = self.commit()
@@ -68,7 +77,8 @@ class View(Shop):
         self.put(".work/herbs/closed.json", {"id": "herbs", "as": "merged", "why": None, "left": None, "at": ago(hours=50)})
         ask = {"n": 1, "batch": "herbs", "by": None, "ask": "By name?", "pick": "yes", "answer": None, "done": False}
         self.world(session("ses_kit1", batch="herbs", last=ago(hours=51)), messages={"ses_kit1": [said("Planted.")]})
-        for more, says, where in (({"at": ago(hours=60)}, "Went on without", "A herb page"), ({"at": ago(hours=2)}, "open", "A herb page"),
+        does = {"choices": ["yes", "no"], "effects": {"yes": "sorted by name.", "no": "as now"}, "holds": "none"}
+        for more, says, where in (({"at": ago(hours=60), **does}, "Went on without your answer: yes = sorted by name", "A herb page"), ({"at": ago(hours=2)}, "open", "A herb page"),
                                   ({"at": ago(hours=60), "answer": "by colour", "done": True}, "by colour", "old/A herb page")):
             with self.subTest(says):
                 self.put(".work/kit/asks.json", ["no question", {**ask, **more}])
@@ -83,13 +93,15 @@ class View(Shop):
 
         def there():
             return json.loads(path.read_text(encoding="utf-8"))
-        self.world(session("ses_kit1", batch="a", busy=True))
+        talks = [session("ses_old", "coordinator", last=ago(hours=2)), session("ses_mine", "coordinator"), session("ses_shut", "coordinator", last=ago(minutes=0)) | {"closed": True}]
+        self.world(session("ses_kit1", batch="a", busy=True), *talks)
         self.batch("a", "Zoom, password: hunter2x9", goal="boards")
         self.view()
         first = there()
         job = first["jobs"][0]
         self.assertEqual((first["form"], job["id"], job["goal"], job["state"], job["life"]["kind"]), (1, "a", "boards", "building", "works"))
         self.assertNotIn("hunter2x9", path.read_text(encoding="utf-8"))
+        self.assertEqual((first["chat"], first["folder"]), ("ses_mine", self.top.as_posix()))
         self.assertIsNone(first["at_work"])                     # no part tells who is at work: that is not "nobody"
         path.write_text(json.dumps({**first, "at": "2026-12-20T09:00:00"}), encoding="utf-8")
         self.put(".work/kit/main-gate.json", "{")
@@ -114,6 +126,26 @@ class View(Shop):
         path.mkdir()                                        # it cannot be written: the page stands, and says so
         self.view()
         self.assertIn("now.json cannot be written", self.page())
+
+    def test_the_same_in_words_for_who_has_no_window(self):
+        self.world(session("ses_kit1", batch="a", busy=True))
+        self.batch("a", "Zoom, password: hunter2x9")
+        ask = {"n": 1, "batch": "a", "by": "ses_kit1", "ask": "How far?", "pick": "25%", "at": f"{datetime.now():%Y-%m-%d}T00:01:00", "done": False, "answer": None}
+        self.put(".work/kit/asks.json", [{**ask, "choices": ["25%", "10%"], "effects": {"25%": "small cards", "10%": "dots, password: hunter2x9"}, "holds": "the board", "open": "https://x.example/a"},
+                                         {**ask, "n": 2, "pick": "30"}, {**ask, "n": 3, "pick": "not done", "choices": ["yes", "no"], "effects": {"yes": "gone", "no": "kept"}, "holds": "none"}])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(cli.main(["view", "--print"]), 0)
+        said = out.getvalue()
+        for part in ('ON YOU (3)\n3. How far?', '1. How far? (about "Zoom, password: ', ' asked 00:01\n   25% (our pick) = small cards\n   10% = dots, password: ',
+                     '   The work goes on with "25%". Waits for it: the board\n   More to read: https://x.example/a\n   They type: "1 ok", "1 10%" or "1 and your words"\n', ' asked 00:01\n   30\n   The work goes on with "30"\n',
+                     '   yes = gone\n   no = kept\n   It is not done until the owner answers. Waits for it: nothing\n   They type: "3 yes", "3 no" or "3 and your words"\n', "\nTO TRY (0)\nAT WORK (nobody knows)\nJOBS THAT WAIT (0)\n", "\nPAGE "):
+            self.assertIn(part, said)
+        self.assertNotIn("hunter2x9", said)
+        one = next(q for q in json.loads((self.top / ".work/kit/now.json").read_text(encoding="utf-8"))["questions"] if q["n"] == 1)
+        self.assertEqual([one[k] for k in ("by", "holds", "open", "again", "say")], ["ses_kit1", "the board", "https://x.example/a", 0, ["1 ok", "1 10%", "1 and your words"]])
+        with self.assertRaisesRegex(common.Refused, "kit view --print"):
+            cli.main(["view", "--all"])
 
     def test_each_step_of_a_job_goes_into_the_trace_once(self):
         """With the time its record has, however late the look; what went wrong in between costs no other line."""
@@ -177,6 +209,34 @@ class View(Shop):
             steps.note()
             self.assertEqual(path.read_bytes().count(b"\n"), len(lines), zone)
 
+    def test_a_time_in_which_nobody_looked_is_in_the_trace_once(self):
+        """Seen by the look, with no job that went on, or by a command that came before it."""
+        path = self.top / ".work/kit/events.jsonl"
+        gaps = lambda: [x for x in map(json.loads, path.read_text(encoding="utf-8").splitlines()) if x["kind"] == "gap"]
+        self.commit()
+        self.world()
+        self.batch("a", "Zoom", tree=None)
+        self.view()
+        self.assertEqual(gaps(), [])                        # the first look of all
+        for name, minutes, first in (("short", 14, self.view), ("the look", 180, self.view), ("a command", 120, steps.note)):
+            with self.subTest(name):
+                before, at = len(gaps()), ago(minutes=minutes)
+                self.put(".work/kit/now.json", {"form": 1, "at": at})
+                first()
+                new = gaps()[before:]
+                self.assertEqual([(x["about"], x["from"], x["to"]) for x in new],
+                                 [(["kit:look"], None, "nobody looked"), (["kit:look"], "nobody looked", None)] if minutes > 15 else [])
+                if new:
+                    self.assertEqual(new[0]["time"][:19], at)
+                    self.assertLess(datetime.now().astimezone() - datetime.fromisoformat(new[1]["time"]), timedelta(minutes=1))
+                steps.note(), self.view(), self.view()
+                self.assertEqual(len(gaps()), before + len(new))
+        lines = path.read_text(encoding="utf-8").splitlines()
+        path.write_text("\n".join(lines[:-1]) + "\n", encoding="utf-8")        # killed between the two
+        self.put(".work/kit/now.json", {"form": 1, "at": at})
+        self.view()
+        self.assertEqual((gaps()[-1]["to"], len({x["id"] for x in gaps() if x["to"]})), (None, 2))      # its begin, written twice, is one
+
     def test_a_merged_job_ends_as_closed_and_one_older_than_the_trace_has_no_line(self):
         self.commit()
         self.world()
@@ -209,6 +269,59 @@ class View(Shop):
                 self.assertIn("Paint the shed", self.notes())
                 (self.top / path).unlink()
 
+    def test_settings_that_cannot_be_read_leave_no_old_page(self):
+        """Neither with a folder of the owner's for it nor without one, nor where the broken file itself named the folder."""
+        for where, says in ((None, {}), (None, {"vault": "pages"}), ("notes", {})):
+            with self.subTest(where, says=says):
+                self.put(".kit/kit.json", {"engine": "fake", **says})
+                if where:
+                    self.repo(where, git=False)
+                page = lambda: (self.top / says["vault"] / "live/Now.md").read_text(encoding="utf-8") if says else self.page()
+                self.view()
+                self.assertNotIn("kit.json", page())
+                self.put(".kit/kit.json", "{")
+                self.view()
+                self.assertIn("kit.json is not valid JSON", page().split("## Stuck")[1])
+
+    def test_the_last_chat_is_known_after_a_weekend(self):
+        """The kit reads the sessions of one day, so on Monday `vibecode` opened an empty chat again."""
+        self.commit()
+        for more, want in (({}, "ses_mine"), ({"closed": True}, None)):
+            with self.subTest(more):
+                self.world(session("ses_mine", "coordinator", last=ago(hours=60)) | more)
+                self.view()
+                self.assertEqual(json.loads((self.top / ".work/kit/now.json").read_text(encoding="utf-8"))["chat"], want)
+
+    def test_of_two_open_chats_the_page_names_the_one_the_owner_wrote_to_last(self):
+        """`vibecode` opens that one. The old one moves by what the kit sends it and by its children."""
+        two = session("ses_new", "coordinator", last=ago(hours=1)), session("ses_old", "coordinator")
+        wrote = {"ses_new": [{**said("Go on", "owner"), "at": ago(hours=1)}], "ses_old": [{**said("Begin", "owner"), "at": ago(hours=9)}, said("A job came back", "code")]}
+        for name, messages, want in (("the old one moved later", wrote, "ses_new"), ("they wrote in none: the one that moved last", {}, "ses_old")):
+            with self.subTest(name):
+                self.world(*two, messages=messages)
+                self.view()
+                self.assertEqual(json.loads((self.top / ".work/kit/now.json").read_text(encoding="utf-8"))["chat"], want)
+
+    def test_a_push_that_nobody_checks_for_a_private_mail_is_named(self):
+        """With husky git runs its hooks, not the kit's, and only a log said so."""
+        ours, says = "#!/bin/sh\n# vibecode-main-guard: x\nmails=$(x)\n", "a private mail address can go out"
+        self.assertIn("mails=$(", (common.HERE / "guard/main_hook.mjs").read_text(encoding="utf-8"))
+        self.commit()
+        for mails, folder, hooks, named in (
+                ("noreply", None, {".git/hooks/pre-push": ours}, False), ("noreply", None, {".git/hooks/pre-push": "#!/bin/sh\nlint\n"}, True),
+                ("noreply", None, {".git/hooks/pre-push": "#!/bin/sh\n# vibecode-main-guard: x\n"}, True),  # the older kit's: the same mark, no such check
+                ("noreply", ".husky/_", {".git/hooks/pre-push": ours, ".husky/_/pre-push": "#!/bin/sh\n"}, True), ("any", ".husky/_", {}, False),
+                ("noreply", ".husky/_", {".husky/pre-push": ours}, False), ("noreply", "none", {}, True),
+                ("noreply", "../all", {".git/hooks/pre-push": ours, "../all/pre-push": "#!/bin/sh\n"}, True)):  # one folder for all their projects: the kit writes nothing there
+            with self.subTest(mails=mails, folder=folder, hooks=hooks):
+                self.put(".kit/kit.json", {"engine": "fake", "mails": mails})
+                self.git("config", "core.hooksPath", folder or ".git/hooks")
+                for path, text in hooks.items():
+                    self.put(path, text)
+                self.view()
+                stuck = self.page().partition("## Stuck")[2]
+                self.assertEqual(says in stuck, named, stuck[:400])
+
     def test_the_chat_before_goes_a_day_after_its_last_message(self):
         def talk(sid, title, **age):
             return session(sid, "coordinator", title=title, last=ago(**age))
@@ -232,7 +345,7 @@ class View(Shop):
         self.put(".work/kit/main-gate.json", {"id": "main", "head": merged, "base": shipped, "at": ago(minutes=3), "exit": 0, "line": "", "shipped": None, "ship_error": None,
                                               "done": [{"head": merged, "base": shipped, "verdict": "GREEN", "at": ago(minutes=2)}]})
         self.view()
-        self.assertNotIn("**Ship", self.page())
+        self.assertNotIn("**Put", self.page())
         self.assertIn("no remote", self.page())
         self.git("update-ref", "refs/remotes/origin/main", shipped)
         self.view()

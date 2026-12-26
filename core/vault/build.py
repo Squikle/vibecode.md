@@ -42,10 +42,10 @@ def _more():
     for path in sorted([*(work / "log").rglob("*.md"), *work.glob("coordinator-log.md")]):
         logs.append((path.relative_to(work.parent).as_posix(), path.read_bytes().decode("utf-8", "replace")))
     try:
-        rows = json.loads((work / "preview/state.json").read_text(encoding="utf-8"))["included"]
-        return logs, {r["branch"]: r["sha"][:8] for r in rows}
-    except (OSError, ValueError, KeyError, TypeError):
+        said = json.loads((work / "preview/state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # no preview was ever opened here, or it writes just now
         return logs, {}
+    return logs, {job["id"]: job["commit"][:8] for job in said["in"]} if said.get("state") == "on" else {}
 
 
 def _rev(top, name="main"):
@@ -136,7 +136,7 @@ def _history(top, rev, folder):
         for path in common.work().glob("*/merged.json"):
             rec = common.read(path) or {}
             if (sha := str(rec.get("merge"))[:8]) in merge:
-                out["merge"][sha], out["landed"][path.parent.name], out["subject"][path.parent.name] = merge[sha], sha, str(rec.get("at"))[:16]
+                out["merge"][sha], out["landed"][path.parent.name], out["subject"][path.parent.name] = {**merge[sha], "beside": True}, sha, str(rec.get("at"))[:16]
     return out
 
 

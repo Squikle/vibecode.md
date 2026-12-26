@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -88,6 +89,21 @@ class Prove(Project):
         self.assertIn("7 new or changed tests: 1 red before and green now, 2 red before with no proof, 1 green on both, 1 not green now, 2 not run", said)
         self.assertIn(f"tests/test_i.py::I.test_it: red: it did not begin: {lacks}\n", said)
         self.assertRegex(said, r"green on both, so it does not show the change:\n  tests/test_m\.py::T\.test_right_before\n")
+
+    def test_a_program_that_lets_go_of_its_file_late(self):
+        """Windows deletes no file that a program holds, and one that was just ended lets go a moment later: the next run has a file of its own."""
+        held = []
+
+        def run(args, *_):
+            Path(args[-1]).write_text('["T.test_old", "green", ""]\n["*", "ended", ""]\n', encoding="utf-8")
+            held.append(open(args[-1], encoding="utf-8"))
+            self.addCleanup(held[-1].close)
+            return 0, ""
+        (self.tmp / "test_m.py").write_text(OLD, encoding="utf-8")
+        runner = runs.Runner(types.SimpleNamespace(temp=self.tmp, run=run), None)
+        for _ in range(2):
+            self.assertEqual(runner.of(self.tmp, "test_m.py", ["T.test_old"]), {"T.test_old": "green"})
+        self.assertEqual(len({x.name for x in held}), 2)
 
     @unittest.skipUnless(importlib.util.find_spec("pytest"), "no pytest here")
     def test_pytest(self):
@@ -232,15 +248,15 @@ class Prove(Project):
     def test_what_a_test_leaves_behind(self):
         """A child that still runs, with the copy as its folder, and a folder nobody may open. And an end of its class that fails."""
         mark = self.temp / "pids"
-        test = HEAD + (f"    def test_left(self):\n        import os, subprocess, sys\n        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
-                       f"        open({str(mark)!r}, 'a').write(f'{{p.pid}} ')\n        os.makedirs('shut/in'), open('shut/in/f', 'w').close(), os.chmod('shut/in', 0), os.chmod('shut', 0)\n"
+        test = HEAD + (f"    def test_left(self):\n        import os, subprocess, sys, time\n        p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(300)'])\n"
+                       f"        open({str(mark)!r}, 'a').write(f'{{p.pid}} {{time.time()}}\\n')\n        os.makedirs('shut/in'), open('shut/in/f', 'w').close(), os.chmod('shut/in', 0), os.chmod('shut', 0)\n"
                        "        self.assertEqual(double(2), 4)\n\n\n"
                        "class Ends(unittest.TestCase):\n    def test_ends(self):\n        self.assertEqual(double(2), 4)\n\n    @classmethod\n    def tearDownClass(cls):\n        raise OSError('left open')\n")
         self.job({"src/m.py": HALF}, {"src/m.py": WHOLE, "tests/test_m.py": test})
         got = self.outcomes(self.prove()[1])
         self.assertEqual(got, {"T.test_left": ("red: AssertionError: 2 != 4", "green"), "Ends.test_ends": ("red: AssertionError: 2 != 4", "red: OSError: left open")})
-        pids = [int(x) for x in mark.read_text().split()]
-        self.assertEqual((len(pids), [p for p in pids if lock.alive(p)]), (2, []))
+        rows = [x.split() for x in mark.read_text().splitlines()]
+        self.assertEqual((len(rows), [x for x in rows if not lock.gone(f"pid {x[0]}", float(x[1]))]), (2, []))  # Windows soon gives the number of one that ended to another
 
     def test_a_copy_that_cannot_be_deleted(self):
         """The result of the run is there all the same; the copy is named, and the next one tries it again and works meanwhile."""
@@ -307,15 +323,15 @@ class Prove(Project):
         code, said = self.call(cli.main, "prove", "job")
         self.assertEqual(code, 3, said)
         run.kill(), run.wait()
-        test, left = int(mark.read_text()), [x.name for x in self.tmp.iterdir()]
+        test, wrote, left = f"pid {mark.read_text()}", mark.stat().st_mtime, [x.name for x in self.tmp.iterdir()]
         for _ in range(100 * common.WIN):  # there it ends with the command
-            time.sleep(0.1 * lock.alive(test))
-        self.assertEqual((len(left), lock.alive(test)), (1, not common.WIN))
+            time.sleep(0.1 * (not lock.gone(test, wrote)))
+        self.assertEqual((len(left), lock.gone(test, wrote)), (1, common.WIN))
         other = self.tmp / "kit-prove-0123456789ab"
         other.mkdir()
         self.assertEqual(self.call(cli.main, "prove", "job")[0], 0)
         self.assertEqual([x.name for x in self.tmp.iterdir()], [other.name])
-        self.assertFalse(lock.alive(test))
+        self.assertTrue(lock.gone(test, wrote))
         self.assertFalse((self.work / "job/prove-run.json").exists())
 
     def test_a_record_that_names_another_folder(self):

@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parent)]
 import busy_day as day  # noqa: E402
@@ -144,6 +145,23 @@ class Page(unittest.TestCase):
                 self.assertNotIn(rows[0], seen)                      # each case reads differently
                 seen.add(rows[0])
 
+    def test_the_files_to_look_at_before_a_push_are_shown_as_they_are(self):
+        """`__tests__/.env` stood there as **tests**/.env, and a key in a file's name whole."""
+        key = "ghp_" + "Zebr1aQuokka" * 3
+        warns = "LOOK FIRST: a password or key may stand in {}, and once it is out git keeps it for good. Only if it opens nothing: "
+        unread = "LOOK FIRST, whether a password or key is in it: that could not be read here (git *log* failed). "
+        asked = {"settings": {**day.SETTINGS, "ship": "request"}}
+        one = lambda: alone(job("mergeable"), tick={"mode": {"merge": "off"}}, main=day.MAIN, **asked)
+        whole = lambda: text(main={**day.MAIN, "covered": day.HEAD}, tick={**day.TICK, "mode": {"all": "live"}}, commits=lambda a, b: day.commits(a, "main" if b == day.HEAD else b), **asked)
+        for what, make, push in ("a finished job", one, "Send it: `git push"), ("all of `main`", whole, "`git push"):
+            for says, want in ((warns.format("__tests__/.env (abc1234)"), warns.format(r"\_\_tests\_\_/.env (abc1234)")), (unread, unread.replace("*", r"\*")), ("", "")):
+                with self.subTest(what, says=says), mock.patch.object(now.server, "look_first", return_value=says):
+                    self.assertIn(want + push, "".join(section(make(), "Waits")))
+            with self.subTest(what, says="a key"), mock.patch.object(now.server, "look_first", return_value=warns.format(f"{'a/' * 60}{key}.txt (abc1234)")):
+                page = "".join(section(make(), "Waits"))
+                self.assertNotIn(key, page)
+                self.assertIn(f"Only if it opens nothing: {push}", page)
+
     def test_what_is_wrong_with_the_main_version(self):
         lost, off = {"main": {**ALONE["main"], "lost": True}}, {"tick": {"mode": {}}}
         told = {"tick": {**ALONE["tick"], "stopped": {"main": {"why": "its gate was lost twice"}}}}
@@ -175,7 +193,7 @@ class Page(unittest.TestCase):
     def test_what_goes_out_by_a_request(self):
         """The line to push names the tested commit, so nothing that goes in after it was copied goes along; while the server is
         ahead there is none, and the page says what comes."""
-        line, all_ = f"`git push origin {day.HEAD[:12]}:refs/heads/ship-[\\w-]+`", {"covered": day.HEAD}
+        line, all_ = f"LOOK FIRST[^`]*`git push origin {day.HEAD[:12]}:refs/heads/ship-[\\w-]+`", {"covered": day.HEAD}  # git does not know that commit, so nobody has looked for a key in it
         for main, mode, ship, pushes, says in (
                 (all_, "live", "request", 1, "tell the coordinator"), ({}, "live", "request", 0, "once the newest job is tested too"),
                 ({**all_, "behind": True}, "live", "request", 0, "moved on and comes in first"),
@@ -244,8 +262,9 @@ class Page(unittest.TestCase):
         ended = {"busy": False, "last": "13:58", "idle": "14:00"}
         helper = day.session("x", batch=None, role=None, parent="ses_the-job_builder")
 
-        def woken(rule, clock, done=True):
-            return {"tick": {"acts": {f"{rule}:the-job:{day.HEAD}": {"at": day.at(clock), "done": done}}}}
+        def woken(rule, clock, done=True, what=None):      # the fourth word, as the tick writes it: a role, a state, why it went to the builder
+            what = what or {"start": "builder", "idle": "building", "route": "red"}[rule]
+            return {"tick": {"acts": {f"{rule}:the-job:{day.HEAD}:{what}": {"at": day.at(clock), "done": done}}}}
         both = {"batches": [job("checking", review_owed=True)]}
         cases = [  # (the sessions, more, where the job stands, what its row says, does it move)
             (s(), {}, "Moving", now.MOVING["building"], True), (s(last="13:11"), {}, "Moving", "13:11", True),
@@ -260,6 +279,8 @@ class Page(unittest.TestCase):
             ([], woken("start", "14:18"), "Moving", "14:18", True), ([], woken("start", "14:10"), "Stuck", "14:10", False), ([], woken("start", "14:18", done=False), "Stuck", "13:30", False),
             (s(**ended, failed="credit balance too low"), woken("idle", "14:18"), "Moving", "14:18", True), (s(**ended), woken("route", "14:01"), "Stuck", "14:01", False),
             (s(**ended, failed="credit balance too low"), woken("idle", "14:10"), "Stuck", "credit balance too low", False),
+            *((s(**ended), woken(rule, "14:18", what=what), "Stuck", "14:00", False) for rule, what in (("start", "reviewer"), ("idle", "checking"))),    # another role
+            ([], {**both, **woken("start", "14:18", what="reviewer")}, "Moving", "14:18", True), ([], {**both, **woken("route", "14:18")}, "Stuck", "13:30", False),
             ([day.session("the-job", "reviewer")], both, "Moving", now.CHECKING[True, True], True), (s(), both, "Stuck", "13:30", False),
         ]
         for mode in ("live", "off"):
@@ -290,6 +311,14 @@ class Page(unittest.TestCase):
                 page = alone(messages=messages, **acts("silent:ses_1:msg_1:page", at, "No reply to your message of 13:56 in Coordinator: it failed"))
                 self.assertEqual([("13:56" in r) for r in section(page, "Waits")], [True] if stays else [])
         self.assertEqual(section(alone(**acts("silent:ses_1:msg_1", day.at("14:00"), "reminded of 13:56")), "Waits"), [])
+
+    def test_two_coordinator_chats_at_work_wait_on_the_owner(self):
+        says = 'Two coordinator chats are at work. The news goes to "New"; "Old" started the-job, still open, and hears nothing'
+        page = alone(**acts("chats:ses_1:ses_2:two:page", day.at("13:00", 20), says))
+        self.assertEqual([("Two coordinator chats" in r, "Ask again" in r) for r in section(page, "Waits")], [(True, False)])
+        self.assertEqual(section(alone(**acts("chats:ses_1:ses_2:two", day.at("14:00"), says)), "Waits"), [])
+        keys = {now.waits(facts.collect(**day.facts(**{**ALONE, "batches": [], **acts("chats:ses_1:ses_2:two:page", day.at("13:00"), text)})))[0][0] for text in (says, says + " now")}
+        self.assertEqual(len(keys), 1, "other words of the same pair are no new notice")
 
     def test_a_bad_time_costs_no_row_and_no_page(self):
         cases = [(since, "13:12") for since in ("2026-12-21T13:12:00", zoned("13:12", 0), zoned("13:12", 3), zoned("13:12", -5).replace(":00-", "-"),
@@ -394,6 +423,8 @@ class Page(unittest.TestCase):
         page = alone(day.done("a", "A", "13:30", "m1"), asks=asks[:1])
         self.assertIn("without your answer: **red**", section(page, "Went on")[0])
         self.assertIn("Nothing waits on you", page)
+        said = {**asks[0], "choices": ["red", "blue"], "effects": {"red": "it stays warm.", "blue": "it turns cold"}, "holds": "none"}
+        self.assertIn("without your answer: **red** = it stays warm (A)", section(alone(day.done("a", "A", "13:30", "m1"), asks=[said]), "Went on")[0])
         rest = section(alone(day.done("a", "A", "13:30", "m1"), asks=asks, now=day.NOW + timedelta(days=9)), "The rest")
         self.assertEqual([re.findall(r"Which (\d)", r) for r in rest[:now.ROWS]], [[str(n)] for n in (8, 7, 6, 5, 4)], rest)     # the newest first
         self.assertIn("3 more", rest[now.ROWS])
@@ -416,6 +447,11 @@ class Page(unittest.TestCase):
             with self.subTest(hours):
                 at = day.NOW.replace(hour=23, minute=0) + timedelta(hours=hours)
                 self.assertEqual(head(alone(day.done("a", "A", "23:00", "m1"), now=at)), seen)
+
+    def test_a_long_folder_does_not_push_the_reason_off_the_line(self):
+        for top in "C:\\" + "a deep one\\" * 30, "/" + "a deep one/" * 90:
+            self.assertEqual(now.plain(f"the backlog cannot be read: gate: {top}.kit{top[-1]}kit.json is not valid JSON", {}),
+                             "the backlog cannot be read: gate: .kit/kit.json is not valid JSON")
 
     def test_a_dropped_job_is_named_with_its_reason(self):
         page = alone(job("closed", closed={"as": "dropped", "why": "another idea", "at": day.at("13:30")}))

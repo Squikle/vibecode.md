@@ -22,7 +22,7 @@ class Runner:
     def __init__(self, copies, lane):
         self.copies = copies
         self.homes = [Path(x).resolve() for x in (lane, common.main_checkout(), common.main_tree()) if x and Path(x).is_dir()]  # where `.venv` and `node_modules` stand
-        self.has_pytest = {}
+        self.has_pytest, self.count = {}, 0
 
     def of(self, tree, file, names):
         """{name: outcome} of the tests `names` of `file` in the copy `tree`."""
@@ -32,6 +32,11 @@ class Runner:
             text = (tree / file).read_text(encoding="utf-8", errors="replace")
             got = self.python(tree, file, names, text) if file.endswith(".py") else self.vitest(tree, file, text)
         return {name: got if isinstance(got, str) else got(name) for name in names}
+
+    def own(self, name):
+        """A file for one run. Not deleted and used again: Windows deletes none that a program holds, and one that was just ended lets go a moment later."""
+        self.count += 1
+        return self.copies.temp / f"{self.count}-{name}"
 
     # ---- Python
     def python(self, tree, file, names, text):
@@ -46,9 +51,8 @@ class Runner:
         how = "pytest" if wants and self.pytest(python) else "unittest"
         if wants and how == "unittest" and any("." not in name for name in names):
             return f"not run: pytest is not installed in {python}"
-        ask, out = self.copies.temp / "ask.json", self.copies.temp / "case.jsonl"
+        ask, out = self.own("ask.json"), self.own("case.jsonl")
         ask.write_text(json.dumps([how, str(tree / run), str(tree / file), names]), encoding="utf-8")
-        out.unlink(missing_ok=True)
         code, said = self.copies.run([python, "-X", "utf8", CASE, ask, out], tree / run, RUN_S, more)
         got, at, done = {}, None, False
         for name, word, why in map(json.loads, out.read_text(encoding="utf-8").splitlines() if out.is_file() else ()):
@@ -81,8 +85,7 @@ class Runner:
             return "not run: no vitest in node_modules"
         for d, real in folders:
             self.copies.modules(tree, d, real.resolve(), self.homes)
-        out = self.copies.temp / "vitest.json"
-        out.unlink(missing_ok=True)
+        out = self.own("vitest.json")
         rel = file[len(run) + 1:] if run else file
         code, said = self.copies.run(["node", tree / run / "node_modules/vitest/vitest.mjs", "run", rel, "--reporter=json", f"--outputFile={out}"],
                                      tree / run, RUN_S, {"NO_COLOR": "1"})

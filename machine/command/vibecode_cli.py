@@ -8,8 +8,8 @@ Usage: vibecode [--env opencode]   (the shims in bin/ run this file; Python 3.10
 - Then OpenCode (missing, when its `--version` does not run: its install line): deploys or upgrades the kit, opens the
   chat idle: no prompt goes in its command line, so nothing is spent before the owner picks the model and types the
   printed line. A project whose older kit ran in another tool: its coordinator moves here, as by `switch`.
-- A project on the new core (`.vibecode/tools/kit/manifest.json`, projects.py): OpenCode opens in `.vibecode` and nothing
-  else: no deploy, seat, handover or last session; `switch` and `status` are refused with the command that fits.
+- A project on the new core (`.vibecode/tools/kit/manifest.json`, projects.py): OpenCode opens in `.vibecode`, with the
+  coordinator's last chat (`--new`: a new one), and nothing else: no deploy, seat or handover; `switch` and `status` are refused with the command that fits.
 - Its home is machine/command/, run by bin/start.py; what it needs of the older kit (where.OLD: `deploy.py`, the pi
   setup) it says is missing once that is gone.
 - A folder with no kit (no `tools/work/kit.json` or `roles.json`): the new core goes in (setup_new.py), then OpenCode opens
@@ -165,7 +165,10 @@ def project_rows(folder: pathlib.Path) -> list:
     known = projects()
     rows = known.rows(known.core_root(folder) or folder, lambda f: known.new_core(f) or deployed(f),
                       lambda f: read_seat(f)["env"] if (f / SEAT).is_file() and not known.new_core(f) else "")
-    return [r for r in rows if r["base"] is not False or not known.core_root(r["path"])]  # no set-up row inside one
+    rows = [r for r in rows if r["base"] is not False or not known.core_root(r["path"])]  # no set-up row inside one
+    kit = os.path.realpath(HERE.parents[1])  # this clone comes last, so Enter never takes it by itself, but for who stands in it
+    inside = os.path.join(os.path.realpath(folder), "").startswith(os.path.join(kit, ""))
+    return rows if inside else sorted(rows, key=lambda r: os.path.realpath(r["path"]) == kit)
 
 
 def ask_project(rows: list, ask=input) -> pathlib.Path | None:
@@ -273,6 +276,32 @@ def ask_cli(have: dict, folder: pathlib.Path, ask=input, menus=None) -> str | No
 def deployed(folder: pathlib.Path) -> bool:
     """The kit is there: its record, or a pre-record deploy's tools/work/ (`deploy.py upgrade` names what it lacks)."""
     return (folder / "tools/work/kit.json").is_file() or (folder / "tools/work/roles.json").is_file()
+
+
+def stranger(folder: pathlib.Path, ask=input) -> int:
+    """0: a program may start in `folder`. The older kit has no wall around a project's own plug-ins and tool servers, and a file named like one of
+    its own is quickly made, so the owner is asked once before anything starts in a folder that `vibecode` never opened like this on this computer:
+    one of the new core was opened behind its wall, and a pull can take that away. The list lies in the home folder, where nothing comes with a project."""
+    known = projects()
+    try:
+        have, walled = known.listed(walled=False), known.listed()
+    except OSError:
+        have, walled = {}, {}
+    if os.path.normcase(os.path.realpath(folder)) in map(os.path.normcase, have):
+        return 0
+    if os.path.normcase(os.path.realpath(folder)) in map(os.path.normcase, walled) and known.core_home(folder) == folder:
+        print("The last start here was behind vibecode's wall, and `.vibecode` is gone now, maybe by a pull.")
+    print(f"{folder} has no wall of vibecode, and it was never opened like this on this computer: what the project brings (opencode.json, plug-ins, "
+          "tool servers, scripts) can run programs or send your chats elsewhere.")
+    try:
+        yes = ask("Is it yours, or do you trust who made it? Open it? [y/N]: ").strip().lower() in ("y", "yes")
+    except EOFError:
+        yes = False
+    if not yes:
+        print("nothing was opened", file=sys.stderr)
+        return 1
+    known.remember(folder)
+    return 0
 
 
 def deploy_cmd(folder: pathlib.Path, env: str, upgrade: bool) -> list:
@@ -394,15 +423,27 @@ def launch(env: str, folder: pathlib.Path, command: str, prompt: str = "", sessi
     return run(argv, cwd=str(folder), capture=False).returncode
 
 
-def open_core(env: str, folder: pathlib.Path) -> int:
-    """A project on the new core: the CLI as it is, in its folder. No last session: the core starts its builders and
-    reviewers as sessions of this folder, so `--continue` could open one of theirs."""
-    projects().remember(folder)
+def last_chat(home: pathlib.Path) -> str:
+    """The coordinator chat that the kit named last (`.work/kit/now.json`), or "": what it says meanwhile stands there. In a copied or a
+    moved project that file still names the chat of the folder it came from, and OpenCode would open that one."""
+    try:
+        now = json.loads((home / ".work/kit/now.json").read_text(encoding="utf-8"))
+        return now["chat"] if re.fullmatch(r"ses_\w+", now["chat"], re.A) and os.path.samefile(now["folder"], home) else ""
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def open_core(env: str, folder: pathlib.Path, new: bool = False) -> int:
+    """A project on the new core: the CLI as it is, in its folder, with the coordinator's last chat. Not by `--continue`: the core
+    starts its builders and reviewers as sessions of this folder, so it could open one of theirs."""
+    projects().remember(folder, wall=projects().new_core(folder))
     home = projects().core_home(folder)
-    print("OpenCode: idle; this project runs the new core: talk to its `coordinator` agent (Tab switches agents)"
+    chat = "" if new or env != "opencode" else last_chat(home)
+    print("OpenCode: your last coordinator chat (a new one: vibecode --new)" if chat else
+          "OpenCode: idle; this project runs the new core: talk to its `coordinator` agent (Tab switches agents)"
           if env == "opencode" else
           f"{env}: idle; this project runs the new core, whose coordinator is an OpenCode agent: a plain {env} chat")
-    return run([env, str(home)] if env == "opencode" else [env], cwd=str(home), capture=False).returncode
+    return run([env, str(home), *(["--session", chat] if chat else [])] if env == "opencode" else [env], cwd=str(home), capture=False).returncode
 
 
 def setup_chat(env: str, folder: pathlib.Path) -> tuple:
@@ -697,14 +738,20 @@ def start(folder: pathlib.Path, env_flag: str | None, ask=input, new: bool = Fal
         light = module(HERE.parent / "light/light.py")
         if light.state(folder)[0] == "ours":  # a card of `vibecode light`: the full kit's coordinator is told of it
             light.main([str(folder), "--grow"])
+        if rc := setup_new().opens(run, folder):  # an empty folder was not asked about, and settings may lie above it
+            return rc
         return open_core("opencode", folder)
     if core:  # before any look at this kit's own files: the new core wins
+        if not projects().new_core(core) and (rc := stranger(core, ask)):  # it only may be one: OpenCode opens in the project itself, with no wall
+            return rc
         new_kit = setup_new()
         if rc := new_kit.opens(run, core):  # first: all that comes now runs what lies there
             return rc
         if new_kit.unfinished(run, core) and (ref := new_kit.release(run)) and (rc := new_kit.write(run, core, ref)):
             return rc
-        return open_core(env, core)
+        return open_core(env, core, new)
+    if rc := stranger(folder, ask):  # before git, the upgrade and the chat
+        return rc
     fresh = not deployed(folder)
     if fresh:
         if rc := deploy(folder, env, upgrade=False):
@@ -862,6 +909,8 @@ def main(argv: list) -> int:
     if a.verb in ("switch", "status") and (core := projects().core_root(folder)):
         print(projects().core_says(core), file=sys.stderr)
         return 1
+    if a.verb in ("switch", "status") and deployed(folder) and (rc := stranger(folder)):
+        return rc
     if a.verb == "switch":
         if a.env == read_seat(folder)["env"]:
             print(f"the seat is {a.env} already" + ("" if (folder / SEAT).is_file() else " (the default)"))

@@ -9,6 +9,7 @@
 | `server.py`, `book.py` | what `gh` says; what is kept of each, in `.work/kit/pulls.json` |
 | `room.py` | where their commits lie: `.work/kit/pulls.git` |
 
+- **A new one says so itself where the owner turned that on:** `kit pulls hourly on --words "<their words>"`, kept in `.work/kit/pulls-hourly.json` on this computer alone. The watch then asks once an hour and tells the coordinator its number and its author ([watch](../watch/README.md)). Off by itself; `off` takes no words.
 - **GitHub only,** by the owner's own `gh`. With no `gh`, no net or no address of a server: one line, and nothing is changed.
 - **The project never has a stranger's commit before the `take`.** `look` fetches it into a bare repository of the kit's own, `.work/kit/pulls.git`. So `git show <sha>:<file>`, `merge`, `cherry-pick`, `format-patch` or `switch` on it fail in the project by themselves, and no guard needs to know them. The room reads our commits out of the project (`alternates`) and its git settings (`include`: login, address), and has no hooks. It is a copy: deleted, it is made anew.
 - **`take` alone brings it over** (`room.hand_over`), after every check, right before `kit start`.
@@ -28,4 +29,4 @@
 - **More commits after the `take`** bring it back into the list, and the job keeps to the commit it began with. While that job is at work, `take` refuses: it ends, or the owner has it dropped. Once it is merged or dropped, `take` makes the next one itself, on a word they wrote after the one before, and every check is asked anew.
 - **No message here names a way past a check.** What `kit start` advises when it fails ("another id") is cut off for that reason.
 - **`close` looks first:** a request that is closed gets nothing, and a reason that stands there already is not sent again.
-- **The tests** make a small program named `gh` (`made_gh.py`) and a folder as the server. 11 tests, 16 s to over 2 minutes, by the system.
+- **The tests** make a small program named `gh` (`made_gh.py`) and a folder as the server. 12 tests, 16 s to over 2 minutes, by the system.

@@ -1,19 +1,20 @@
 // outside: what no git rule sees. For one tool call: what would leave this machine, a secret shown, a guard's own
-// file changed in the main checkout, a file changed that says what an agent may do, a lane removed over a link, a `kit` command that is another role's, and what a
+// file changed in the main checkout, a file changed that says what an agent may do or that starts by itself, a lane removed over a link, a `kit` command that is another role's, and what a
 // role's `deny` names. It reads parsed command words (`calls.mjs`); a quoted text counts only where a shell runs it.
 // It stops slips, not intent: a script, or a program under a name nobody can read, gets through.
 import { existsSync, lstatSync, readFileSync, statSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { homedir, networkInterfaces, tmpdir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { banned, fetches } from "./bans.mjs"
 import { behind, called, dim, named, segments } from "./calls.mjs"
 import { forge, FORGES, HIS, strangers } from "./forges.mjs"
-import { base, deleteRefusal, flat, full, literals, MAYBE_CD, moved, SEP, SHELLS, words } from "./git_argv.mjs"
+import { base, deleteRefusal, flat, full, given, goes, literals, MAYBE_CD, moved, onDisk, SEP, SHELLS, TAKES_NEXT, words } from "./git_argv.mjs"
 import { inside, lanes, real } from "./lane.mjs"
+import { once, patient } from "./patient.mjs"
 import { branchOf, hostOf, mainTree, root as rootOf } from "./root.mjs"
 import { docsFolder } from "./git_guard.mjs"
-import { start } from "./starts.mjs"
+import { live, start } from "./starts.mjs"
 
 const gate = (why, fix) => `gate: ${why}; fix: ${fix}`
 
@@ -123,6 +124,8 @@ function leaves(s, val, coordinator, found) {
   if (to.some((v) => TALKS.test(v)) || (s.prog === "opencode" && (plain(s.args).slice(0, 3).some((v) => /^(run|mini|acp)$/.test(v))
     || (!/^(api|serve|service)$/.test(a) && args.some((v) => /^(--prompt(=|$)|-p$)/.test(v))))))
     return gate("this opens or writes to an OpenCode session in the owner's name", "`kit spawn <role> <batch>`; to a running one `--note \"<text>\"`")
+  if (s.prog === "opencode" && a === "service" && /^(restart|stop)$/.test(plain(s.args)[1] ?? ""))
+    return gate(`\`opencode service ${plain(s.args)[1]}\` cuts every agent on this machine and tells nobody`, "`kit restart`, the coordinator's, on the owner's words; else say in your report why it is needed")
   if (s.prog === "opencode" && a === "api") {
     const what = plain(s.args).slice(1).join(" ")
     const reads = /^get\s/i.test(what) || /^[\w.]*\.(get|list|messages?|children|status|active|context|history|diff|todo)(\s|$)/i.test(what)
@@ -139,7 +142,7 @@ const TOKEN_FILE = /(^|[\\/=@:,])((\.credentials|auth)\.json|(gh|GitHub CLI)[\\/
 const LOGIN_AT = /(((^|[\\/])(users|home)[\\/][^\\/]+|^~|^\$\{?(env:)?(home|userprofile)\}?|^%userprofile%|^[\\/]root)[\\/]\.npmrc|^([a-z]:.*|\S*)(\.ssh[\\/]id_(?!.*\.pub$)[^\\/]*|\.docker[\\/]config\.json|\.aws[\\/]credentials))$/i
 const OPENS = /^\[(system\.)?io\.file\]::(read|open|copy)\w*\( \)/i  // .NET's own way to read or copy a file
 const NAMES_IT = /^(test-path|test|\[|ls|dir|gci|get-childitem|gi|get-item|stat|chmod|icacls|ssh|ssh-add|ssh-keygen|ssh-copy-id|rm|ri|remove-item)$/
-const GIT_NAMES_IT = /^(add|rm|check-ignore)$/, GIT_TAKES = /^(-[Cc]|--(git-dir|work-tree|namespace|config-env|super-prefix))$/  // any other verb may print the file; an option whose value is the next word
+const GIT_NAMES_IT = /^(add|rm|check-ignore)$/  // any other verb may print the file
 const SECRET = /(key|token|secret|password|passwd|credential)s?$|(^|_)(pat|secret|token|password)(_|$)/i
 const COUNT = /(max|num|count|limit|budget)\w*tokens$/i  // `MAX_OUTPUT_TOKENS` is a number
 const PRINTS = /^(echo|printf|write|write-(output|host|error|warning|verbose|information)|out-host|out-file|set-content|sc|add-content|ac|tee|tee-object|set-clipboard|clip)$/
@@ -160,7 +163,7 @@ function shownName(text) {  // the first secret variable whose value stands in `
 
 function secrets(s, read, here) {
   // `scp`, `sftp` and `rsync` send what they name; only the key behind `-i`, `-F` or `-o` is for themselves
-  const verb = s.prog === "git" && s.args.find((w, k) => !/^-/.test(w.v) && !GIT_TAKES.test(s.args[k - 1]?.v ?? ""))?.v
+  const verb = s.prog === "git" && s.args.find((w, k) => !/^-/.test(w.v) && !TAKES_NEXT.has(s.args[k - 1]?.v ?? ""))?.v
   const own = (w) => s.includes(w) && (NAMES_IT.test(s.prog) || GIT_NAMES_IT.test(verb || "") || (/^(scp|sftp)$/.test(s.prog) && /^-\w*[iFo]($| |[^ ]+$)/.test(/^-/.test(w.v) ? w.v : `${s[s.indexOf(w) - 1]?.v} `)))
   const holds = (w) => [String(w.v).trim(), read(w), here && /^[\w.]+$/.test(w.v) ? join(here, w.v) : ""].some((v) => TOKEN_FILE.test(v ?? "") || (w !== s.head && !own(w) && LOGIN_AT.test(v ?? "")))
   for (const w of s) {
@@ -200,6 +203,8 @@ const WRITES = /^(set-content|sc|add-content|ac|clear-content|clc|out-file|tee|t
 const COPIES = /^(copy-item|cp|copy|cpi|xcopy|robocopy|install|ln)$/
 const MOVES = /^(move-item|mv|move|mi)$/, RENAMES = /^(rename-item|ren|rni)$/
 const NO_PATH = /^-(value|encoding|itemtype|type|filter|include|exclude|inputobject|newname)$/i
+// What pwsh does on trouble is no path either, but these words alone: bash's `tee -ia <file>` writes one.
+const TROUBLE = /^-(ea|wa|infa|erro\w*|warn\w*|info\w*|prog\w*)$/i, ANSWER = /^(silentlycontinue|ignore|continue|stop|inquire|break|suspend)$/i
 const OWN = /^(tools\/kit|\.kit|\.git\/hooks)(\/|$)|^\.git\/config$|^\.opencode\/plugins\/(git-guard|outside|key-wall|relpath-guard|nested-rules|alarm)\.js$/i
 // What says what an agent may do: OpenCode reads a change of it within seconds, so an agent could free itself. The agents and
 // the settings in every tree; a plugin, a command (its shell blocks pass no guard) or the list of `after-cut.js`
@@ -209,6 +214,23 @@ const AGENTS = /(^|[\\/])\.(opencode[\\/]+(agent|mode)s?|config[\\/]+opencode)([
 // the same for the whole machine: each folder, or the file, OpenCode reads its settings from
 const { XDG_CONFIG_HOME: XDG, OPENCODE_CONFIG_DIR: DIR, OPENCODE_CONFIG: FILE } = process.env
 const MACHINE = [join(homedir(), ".config/opencode"), join(homedir(), ".opencode"), XDG && join(XDG, "opencode"), DIR, FILE].filter(Boolean).map(real)
+// What starts by itself, with a shell, the computer or a clock: it would run later, past every guard. PowerShell's own folders, a
+// shell's settings in the home folder (also by a link, or the file such a link points at), Startup, macOS' agents, Linux' services.
+const SELF = /(^|[\\/])(documents[\\/]+(windows)?powershell|start menu[\\/]+programs[\\/]+startup|library[\\/]+launch(agents|daemons)|\.config[\\/]+(powershell|fish|autostart|systemd))([\\/]|$)/i
+const RCS = [".bashrc", ".bash_profile", ".bash_login", ".bash_logout", ".bash_aliases", ".profile", ".zshrc", ".zshenv", ".zprofile", ".zlogin", ".zlogout"]
+const same = (p) => (process.platform === "linux" ? p : p.toLowerCase())
+const PLACES = ["Documents/PowerShell", "Documents/WindowsPowerShell", "Library/LaunchAgents", ".config/powershell", ".config/fish", ".config/autostart", ".config/systemd",
+  "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup"]
+const ONEDRIVE = /^onedrive[^\\/]*[\\/]documents[\\/](windows)?powershell([\\/]|$)/i  // where Windows' own `Documents` lies once OneDrive keeps it
+// is it such a place itself: the folder, or the one file that the home folder links to under the same name (as `stow` does)
+const lives = (p) => PLACES.some((f) => inside(p, real(join(homedir(), f)))) || ONEDRIVE.test(relative(real(homedir()), p))
+  || same(real(join(homedir(), p.slice(SELF.exec(p)?.index ?? p.length)))) === same(p)
+const TEMPS = [tmpdir(), ...(process.platform === "win32" ? [] : ["/tmp"])]
+// A project whose product is such a file, or a made-up home in the temp folder: only a name. Not where the home folder lies in that tree or links to it, nor a path that comes in by a link
+const onlyNamed = (path, p, tree) => !lives(p) && [tree, ...TEMPS].some((t) => t && inside(p, real(t))
+  && (inside(path, t) || inside(path, real(t))) && !(inside(real(homedir()), real(t)) && [p, path].some((x) => inside(x, real(homedir())))) && !SELF.test(real(t)))
+const startsItself = (path, p, tree) => RCS.some((f) => same(real(join(homedir(), f))) === same(p)) || ((SELF.test(path) || SELF.test(p)) && !onlyNamed(path, p, tree))
+const itself = (what, first = "") => gate(`\`${what}\` starts by itself, with a shell, the computer or a clock, so no agent writes it`, `${first}say in your report what it should hold; or the owner asks for it in his own \`build\` chat`)
 const KITS_OWN = /^core\/(guard|roles)(\/|$)/i  // in the kit's own repository
 
 function fenced(p, first, mine) {  // where the kit lies in a project's hidden folder: a role writes in its own places, and nowhere else
@@ -217,7 +239,7 @@ function fenced(p, first, mine) {  // where the kit lies in a project's hidden f
   if (lane && inside(p, lane) && relative(lane, p)) return null
   if (inside(p, id ? join(work, id) : work) && relative(work, p)) return null
   if (!id && inside(p, join(first, docs))) return null
-  if (!inside(p, dirname(first)) && [tmpdir(), ...(process.platform === "win32" ? [] : ["/tmp"])].some((x) => inside(p, real(x)))) return null
+  if (!inside(p, dirname(first)) && TEMPS.some((x) => inside(p, real(x)))) return null
   return { soft: true, why: gate(`\`${p.replace(/\\/g, "/")}\` is not yours to write: ${id ? `${lane ? `your lane \`jobs/${id}/\`, ` : ""}\`.work/${id}/\`` : `\`.work/\`, \`${docs}/\``} and the temp folder are`,
     id ? "write it there with its full path; what lies elsewhere goes into your report" : "the project's code changes in a job, `kit start <id>`; vibecode's own files in one by `kit own <id>`") }
 }
@@ -227,7 +249,9 @@ function guardFile(path, root, mine) {  // why no agent writes `path`, or null; 
     const p = real(path), top = rootOf(p), first = hostOf(root) && mine ? real(mainTree(root)) : ""
     const else_ = () => first ? fenced(p, first, mine) : null
     if (MACHINE.some((d) => !isAbsolute(relative(d, p)) && !relative(d, p).startsWith(".."))) return { why: rights(p), soft: true }
-    if (!top || relative(real(mainTree(top)), real(mainTree(root))) !== "") return else_()
+    const own = top && relative(real(mainTree(top)), real(mainTree(root))) === ""
+    if (startsItself(path, p, own && top)) return { why: itself(p.replace(/\\/g, "/")), soft: true, self: true }
+    if (!own) return else_()
     const rel = relative(top, p).replace(/\\/g, "/"), lane = relative(top, real(root)) !== "" && branchOf(top) !== "main"
     if (/^\.work\/kit(\/|$)/i.test(rel)) return { why: gate("`.work/kit/` holds the kit's own records, so no role writes there", "the `kit` command they belong to") }
     // the older place too: `kit gate take-over` makes that file the one that counts
@@ -235,7 +259,7 @@ function guardFile(path, root, mine) {  // why no agent writes `path`, or null; 
       "the owner asks for it in his own `build` chat, or writes it himself") }
     if (!lane && (OWN.test(rel) || (KITS_OWN.test(rel) && existsSync(join(top, "core", "VERSION")))))
       return { why: gate(`\`${rel}\` is a guard's own file, and this is the main checkout`, /^\.git\//i.test(rel)
-        ? "the owner changes it in a terminal" : `change it in a lane: \`kit ${first ? "own" : "start"} <id>\`; its review is \`fixed\``) }
+        ? "let it stand, and say in your answer what is wrong with it" : `change it in a lane: \`kit ${first ? "own" : "start"} <id>\`; its review is \`fixed\``) }
     return RIGHTS.test(rel) || (!lane && RUNS.test(rel)) ? { why: rights(rel), soft: true } : else_()
   } catch (x) {
     if (hostOf(root) && mine) throw x  // the call is refused then: a wall that breaks stays shut
@@ -257,7 +281,12 @@ function netFiles(s) {  // `[IO.File]::WriteAllText(<path>, ..)`: its path; both
 
 // a path that says what an agent may do, as it stands in a word: what a target nobody can read may come from
 const NAMES = /(^|[\\/=])\.opencode([\\/]+((agent|mode)s?([\\/]|$)|opencode\.jsonc?$)|[\\/]*$)|(^|[\\/=])opencode\.jsonc?$|\.config[\\/]+opencode([\\/]|$)|\bOPENCODE_CONFIG(_DIR)?\b|\bXDG_CONFIG_HOME\b/i
-const speaks = (v) => String(v).split(",").some((p) => NAMES.test(p)) && (!/\s/.test(v) || /^([a-z]:[\\/]|[~.$/])[^\n;|]*$/i.test(v))
+// the same of what starts by itself; `[Environment]::GetFolderPath('Startup')` is the word before its bracket and the one in it
+const NAMES_SELF = new RegExp(`(^|[\\\\/=])(${RCS.map((f) => `\\${f}`).join("|")})$|${SELF.source}`, "i"), STARTUP = (w) => /getfolderpath\([^)]*startup/i.test(w.v) || /getfolderpath\( \)/i.test(w.v) && (w.inner ?? []).flat().some((x) => /startup$/i.test(x.v ?? ""))
+const MY_PROFILE = /\$\{?(?:global:)?profile\b/i  // pwsh's own; where it lies is not asked, so a write to it cannot be read, and is refused
+const speaks = (v) => String(v).split(",").some((p) => NAMES.test(p) || NAMES_SELF.test(p)) && (!/\s/.test(v) || /^([a-z]:[\\/]|[~.$/])[^\n;|]*$/i.test(v))
+// a path of Git Bash on this computer (`on`: the call runs on another, or in a box), and nobody here can tell which folder it is; `\x` and `\\host\x` are Windows' own, `/tmp/x` and `/dev/x` hold none of these files
+const strange = (p) => onDisk(p) === null && /^\/(?!\/[^\\/])/.test(p) && (!/^\/(tmp|dev)([\\/]|$)/.test(p) || /[\\/]\.\.([\\/]|$)/.test(p))
 const CDS = /^(cd|chdir|sl|set-location|pushd|push-location)$/
 const home = (p) => p.replace(/^~(?=[\\/]|$)/, () => homedir())
 
@@ -266,9 +295,10 @@ function reader() {
   // environment, `Join-Path` and what the calls before it assigned; null when it cannot be told: then `from` says whether
   // it comes from such a path, and `start` how far it can be read. `dir`: the folder the call runs in, or null
   const got = Object.create(null), bad = Object.create(null), begun = Object.create(null)
-  let pipe = false, last = null, was = false
+  let pipe = false, last = null, was = false, turn = 0
+  const kept = []  // the same three of the text that a call from a variable (`behind`) stands between
   const REF = /\$\{((?:env:)?\w+)\}|\$(?:(?:script|global|local|private):)?((?:env:)?\w+)/gi
-  const from = (w) => speaks(w.v) || (w.inner ?? []).flat().some((x) => x !== SEP && from(x))
+  const from = (w) => speaks(w.v) || STARTUP(w) || (!!w.vars && !("profile" in got) && MY_PROFILE.test(w.v)) || (w.inner ?? []).flat().some((x) => x !== SEP && from(x))
     || (!!w.vars && [...String(w.v).matchAll(REF)].some((m) => { const n = (m[1] ?? m[2]).toLowerCase(); return /^(_|psitem)$/.test(n) ? pipe : !!bad[n] }))
   const known = (name, dir) => {
     const n = name.toLowerCase(), env = n.replace(/^env:/, "")
@@ -308,6 +338,11 @@ function reader() {
     return lost || /\$|\( \)|`/.test(out) ? null : home(out)
   }
   const assign = (s, dir) => {
+    if ((s.turn ?? 0) !== turn) {
+      kept[turn] = [pipe, last, was];
+      [pipe, last, was] = (s.turn ?? 0) < turn ? kept[s.turn ?? 0] ?? [false, null, false] : [false, null, false]
+      turn = s.turn ?? 0
+    }
     if (s.length) {  // `$_` comes from the call before the `|`
       const gap = last?.text === s.text ? s.text.slice(Math.max(...last.map((w) => w.e ?? 0)), s[0].s ?? 0) : ""
       pipe = /(^|[^|])\|([^|]|$)/.test(gap) ? was : pipe && s.depth > 0
@@ -322,7 +357,7 @@ function reader() {
     if (!one || (!one[2] && !(String(ws[0].v).startsWith("$") && /^[-+*/?]*=/.test(ws[1]?.v ?? "")))) return
     const [op, rest, more] = one[2] ? [one[2], one[3], ws.slice(1)] : [...(/^([-+*/?]*=)(.*)$/s.exec(ws[1].v)).slice(1), ws.slice(2)]
     const name = one[1].toLowerCase(), given = [...(rest ? [{ ...(one[2] ? ws[0] : ws[1]), v: rest }] : []), ...more], value = op === "=" ? said(given, dir) : null
-    const comes = s.some((w) => from(w)), both = s.depth && name in got && got[name] !== value  // in a block: it may not have run
+    const comes = [...given, ...s.filter((w) => w !== ws[0])].some((w) => from(w)), both = s.depth && name in got && got[name] !== value  // in a block: it may not have run
     begun[name] = op === "=" && value === null && !(s.depth && name in got && bad[name]) ? begin(given, dir) : ""
     got[name] = both ? null : value, bad[name] = comes || (both && !!bad[name])
   }
@@ -330,8 +365,10 @@ function reader() {
 }
 
 function targets(s) {  // the words a call writes to
-  const to = [...(s.to ?? []), ...s.flatMap((w) => w.to ?? []), ...netFiles(s)]
-  const paths = s.args.filter((w, k, a) => (w.q || !/^-/.test(w.v)) && !NO_PATH.test(a[k - 1]?.v ?? ""))
+  // pwsh's `-Path:<file>`, in one word
+  const glued = (...names) => s.args.flatMap((w) => { const [, p, v] = /^(-[a-z]+):(.+)$/is.exec(w.v) ?? []; return p && names.some((n) => isParam(p, n, 2)) ? [{ ...w, v }] : [] })
+  const to = [...(s.to ?? []), ...s.flatMap((w) => w.to ?? []), ...netFiles(s), ...(WRITES.test(s.prog) ? glued("path", "literalpath", "filepath", "destination") : COPIES.test(s.prog) ? glued("destination") : [])]
+  const paths = s.args.filter((w, k, a) => (w.q || !/^-/.test(w.v)) && !NO_PATH.test(a[k - 1]?.v ?? "") && !(ANSWER.test(w.v) && TROUBLE.test(a[k - 1]?.v ?? "")))
   if (/^(set-content|sc|add-content|ac)$/.test(s.prog))  // the word after the path is what it writes
     return [...to, ...paths.filter((w, k) => !k || /,$/.test(paths[k - 1].v) || /^-(p|lit)/i.test(s.args[s.args.indexOf(w) - 1]?.v ?? ""))]
   if (WRITES.test(s.prog) || (/^(sed|perl)$/.test(s.prog) && s.args.some((w) => /^(-\w*i|--in-place)/.test(w.v)))) return [...to, ...paths]
@@ -346,8 +383,8 @@ function arrives(s, dirs, read, val, root) {  // why this `git fetch`, `pull` or
   const args = s.args.map((w) => flat((dim(w) ? read(w) : null) ?? String(w.v)))
   for (let i = 0; args[i]?.startsWith("-"); i++) {
     if (/^--(git-dir|work-tree)/.test(args[i])) dirs = null
-    if (args[i] === "-C" && dirs) { const f = val(s.args[i + 1]); dirs = f ? [...dirs, f] : null }
-    if (/^(-C|-c|--git-dir|--work-tree|--namespace|--config-env)$/.test(args[i])) i++
+    if (args[i] === "-C" && dirs) { const f = val(s.args[i + 1]); dirs = f ? goes(dirs, f) : null }
+    if (TAKES_NEXT.has(args[i])) i++
   }
   const here = dirs && resolve(...dirs), main = real(mainTree(root)), top = (at) => { try { return rootOf(at) && real(mainTree(rootOf(at))) } catch { return "" } }
   let noted = null
@@ -365,8 +402,8 @@ function arrives(s, dirs, read, val, root) {  // why this `git fetch`, `pull` or
 function linked(s, dirs, val, kitFile) {  // `git worktree remove <tree>` while one of the project's links stands in it
   let i = 0
   for (; s.args[i] && flat(s.args[i].v).startsWith("-"); i++) {
-    if (!/^(-C|-c|--git-dir|--work-tree|--namespace)$/.test(flat(s.args[i].v))) continue
-    if (s.args[i].v === "-C" && dirs) { const f = val(s.args[i + 1]); dirs = f ? [...dirs, f] : null }
+    if (!TAKES_NEXT.has(flat(s.args[i].v))) continue
+    if (s.args[i].v === "-C" && dirs) { const f = val(s.args[i + 1]); dirs = f ? goes(dirs, f) : null }
     i++
   }
   const [sub, verb, ...rest] = s.args.slice(i)
@@ -413,20 +450,36 @@ function unseen(s, read, here) {  // a text in code, or a .NET delete whose file
   return ""
 }
 
-function fetched(s, read, kitFile) {  // `npx <tool>`, where the project's `.kit/kit.json` lists the tools it may run (`npx_tools`)
-  const own = s.slice(0, s.length - s.args.length).map((w) => String(read(w) ?? w.v)), at = own.findIndex((v) => FETCH.test(called(v)))
-  if (at < 0) return ""
+function fetched(s, read, kitFile) {  // `npx <tool>` and its like: what fetches a program and runs it. `npx_tools` in `.kit/kit.json`: the only ones the project lets run
+  const own = s.slice(0, s.length - s.args.length).map((w) => String(read(w) ?? w.v)), all = own.flatMap((v, i) => FETCH.test(called(v)) ? [i] : [])  // `uv run npx a` has two
+  if (!all.length) return ""
   let tools
   try { tools = JSON.parse(readFileSync(kitFile, "utf8")).npx_tools } catch (x) {
     if (x.code !== "ENOENT") return gate(`${kitFile} could not be read, so the tools \`npx\` may run are not known`, "the owner puts it right")
   }
-  if (tools === undefined) return ""
-  const list = Array.isArray(tools) && tools.every((x) => typeof x === "string") ? tools : []
-  const why = fetches([...own.slice(at), ...s.args.map((w) => String(read(w) ?? w.v))], list)
-  return why && gate(why, list.length ? `\`npx --no <tool>\` with one of ${list.map((x) => `\`${x}\``).join(", ")}; a new one goes into \`npx_tools\` in \`.kit/kit.json\`, in a lane`
+  const list = tools === undefined ? null : Array.isArray(tools) && tools.every((x) => typeof x === "string") ? tools : []
+  const rest = s.args.map((w) => String(read(w) ?? w.v)), [at, why] = all.map((i) => [i, fetches([...own.slice(i), ...rest], list)]).find((x) => x[1]) ?? []
+  if (!why) return ""
+  if (/^`\w+ create`/.test(why)) return gate(why, "the owner starts it in their own chat, or a lane writes the files")
+  if (/^(uvx?|pipx|deno|go|dotnet|dnx)$/.test(called(own[at]))) return gate(why, "a lane puts the tool into the project's own dependencies; then `uv run <tool>`, or its own command, runs it")
+  return gate(why, !list ? "`npx --no <tool>` runs one that is installed; one that is missing goes into the project's own dependencies first, in a lane" : list.length ? `\`npx --no <tool>\` with one of ${list.map((x) => `\`${x}\``).join(", ")}; a new one goes into \`npx_tools\` in \`.kit/kit.json\`, in a lane`
     : "`npx_tools` in `.kit/kit.json` is a list of names, and holds none")
 }
-const FETCH = /^(npx|pnpx|bunx|npm|pnpm|yarn|bun)$/
+const FETCH = /^(npx|pnpx|bunx|npm|pnpm|yarn|bun|uvx?|pipx|deno|go|dotnet|dnx)$/
+
+const RUN_KEY = /currentversion[\\/]+(policies[\\/]+explorer[\\/]+)?run(once(ex)?)?([\\/]|$)/i  // Windows' registry: what starts with the user
+
+function timed(s, read, lead) {  // why this call sets what starts by itself, or "". The kit's own timer lives in OpenCode and needs none of these
+  const args = s.args.map((w) => String((dim(w) ? read(w) : null) ?? w.v)), has = (x) => args.some((v) => x.test(v)), first = args.find((v) => !/^-/.test(v)) ?? ""
+  const sets = s.prog === "schtasks" ? has(/^[-/]{1,2}(create|change)$/i)
+    : s.prog === "crontab" ? !has(/^-\w*l$/)  // `crontab <file>`, `-`, or nothing: from what is piped in
+    : s.prog === "launchctl" ? /^(load|bootstrap|submit|enable)$/i.test(first)
+    : s.prog === "systemctl" ? /^(enable|link|edit)$/i.test(first)
+    : s.prog === "reg" ? /^add$/i.test(first) && has(RUN_KEY)
+    : /^((new|set)-item(property)?|ni|si|sp)$/.test(s.prog) ? has(RUN_KEY)
+    : [s.prog, s.head?.v ?? ""].some((v) => /(^|\\)((register|set)-scheduledtask|register-scheduledjob)$/i.test(v))  // `ScheduledTasks\Register-..` too
+  return sets ? itself([s.prog, ...args].join(" ").slice(0, 80), lead) : ""
+}
 
 // --- the kit's commands, and a role's own `deny` --------------------------------------------------------------------
 
@@ -464,7 +517,7 @@ function looksOnly(s, may, args, read) {  // a role with a list of the `kit` com
   const [a = "-", b] = args ?? [], list = may.map((c) => `\`kit ${c}\``).join(", "), dark = args ? "" : unread(s, read)
   if (dark) return gate(`what \`${dark}\` runs cannot be read here, and this role only looks (${list})`, "write the program and its path out")
   return a.startsWith("-") || may.includes(a) || may.includes(`${a} ${b}`) ? ""
-    : gate(`\`kit ${a}\`: this role only looks (${list})`, "name the command in your answer: the owner or the coordinator runs it")
+    : gate(`\`kit ${a}\`: this role only looks (${list})`, "name the command in your answer: the coordinator runs it")
 }
 
 // A role that edits nothing and has such a list reads much, and what it reads may fool it into sending that out. So its shell runs these
@@ -487,10 +540,10 @@ function readsOnly(text, cwd, root) {
 
 const flagged = (args, name) => args.some((v) => v.length > 3 && name.startsWith(v.split("=")[0]))
 // the coordinator's alone, and those that one more role may run; also commands that a later part of the kit brings
-const ALONE = new Set(["drop", "owner", "deploy", "move", "spawn", "send", "tell", "restart", "gate ship", "ask done", "tick mode", "tick resume", "pulls take",
+const ALONE = new Set(["backup", "drop", "owner", "deploy", "move", "spawn", "send", "tell", "restart", "gate ship", "ask done", "tick mode", "tick resume", "pulls take",
   "pulls close", "rounds done", "jobs add", "jobs drop", "command add", "watch quiet", "roles depth", "night"])
 const ALSO = { "plan word": ["product"], "plan split": ["architect"], "plan answer": ["architect"], "plan freeze": ["architect"], decide: ["product", "architect"] }
-const FLAGS = [["merge", "", "--unreviewed"], ["merge", "", "--unread"], ["level", "", "--lower"], ["profile", "machine", "--scope"]]
+const FLAGS = [["merge", "", "--unreviewed"], ["merge", "", "--unread"], ["merge", "", "--words"], ["level", "", "--lower"], ["profile", "machine", "--scope"]]
 const SECOND = new Set([...ALONE, ...Object.keys(ALSO), "roles start", "plan checked"].filter((x) => x.includes(" ")))
 const ON_WORDS = new Set(["restart", "pulls take", "pulls close", "jobs add", "jobs drop", "command add", "profile machine --scope", "gate ship"])
 
@@ -513,7 +566,8 @@ function kitCommand(args, agent, role) {
     return me === who ? "" : gate(`\`kit plan checked${who === "architect" ? " --architect" : ""}\` is for \`${who}\` alone`, `start \`${who}\` for this pass`)
   }
   if (a === "gate" && args.includes("take-over") && args.includes("--yes")) return gate("`kit gate take-over --yes` says to which computers this code goes, so no agent runs it",
-    "show the owner what `kit gate take-over` prints: the owner runs it in a terminal, or asks for it in the `build` chat")
+    "show the owner all that `kit gate take-over` prints. Is it theirs, they say in their own `build` chat: " +
+    `run ${process.platform === "win32" ? "python" : "python3"} -I -X utf8 tools/kit/kit.py gate take-over --yes`)
   const his = listed(args), also = ALSO[his] ?? []
   return his && me !== "coordinator" && !also.includes(me) ? gate(`\`kit ${his}\` is the coordinator's${also.length ? `, or for ${also.map((x) => `\`${x}\``).join(", ")}` : ""}`,
     "say in your report what it should do, or `kit ask`") : ""
@@ -521,8 +575,10 @@ function kitCommand(args, agent, role) {
 
 function asTheOwner(args) {  // without his words such a call counts as typed at his own keyboard, and an agent's shell can look like one
   if (!args?.length || args.some((v) => /^--(help|words)(=|$)/.test(v))) return ""
+  if (args[0] === "restart" && args.length === 2 && /^--(dry|off)$/.test(args[1])) return ""  // it names what it would cut, or calls one off
   if (ON_WORDS.has(listed(args))) return gate(`\`kit ${listed(args)}\` needs the owner's own words`, "`--words \"<their words>\"`, letter by letter from a message of theirs; else ask them")
-  if (!/^(owner|menu)$/.test(args[0])) return ""
+  if (!/^(owner|menu)$/.test(args[0]) || (args[1] === "yes" && args.length === 4 && /^live\./.test(args[2]) && args[3] === "--drop")) return ""  // to take a yes back asks for no words
+  if (args[1] === "model") return gate("`kit owner model` says where this project's code goes, so it takes no words and no chat runs it", "give the owner that line, to type in a terminal in the folder of the kit")
   return gate(`\`kit ${args[0]}\` without \`--words\` counts as typed by the owner himself`, "`kit owner set <key> <value> --words \"<his words>\"`")
 }
 
@@ -536,13 +592,17 @@ function denied(s, deny, read) {  // a role's `{"shell": "npm ci", "why": ...}`:
 
 // --- one tool call --------------------------------------------------------------------------------------------------
 
-async function shell(command, role, agent, { root, kit, mine }, cwd, chat) {
+// What makes a line another one than it looks: bash and PowerShell cut it in two different ways there, this computer runs a part of it first, or `ssh` or `docker` is given another sense
+const ODD = /[^\t\n\x20-\x7e]|[`^$#]|\\(?![\w.])|<[<(]|>\(|@["'(]|\(\s*\)|\b(alias|function)\b|\bdocker[_\s]+(host|context|config)\b|--%/i
+const PLAINLY = "for a machine that the owner let you set up: one plain line, `ssh <machine> <command>` or `docker exec <box> <command>`, with no `$`, backtick or `#`, and of ssh's options only `-i -p -l -t -T`. Else "
+
+async function shell(command, role, agent, { root, kit, mine, starts }, cwd, chat) {
   const text = String(command ?? ""), val = literals(text), stack = []
   let dirs = MAYBE_CD.test(text) ? null : [cwd]
   const vars = reader()
-  let lost = false  // the folder the call runs in is not known, and comes from such a path
-  const open = (w, v, here) => {  // may a target that cannot be read be one of these files
-    if (v !== null) return speaks(v) || lost
+  let late = "", lost = false  // the folder the call runs in is not known, and comes from such a path
+  const open = (w, v, here, far) => {  // may a target that cannot be read be one of these files
+    if (v !== null) return speaks(v) || lost || (!far && strange(v))
     const p = full(vars.start(w, here), val), at = p?.[0] && (p[1] || here) ? resolve(here ?? "", p[0], /[\\/]$/.test(p[0]) ? "." : "..") : ""
     if (at && !guardFile(at, root, mine) && rootOf(at) !== at && !MACHINE.some((d) => !isAbsolute(relative(at, d)) && !relative(at, d).startsWith(".."))) return false
     return vars.from(w)
@@ -552,6 +612,11 @@ async function shell(command, role, agent, { root, kit, mine }, cwd, chat) {
     const hit = at && guardFile(at, root, mine)
     return hit && !(hit.soft && basename(at) === ".opencode") ? hit : null
   }
+  const asked = {}, own = () => Object.values(networkInterfaces()).flat().map((x) => x.address)
+  const lets = async (s, why, plain) => {  // `why`, the refusal of what starts by itself, or "" on a machine that the owner let the coordinator set up
+    if (!why || agent !== "coordinator" || role.broken || s.on == null || own().includes(s.on)) return why
+    return !s.on || ODD.test(text.replace(/\r\n/g, "\n")) ? plain : asked[s.on] ??= await live(s.on, root, starts)
+  }
   const all = segments(text)
   for (let k = 0; k < all.length; k++) {
     const s = all[k], here = dirs && resolve(...dirs)
@@ -560,33 +625,35 @@ async function shell(command, role, agent, { root, kit, mine }, cwd, chat) {
     // into a folder: the file it makes there has its source's name; a rename: the new name, beside the old one
     const names = COPIES.test(s.prog) || MOVES.test(s.prog) || RENAMES.test(s.prog) ? plain(s.args).map((v) => basename(flat(v))) : []
     for (const w of targets(s)) {  // a target nobody can read passes, as `kit status` names a changed guard in the next tick; an agent's file is not
-      const v = vars.read(w, here), f = full(v ?? String(w.v), val), at = f && (f[1] || dirs) ? (f[1] ? f[0] : resolve(...dirs, f[0])) : ""
+      const v = vars.read(w, here), f = full(v ?? String(w.v), val), at = f && (f[1] || dirs) && (s.on != null || !strange(v ?? "")) ? (f[1] ? f[0] : resolve(...dirs, f[0])) : ""
       const into = at && RENAMES.test(s.prog) ? names.map((n) => resolve(at, "..", n)) : at && names.length && existsSync(at) && statSync(at).isDirectory() ? names.map((n) => join(at, n)) : []
-      const hit = at ? [at, ...into].map((p) => guardFile(p, root, mine)).find(Boolean)
-        : (v === null && folder(w, here)) || (open(w, v, here) ? { why: rights(String(w.v).slice(0, 80), "write the full path out if it is another file: this one cannot be read here; "), soft: true } : null)
-      if (hit && !(hit.soft && await chat())) return hit.why
+      const hit = await patient(() => at ? [at, ...into].map((p) => guardFile(p, root, mine)).find(Boolean)
+        : (v === null && folder(w, here)) || (open(w, v, here, s.on != null) ? { why: ([text, ...text.split(/[\s'",;()]+/)].some((x) => NAMES_SELF.test(x)) || /getfolderpath/i.test(text) || MY_PROFILE.test(text) ? itself : rights)(String(w.v).slice(0, 80), "write the full path out if it is another file: this one cannot be read here; "), soft: true } : null))
+      const why = hit && (hit.self ? await lets(s, hit.why, hit.why.replace("; fix: ", `; fix: ${PLAINLY}`)) : hit.why)
+      if (why && !(hit.soft && await chat())) return why
     }
     const read = (w) => vars.read(w, here), args = kitCall(s, read)
     const found = forges(s, read)
     const always = secrets(s, read, here) || (found?.login ? gate(found.why, found.fix) : "") || (s.prog === "git" && !s.far ? linked(s, dirs, val, kit) : "") || looksOnly(s, role.kit, args, read) || asTheOwner(args) || denied(s, role.deny ?? [], read) || unseen(s, read, here)
     if (always) return always
     const theirs = s.prog === "git" && !s.far ? arrives(s, dirs, read, val, root) : null
-    const others = (theirs ? gate(theirs.why, theirs.fix) : "") || leaves(s, val, agent === "coordinator" && !role.broken, found) || fetched(s, read, kit) || kitCommand(args, agent, role)
+    const others = (theirs ? gate(theirs.why, theirs.fix) : "") || await lets(s, timed(s, read), timed(s, read, PLAINLY)) || leaves(s, val, agent === "coordinator" && !role.broken, found) || kitCommand(args, agent, role)
     if (others && !(await chat())) return others  // the owner's own chat (his yes, 2026-12-22): none of these there
+    late ||= fetched(s, read, kit)  // said last: what the fetched program would do may be worse, as in `uv run --with twine hf upload`
     if (!s.length) continue
     const into = CDS.test(s.prog) ? s.args.find((w) => w.q || !/^-/.test(w.v)) : null, to = here && into && !s.depth ? vars.read(into, here) : null
-    if (into) lost = to === null && vars.from(into)
-    const next = moved(s, dirs, stack, val)
-    dirs = to ? [here, to] : next
+    const next = moved(s, dirs, stack, val), at = to ? goes([here], to) : null
+    if (into) lost = to ? (s.on == null && strange(to)) || (!at && !/^[\\/]/.test(to)) : to === null && (vars.from(into) || (lost && !isAbsolute(String(into.v))))
+    dirs = !to ? next : lost ? null : at ?? [here, to]
   }
-  return ""
+  return late && !(await chat()) ? late : ""
 }
 
 // what the tool `grep` may not print: a login file by its name or place, or a `.env`, as the agent files' `read` rules name it; in `.ssh` all but what holds no key
-const LOGIN_FILE = /(^|[\\/])((\.credentials|auth)\.json|(gh|GitHub CLI)[\\/]hosts\.yml|glab-cli[\\/]config\.yml|\.git-credentials|[._]netrc|\.pypirc|\.pgpass|\.docker[\\/]config\.json|\.kube[\\/]config|\.aws[\\/]credentials|\.ssh([\\/](?!(config|known_hosts[^\\/]*|authorized_keys|[^\\/]*\.pub)$).*)?|(users|home)[\\/][^\\/]+[\\/]\.npmrc|root[\\/]\.npmrc|[^\\/]*\.env(\.(?!example$)[^\\/]*)?)$/i
+const LOGIN_FILE = /(^|[\\/])((\.credentials|auth)\.json|(gh|GitHub CLI)[\\/]hosts\.yml|glab-cli[\\/]config\.yml|\.git-credentials|[._]netrc|\.pypirc|\.pgpass|\.docker[\\/]config\.json|\.kube[\\/]config|\.aws[\\/]credentials|\.ssh([\\/](?!(config|known_hosts[^\\/]*|authorized_keys|[^\\/]*\.pub)$).*)?|(users|home)[\\/][^\\/]+[\\/]\.npmrc|root[\\/]\.npmrc|[^\\/]*\.env(\.(?!example$)[^\\/]*)?|opencode[\\/]opencode[^\\/]*\.jsonc?[^\\/]*|\.config[\\/]opencode[\\/]config\.jsonc?[^\\/]*|opencode\.jsonc?[._~-][^\\/]+)$/i
 // where logins lie, from the home folder: a search in a folder above one prints it
 const LOGINS = [".ssh/id", ".npmrc", ".docker/config.json", ".kube/config", ".aws/credentials", ".netrc", ".pypirc", ".pgpass", ".git-credentials", ".config/gh/hosts.yml", ".config/glab-cli/config.yml",
-  ".claude/.credentials.json", ".codex/auth.json", ".pi/agent/auth.json", ".local/share/opencode/auth.json", "AppData/Roaming/GitHub CLI/hosts.yml"]
+  ".claude/.credentials.json", ".codex/auth.json", ".pi/agent/auth.json", ".local/share/opencode/auth.json", ".config/opencode/opencode.jsonc", "AppData/Roaming/GitHub CLI/hosts.yml"]
 // an `include` that names only files that are none: plain letters and `*`, one ending or `{ts,tsx}`; `!*.md` searches all the others
 const NOT_LOGINS = /^[\w.*?/\\-]*\.(?:(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml)|\{(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml)(,(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml))*\})$/i
 // what a `*` may stand for. Names, no rule "`.env.` and anything": `*.ts` takes in a `.env.ts` too, and `*.test.*` a `.env.test.local`
@@ -624,8 +691,7 @@ function places(dir, path) {  // what a typed path opens: as it stands and as a 
   // each with its real path (a link, a short name, `\\?\`)
   const typed = String(path ?? ".")
   let as = typed.replace(/\s/g, " ").replace(/^@/, "")
-  if (process.platform === "win32") as = as.replace(/^[\\/](?:(?:mnt|cygdrive)[\\/])?([a-z])(?=[\\/]|$)/i, "$1:/")
-  as = /^file:\/\//i.test(as) ? fileURLToPath(as) : as.replace(/^~(?=[\\/]|$)/, () => homedir())
+  as = /^file:\/\//i.test(as) ? fileURLToPath(as) : given(as).replace(/^~(?=[\\/]|$)/, () => homedir())
   return [typed, as].map((p) => disk(resolve(dir, p))).flatMap((p) => [p, disk(real(p))])
 }
 
@@ -651,11 +717,10 @@ export async function judge(table, at, { tool, agent, input, session, dir, chat 
   const own = async () => !!role.chat && !!(await chat())
   const far = role.looks ? farOff(tool, input ?? {}) : ""
   if (far) return far
-  let known
-  const mine = () => (known ??= { docs: docsFolder(settings(at.kit)), ...lanes({ root: at.root, role: role.base ?? agent, ownLane: role.ownLane, session }) })
+  const mine = once(() => ({ docs: docsFolder(settings(at.kit)), ...lanes({ root: at.root, role: role.base ?? agent, ownLane: role.ownLane, session }) }))
   try {
     if (tool === "shell" || tool === "bash") {
-      const cwd = resolve(await dir(), input.workdir ?? ".")
+      const cwd = resolve(await dir(), given(input.workdir ?? "."))
       return (role.looks && readsOnly(String(input.command ?? ""), cwd, at.root)) || await shell(input.command, role, agent, { ...at, mine }, cwd, own)
     }
     if (tool === "subagent" || tool === "task")
@@ -668,7 +733,8 @@ export async function judge(table, at, { tool, agent, input, session, dir, chat 
     if (["edit", "write", "multiedit", "patch", "apply_patch"].includes(tool)) {
       const files = [input.path, input.filePath, ...patched(input.patchText ?? input.patch)].filter(Boolean)
       for (const f of files) {
-        const hit = guardFile(resolve(await dir(), home(String(f))), at.root, mine)  // OpenCode takes `~/` for the home folder
+        const path = resolve(await dir(), given(home(String(f))))  // OpenCode takes `~/` for the home folder, and `/c/` for a drive
+        const hit = await patient(() => guardFile(path, at.root, mine))
         if (hit && !(hit.soft && await own())) return hit.why
       }
     }

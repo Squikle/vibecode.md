@@ -13,7 +13,7 @@ export const PARTS = () => {
   const alphas = new Map(), alpha = (e) => { if (!e || e.nodeType !== 1) return 1; let a = alphas.get(e); if (a === undefined) alphas.set(e, a = +css(e).opacity * alpha(e.parentElement)); return a; };
   const clear = (color) => /^transparent$|^rgba\(.*, 0(\.0\d*)?\)$|\/ 0(\.0\d*)?\)$/.test(color);
   const ground = (e) => /^(IMG|VIDEO|CANVAS)$/.test(e.tagName) || css(e).backgroundImage !== "none" || !clear(css(e).backgroundColor);
-  const solid = (e) => { const c = css(e), m = /^rgba\([^)]*, ([\d.]+)\)$|\/ ([\d.]+)\)$/.exec(c.backgroundColor); return /^(IMG|VIDEO|CANVAS)$/.test(e.tagName) || c.backgroundImage !== "none" || (!clear(c.backgroundColor) && (!m || +(m[1] ?? m[2]) >= 0.9)); };
+  const solid = (e) => window.__see.solid(e, css);
   const framed = (e) => ground(e) || css(e).boxShadow !== "none" || (parseFloat(css(e).borderTopWidth) > 0 && !clear(css(e).borderTopColor)) || (css(e).outlineStyle !== "none" && parseFloat(css(e).outlineWidth) > 0);
   const { name, value, there } = window.__see;
   const words = (e) => (e.getAttribute("aria-label") || e.textContent || e.placeholder || "").trim().replace(/\s+/g, " ").slice(0, 28);

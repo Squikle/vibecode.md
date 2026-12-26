@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import common
+import selftest
 from engine import opencode
 from find import chats, cli, files, index, mask
 
@@ -140,6 +141,8 @@ class Sources(World):
                 ("ses_gone", lane, None, True), ("ses_home", self.top, "ses_a", True),
                 ("ses_other", self.other, None, False), ("ses_otherchild", self.other, "ses_a", False),
                 ("ses_nowhere", self.top, None, False), ("ses_lost", self.top / "old-wt" / "x", "ses_a", False))
+        if not (loose := selftest.loose(self.top)):  # then these stand in another project, the one around the temp folder
+            rows = [x for x in rows if x[0] not in ("ses_home", "ses_nowhere", "ses_lost")]
         for sid, folder, parent, _ in rows:
             self.session(sid, folder, parent)
             self.say(sid, "assistant", f"narwhal {sid}")
@@ -147,7 +150,7 @@ class Sources(World):
         for sid, _, _, ours in rows:
             with self.subTest(sid):
                 self.assertEqual(f'" {sid} |' in got, ours)
-        self.assertIn("left out: 1 child chat ", got)
+        self.assertEqual("left out: 1 child chat " in got, loose, got)
 
     def test_docs_and_reports_name_their_line(self):
         self.put(self.main / "docs/look.md", "# Look\n\nplain\n\n## Lamp\n\nThe okapi lamp is green.\n")

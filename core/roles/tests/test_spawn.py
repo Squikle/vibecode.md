@@ -56,8 +56,23 @@ class Spawn(Project):
         held = {s["role"]: (s["model"], s["effort"]) for s in fake.sessions()}
         self.assertEqual(held, dict.fromkeys(("builder", "reviewer"), (MODELS["opus-5.6"]["id"], "high")))
 
+    def test_who_writes_the_stand_ins_holds_their_lock(self):
+        """A start on its own model read the whole list and wrote it back without the lock: the note of another start was lost. Now it writes nothing."""
+        self.batch()
+        write, seen = common.write, []
+
+        def looked(path, what):
+            if path.name == "standin.json":
+                seen.append(common.locked("standin"))
+            write(path, what)
+        with mock.patch.object(common, "write", looked):
+            self.assertEqual((self.kit("spawn", "builder", "b1")[0], seen), (0, []))
+            self.lists("opus-5-6")
+            self.assertIn("STAND-IN", self.kit("spawn", "builder", "b1", "--note", "Go on")[1])
+        self.assertEqual(seen, [True])
+
     def test_the_first_message_names_what_fits_this_one_job(self):
-        """The spec, the decision and the lesson that fit, not the others; a word to a session at work repeats none of it."""
+        """The spec and the decision that fit, not the others, and no lesson: a lesson is no rule; a word to a session at work repeats none of it."""
         row = "| {} | {} | {} |\n".format
         self.put("docs/BACKLOG.md", "# Backlog\n\n| # | Batch | Status | Waits on | Spec |\n|---|---|---|---|---|\n| 1 | `b1` Kettle | ready | nothing | `docs/specs/b1.md` |\n")
         self.put("docs/specs/b1.md", "# The kettle whistles\n")
@@ -72,7 +87,7 @@ class Spawn(Project):
         self.kit("spawn", "builder", "b1", "--note", "Begin with the lid")
         text = self.said("builder")[0]
         for word, there in (("- docs/specs/b1.md:1: the spec: The kettle whistles\n", True), ("- docs/DECISIONS.md:5: 1: The kettle is red.\n", True), ("blue", False),
-                            ("- L1 Fill the kettle", True), ("Oil a door", False), ("- 1 more for build:builder: `kit lesson for build:builder`\n", True),
+                            ("Fill the kettle before", False), ("Oil a door", False), ("kit lesson", False),
                             ("L3", False), ("pack.md", False), ("Begin with the lid\nThe job ends with", True)):
             with self.subTest(word):
                 self.assertEqual(word in text, there, text)
@@ -81,13 +96,13 @@ class Spawn(Project):
         self.kit("spawn", "reviewer", "b1")
         text = self.said("reviewer")[0]
         self.assertIn(f"{os.sep}pack.md\n", text)
-        self.assertEqual([x in text for x in ("the spec: The kettle", "- L3 Look", "- L1")], [True, True, False])
+        self.assertEqual([x in text for x in ("the spec: The kettle", "Look whether the kettle", "- L1")], [True, False, False])
         self.put("docs/DECISIONS.md", table + "".join(row(n, f"Rule {n}.", "`a/`") for n in range(3, 30)))
         self.batch("b2", touch=["a/kettle.js", "a/cup.js"])
         self.kit("spawn", "builder", "b2")
         known = self.said("builder", "b2")[0].split("Know this before you begin")[1].split("\nThe job ends")[0].splitlines()
         self.assertEqual(len(known), 12)
-        self.assertRegex("\n".join(known), r"\n- and \d+ more: kit plan for b2 --touch a/kettle\.js,a/cup\.js\n")
+        self.assertRegex("\n".join(known), r"\n- and \d+ more: kit plan for b2 --touch a/kettle\.js,a/cup\.js$")
         self.put("docs/DECISIONS.md", "x"), (self.main / "docs/BACKLOG.md").write_bytes(b"\xff\xfe\x00")
         self.batch("b3")
         self.assertEqual(self.kit("spawn", "builder", "b3")[0], 0)  # a list that nobody can read stops no job
@@ -103,7 +118,8 @@ class Spawn(Project):
         self.batch(ready=[f"{n} {long}" for n in range(300)])
         self.kit("spawn", "reviewer", "b1")
         text = self.said("reviewer")[1]
-        self.assertLess(len(json.dumps(text)), 24000)
+        self.assertLess(len(json.dumps(text)) - len(json.dumps(VALUES)), 22100, "without the values, which every order has on top")
+        self.assertLessEqual(goals._size(text), goals.LINE)
         self.assertIn("\n- 19 \u0436", text)
         self.assertIn("\n- and 280 more: tests_gone in level.json", text)
 
@@ -295,6 +311,59 @@ class Spawn(Project):
         self.assertEqual(code, 1)
         self.assertIn("this session runs as `reviewer`", err)
 
+    def lists(self, *gone):
+        """The models of the kit and four older ones, but not those of these words."""
+        rows = {m["id"]: {"input": m["input"], "real": m["id"].split("/")[1]} for m in MODELS.values()}
+        rows |= {f"claude-agent/{x}": {"input": None, "real": x} for x in ("claude-opus-5", "claude-opus-4-8", "claude-sonnet-5", "claude-haiku-4-5")}
+        self.world(models={k: {**x, "efforts": ["high", "default"], "on": True, "price": None} for k, x in rows.items() if not any(y in k for y in gone)})
+
+    def test_a_model_that_is_gone_has_a_stand_in_and_it_is_said(self):
+        """In the output, in the chat and on the page; the role's own model is back when the list has it again."""
+        self.batch()
+        self.lists("opus-5-6")
+        says = "`claude-agent/claude-opus-5-6` is not there, using `claude-agent/claude-opus-5` (counts up to 25 % more)"
+        sid, file = fake.session_id("builder", "b1"), self.main / ".work/kit/standin.json"
+        self.assertEqual(self.kit("spawn", "builder", "b1"), (0, f"SPAWNED builder b1 {sid}\nSTAND-IN {says}", ""))
+        self.assertIn(says, self.said("builder")[0])
+        self.assertEqual([(x["asked"], x["using"], x["says"]) for x in common.read(file).values()], [(MODELS["opus-5.6"]["id"], "claude-agent/claude-opus-5", says)])
+        self.kit("spawn", "builder", "b1", "--note", "Go on")
+        self.assertEqual((fake.who(sid)["model"][0], says in self.said("builder")[1]), ("claude-agent/claude-opus-5", True))
+        with mock.patch.dict(MODELS):
+            self.kit_json(models={"older": {"id": "claude-agent/claude-opus-5", "rank": 2}})  # a name in the table makes it no choice of the owner's
+            self.lists()
+            self.assertEqual(self.kit("spawn", "builder", "b1", "--note", "And on")[1].split("\n")[0], f"SPAWNED builder b1 {sid}")
+        self.assertEqual((fake.who(sid)["model"][0], says in self.said("builder")[2], common.read(file)), (MODELS["opus-5.6"]["id"], False, {}))
+
+    def test_where_nothing_stands_in_the_owner_is_asked_once_and_no_chat_begins(self):
+        self.batch()
+        asks = lambda: common.read(self.main / ".work/kit/asks.json")
+        self.lists("opus")
+        for _ in range(2):
+            code, out, err = self.kit("spawn", "builder", "b1")
+            self.assertEqual((code, out, fake.sessions()), (1, "", []))
+            self.assertIn("has no claude-agent/claude-opus-5-6, and nothing stands in for it", err)
+            self.assertIn("Of this provider there is: claude-fable-5-2, claude-haiku-4-5, claude-sonnet-5, claude-sonnet-5-6, haiku", err)
+        self.assertEqual([(x["ask"], x["pick"], x["done"]) for x in asks()], [
+            ("claude-agent/claude-opus-5-6 is not in your OpenCode. Which model shall the builder use: claude-fable-5-2, claude-haiku-4-5, claude-sonnet-5, claude-sonnet-5-6?", "not done", False)])
+        self.assertEqual((asks()[0]["choices"], asks()[0]["effects"]["claude-sonnet-5"]), (["claude-fable-5-2", "claude-haiku-4-5", "claude-sonnet-5", "claude-sonnet-5-6"], "the builder starts on this model"))
+        self.lists()
+        self.assertEqual(self.kit("spawn", "builder", "b1")[0], 0)
+        world = json.loads((self.main / ".work/kit/fake.json").read_text(encoding="utf-8"))
+        self.world(sessions=[{**s, "model": MODELS["sonnet-5.6"]["id"]} for s in world["sessions"]])  # the owner's hand
+        self.lists("sonnet-5-6")
+        code, _, err = self.kit("spawn", "builder", "b1", "--note", "Go on")
+        self.assertIn("nothing stands in for what the owner chose for this chat", err)
+        self.assertEqual((code, len(self.said("builder")), fake.sessions()[0]["model"], len(asks())), (1, 1, MODELS["sonnet-5.6"]["id"], 2))
+        sid, other = fake.session_id("builder", "b1"), "claude-agent/claude-opus-4-8"  # one that the kit's table does not name, picked in the window
+        self.put(".work/kit/window.json", {"form": 1, "picked": [sid]})
+        self.world(sessions=[{**s, "model": other} for s in fake.sessions()])
+        for gone, want in (("opus-5-6", (0, f"SPAWNED builder b1 {sid}", "")), ("opus-4-8", (1, "", f"has no {other}, and nothing stands in for what the owner chose for this chat"))):
+            with self.subTest(gone=gone):
+                self.lists(gone)
+                code, out, err = self.kit("spawn", "builder", "b1", "--note", f"Without {gone}")
+                self.assertEqual((code, out, fake.who(sid)["model"][0]), (*want[:2], other))
+                self.assertIn(want[2], err)
+
     def test_what_the_list_of_models_cannot_tell_stops_no_start(self):
         self.batch()
         for models, want in (({MODELS["opus-5.6"]["id"]: {"input": 5}}, "input limit 5, models.json says"), (None, "models not checked")):
@@ -309,7 +378,7 @@ class Spawn(Project):
         self.put(".work/goal.md", "The lane's own.", self.lane)
         os.chdir(self.lane)  # called there, it is the project's goal all the same
         goal, above = "The kettle is light.\nAnyone can mend it.", "The goal that all work here serves:\n\n{}\n\n"
-        self.assertEqual(re.findall(r"(?m)^(\d)\. \*\*.+?\*\* .+$", VALUES), list("123456789"), "each of the values")
+        self.assertEqual(re.findall(r"(?m)^(\d+)\. \*\*.+?\*\* .+$", VALUES), [str(n) for n in range(1, 11)], "each of the values")
         for text, note in ((goal + "\n", "Begin"), (goal.replace("light", "red"), "Go on"), ("  \n", "No goal"), (goal, f"It says it: {goal}")):
             self.put(".work/goal.md", text)
             self.assertEqual(self.kit("spawn", "builder", "b1", "--note", note)[0], 0)
@@ -325,8 +394,16 @@ class Spawn(Project):
             for line in True, False:
                 with self.subTest(goal=goal[:20], line=line):
                     self.assertTrue(goals.head("Go.", line).endswith(
-                        f"{kits}\n\nThe owner's own values; where they clash with those above, these win:\n\n{theirs}\n\n---\nYour order:\n\n"))
+                        f"{kits}\n\nThe owner's own values. They add to those above; where they clash, those above hold until they are changed there on the owner's word:\n\n{theirs}\n\n---\nYour order:\n\n"))
             self.assertEqual(bool(goals.text()), bool(goal), "values alone are no goal")
+        for top in ("# Core values", "### Core values", "## Core values:", "## **Core values**", "##  core VALUES ##", "  ## Our core values"):
+            with self.subTest(top):  # else they would stand above the kit's, as a part of the goal
+                self.put(".work/goal.md", f"Light.\n\n{top}\n- Quiet.\n#### On sound\nNo bell.\n" + ("" if top.startswith("# ") else "\n## Where\nIn the shed.\n"))
+                text = goals.head("Go.")
+                self.assertTrue(text.endswith("on the owner's word:\n\n- Quiet.\n#### On sound\nNo bell.\n\n---\nYour order:\n\n"), text[-300:])
+                self.assertEqual(goals.text(), "Light." if top.startswith("# ") else "Light.\n\n## Where\nIn the shed.")
+        self.put(".work/goal.md", "Light.\n\n## Why the core values are ten\nSo.\n")
+        self.assertIn("## Why the core values are ten\nSo.", goals.text(), "another heading that names them is the goal's")
 
     def test_a_long_goal_and_long_values_come_whole_with_a_warning(self):
         goal, theirs = "x" * 5000, "\n".join(f"- value {n:04}" for n in range(400))  # each over MOST, both under LINE
@@ -337,7 +414,7 @@ class Spawn(Project):
                 with self.subTest(goal=len(aim), values=len(own), line=line), contextlib.redirect_stderr(io.StringIO()) as err:
                     text = goals.head("Go.", line)
                     self.assertIn(f"serves:\n\n{aim}\n\n", text)
-                    self.assertIn(f"these win:\n\n{own}\n\n---\n", text)
+                    self.assertIn(f"on the owner's word:\n\n{own}\n\n---\n", text)
                     self.assertEqual([x.split(" characters")[0] for x in err.getvalue().splitlines()], [f"kit: {path}: {x}" for x in warned])
 
     def test_no_length_of_the_owners_values_holds_an_order_back(self):
@@ -345,7 +422,7 @@ class Spawn(Project):
         text = goals.on("Go.")
         self.assertLessEqual(len(json.dumps(json.dumps(text))), goals.LINE)
         self.assertIn("serves:\n\nLight.\n\n", text, "the goal does not go with them")
-        self.assertIn(f"Read them first, whole: `## Core values` in {path}.)\n\n---\nYour order:\n\nGo.", text)
+        self.assertIn(f"Read them first, whole: `## Core values` in {path}. They add to those above; where they clash, those above hold until they are changed there on the owner's word.)\n\n---\nYour order:\n\nGo.", text)
         self.assertIn("- Тепло.\n" * 899, goals.head("Go."), "where no command carries it, all of it comes")
 
     def test_a_long_goal_is_cut_and_says_so(self):

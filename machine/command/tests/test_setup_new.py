@@ -41,7 +41,7 @@ class SetUp(unittest.TestCase):
         where.start()
         self.addCleanup(where.stop)
         self.kits, self.refuses, self.ends = [], "", ""
-        self.asked, self.shut = [], 0
+        self.asked, self.shut, self.looked = [], 0, []
 
     def git(self, folder, *args):
         return subprocess.run(["git", "-C", str(folder), *args], check=True, capture_output=True, text=True).stdout.strip()
@@ -60,6 +60,7 @@ class SetUp(unittest.TestCase):
 
     def run_(self, cmd, cwd=None, capture=True):
         if cmd[0] == "git":
+            self.looked.append(cmd[2])
             return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
         if "owner" in cmd:  # what came with the project, asked before anything of ours runs there
             self.asked.append(len(self.kits))
@@ -97,9 +98,12 @@ class SetUp(unittest.TestCase):
             self.git(folder, *args) for args in (("for-each-ref",), ("ls-files",), ("symbolic-ref", "HEAD"))]
 
     def go(self, folder, answer=None):
-        out, asked = io.StringIO(), []
+        """Before the question no git looks into the folder or one above it: it would start what a `.git` out of a zip names."""
+        out, asked, self.looked = io.StringIO(), [], []
+        looked = lambda: [x for x in self.looked if folder.is_relative_to(x)]
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            rc = new.set_up(self.run_, folder, lambda q: asked.append(q) or answer)
+            rc = new.set_up(self.run_, folder, lambda q: self.assertEqual(looked(), []) or asked.append(q) or answer)
+        self.assertTrue(asked or not looked() or answer is None, looked())
         return rc, out.getvalue(), len(asked)
 
     def test_the_newest_version_never_the_branch(self):
@@ -144,15 +148,16 @@ class SetUp(unittest.TestCase):
                 (self.project("empty", {}, commit=False), None, "", 0, 0, [("scratch", dry), ("empty", real), on], "new vibecode is in"),
                 (self.project("litter", {".DS_Store": ""}, commit=False), None, "", 0, 0,
                  [("scratch", dry), ("litter", real), on], "`vibecode --env opencode`"),
-                (bare, None, "", 0, 0, [("scratch", dry), ("bare", real), on], "new vibecode is in"),
+                (bare, "", "", 1, 1, [], "If it came to you in a zip"),
+                (bare, "y", "", 0, 1, [("scratch", dry), ("bare", real), on], "new vibecode is in"),
                 (self.project("no", {}, commit=False), None, "gate: old git", 1, 0, [("scratch", dry)], "Nothing written"),
-                (full, "", "", 1, 1, [("full", dry)], "nothing written"),
-                (full, "y", "gate: in its way", 1, 0, [("full", dry)], "gate: in its way\nNothing written"),
+                (full, "", "", 1, 1, [], "nothing written"),
+                (full, "y", "gate: in its way", 1, 1, [("full", dry)], "gate: in its way\nNothing written"),
                 (full, "y", "", 0, 1, [("full", dry), ("full", real), on], "one hidden folder, .vibecode"),
                 (self.project("files", {"a": "1"}, commit=False), "y", "", 1, 0, [], "  git init -b main\n  git add -A\n"),
-                (orphan, "y", "", 1, 0, [], "\n  git switch main "),
-                (self.root / "cloned", "y", "", 1, 0, [], "\n  git switch main "),
-                (staged, "y", "", 1, 0, [], "\n  git restore . "),
+                (orphan, "y", "", 1, 1, [], "\n  git switch main "),
+                (self.root / "cloned", "y", "", 1, 1, [], "\n  git switch main "),
+                (staged, "y", "", 1, 1, [], "\n  git restore . "),
                 (sub, "y", "", 1, 0, [], "lies in the git project"),
                 (self.root / "dev", "y", "", 1, 0, [], "make a folder for the new project"),
                 (Path.home().resolve(), "y", "", 1, 0, [], "make a folder for the new project")):
@@ -170,6 +175,15 @@ class SetUp(unittest.TestCase):
                     self.assertEqual(self.git(folder, "branch", "--show-current"), "main")
                     self.assertFalse(new.unfinished(self.run_, folder))
                     self.assertEqual((folder / ".git/hooks/pre-commit").exists(), not git)
+
+    def test_a_git_folder_without_a_head_is_named_and_no_git_init_is_advised(self):
+        """`git init` keeps its `config`, and the `git add` after it would start what stands there."""
+        self.git(self.clone, "tag", "v3.0.0")
+        for name, files in ("only-git", {}), ("with-files", {"a": "1"}):
+            with self.subTest(name):
+                folder = self.project(name, {**files, ".git/config": '[core]\n\tfsmonitor = "theirs"\n'}, commit=False)
+                rc, out, asks = self.go(folder, "y")
+                self.assertEqual((rc, asks, self.kits, self.looked[1:], "git init" in out, "Delete it" in out), (1, 0, [], [], False, True), out)
 
     def test_a_folder_that_came_with_the_project_stops_the_set_up(self):
         self.git(self.clone, "tag", "v3.0.0")

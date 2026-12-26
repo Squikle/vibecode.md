@@ -16,18 +16,23 @@ For the project's own coordinator. You know this project: where a line does not 
 - **What you leave or drop, you name** in the report, by path.
 
 ## 1. In the old coordinator's chat
-**Do other people push to this project? Then stop here and tell the owner:** it does not move before the first update after 3.0.0, as a pull of their work could change or delete `.vibecode`, with all plans ([Known faults](known-faults.md), number 1).
+**Do other people push to this project?** Tell the owner before anything moves, and go on only with their yes: a plain `git pull` can still change or delete `.vibecode`, with all plans, and a job or a command that came along can start. `kit pull` refuses such a commit, but it runs only with `ship` on `request`: where finished work goes out by merge requests. The plans come back from a copy, at most 30 minutes old ([Known faults](known-faults.md), number 1).
 
 1. On the day: no job runs, no other chat of this project is at work. [early] Finish or stop open jobs, start no new one.
 2. [early] `git status` in the project and in each folder of `git worktree list`: commit open lines, or name them to the owner.
 3. [early] `git branch --no-merged main`: each branch named there holds work. Land it or ask.
 4. [early] Finished job folders: `git worktree remove <folder>`. If a folder has a linked `node_modules`, take out the link first, never what it points to. You may be refused this command: name the folder in the report and leave it. The owner runs nothing: every step of this page is yours.
 5. Look, changes nothing: `python -I -X utf8 <kit>/core/kit.py move <project> --dry-run`. Keep its text: it names the owner's own lines, models and bans, and which old files were changed. **Never run it without `--dry-run`:** it was made for the time when the kit lay in the project's own git.
-6. On the day: delete the older kit's timers in OpenCode: their names begin with `prefix` in `tools/jobs/jobs.json` (`auto` there means: the folder's name and six letters). The owner's own timers stay.
+6. On the day: delete the older kit's timers in OpenCode: their names begin with `prefix` in `tools/jobs/jobs.json` (`auto` there means: the folder's name and six letters).
+   - **First each `your own timed job` that step 5 names under `WHAT YOU LOSE`,** such as a backup. Its old timer runs a file that the cleaning takes out, and nothing in the new kit runs it or says that it stopped. Ask the owner for each, unless the one question of the update did: a timer of its own, or does it end? A timer: make it with the times that stand there and the command of `tools/jobs/jobs.json`: Python with `-I -X utf8`, then the words under `run`, with `{root}` and `{work}` as step 5 says. A password or a key in it you never write into the chat. Make it in OpenCode or on the computer's own clock, under a name without the old `prefix`. In OpenCode it needs a chat that stays, for it rests when that chat is deleted. Let it run once and look at what it wrote; only then delete the old one.
+   - **One that step 5 names under `STAYS AS IT IS` stays,** also with that `prefix`.
+   - The owner's own timers stay, but for what step 5 names under `SWITCH OFF BY HAND`: the new kit does that itself, and no command switches it off, so it would run twice.
 7. On the day, last: `python -I -X utf8 tools/vault/hook.py remove` takes out the older git hooks `post-commit` and `post-merge`. The other two stay (section 4). Then open no old chat again.
 
 ## 2. Put the new one in
-`python -I -X utf8 <kit>/core/kit.py deploy <project>`. It makes `.vibecode\` and one line in the project's `.git/info/exclude`, so that git passes over the folder, and touches nothing else. The same line, `/.vibecode/`, goes into `.gitignore` with the cleaning job. Is `main` locked on the server: that job leaves by `kit send` as a merge request. From here on work in the coordinator chat that opens in `.vibecode\`.
+`python -I -X utf8 <kit>/core/kit.py deploy <project>`. It makes `.vibecode\` and one line in the project's `.git/info/exclude`, so that git passes over the folder, and touches nothing else. The same line, `/.vibecode/`, goes into `.gitignore` with the cleaning job. Is `main` locked on the server: that job leaves as a merge request, by `kit send` once `ship` is `request` and the owner lets you send, else by their own push. From here on work in the coordinator chat that opens in `.vibecode\`.
+
+**A copy of the notes is made by itself,** every 30 minutes, into `~/.vibecode-notes/` in the owner's home: plans, lessons and records come back when `.vibecode` is lost. Tell the owner so in one line; `kit owner set backup no` turns it off. **It lies on the same disk.** For a broken disk, ask the owner once whether they want it in a private repository too: `kit owner set backup https://github.com/<name>/<private repository> --words "<their words>"`. Say with it what goes: every text of the notes, with the names of people, the owner's own words and the pieces of code that stand in them. Keys go blanked, and passwords too where the word `password` stands before them. **A password with no name before it, as in a column of a table, is not recognised and goes along.** What once went stays in the history there. For a company's project its owner must allow it. No answer means only the copy on this computer.
 
 ## 3. Carry over, in the new chat
 | What | Where to |
@@ -35,6 +40,7 @@ For the project's own coordinator. You know this project: where a line does not 
 | `docs/`: `BACKLOG`, `ROADMAP`, `QUESTIONS`, `DECISIONS`, `HANDOVER`, `LESSONS`, `MERGES`, `PREVIEWS`, `MACHINES`, `MEASUREMENTS`, `specs/`, `reports/`, `log/` | copy to `.vibecode\docs\` |
 | Lessons outside `docs/`, open notes in `.work\`. [early] Find them and write down where they are | copy to `.vibecode\docs\LESSONS.md` or `.vibecode\.work\` |
 | The owner's own lines, models, efforts, bans (from step 1.5) | `.vibecode\.kit\kit.json` or the role's text |
+| What the owner wants back of their own OpenCode setup (the look's `STAYS OUT OF THE NEW CHATS`; their answer names it) | `"let_in": ["<name>", ...]` in `.vibecode\.kit\kit.json`, then `kit roles gen`, in the first job on vibecode |
 | `README`, `VISION`, `ARCHITECTURE`, `research/`, pages for people | stay in the project |
 | `AGENTS.md`. [early] Mark which line is which | lines about the code stay; lines about the team go to `.vibecode\AGENTS.md` |
 
@@ -47,7 +53,9 @@ The old `.work\` stays where it is until the owner says it may go.
 ## 4. Clean the project: an ordinary job, one commit
 **Their yes to the move holds here: ask the owner nothing twice.** What the look named and what they answered is settled. What is still open in a setting of the kit (a role, the tests' commands, a line of the team) you decide, and name it in your last message. Write both into the brief, with this line: `Settled, so not under "## Left out": <each point>`. For each point there becomes a row `missing: ...`, and nothing goes to the server until the owner has said yes or no to it. Does one come up all the same: ask about all of them in one message and name each row by its id, else their answer opens none.
 
-The older kit's git hooks `pre-push` and `reference-transaction` in `.git\hooks` stay: your guard refuses to remove them, and nobody needs to. They use none of the files you take out. What vibecode lands passes, and so does a commit or a `git pull --ff-only` by hand; a code merge typed on `main` is refused with a line that says how it goes. Only an owner who wants them gone runs `node tools/work/main_hook.mjs remove` in their own terminal, before this job lands.
+The older kit's git hooks `pre-push` and `reference-transaction` in `.git\hooks` stay: your guard refuses to remove them, and nobody needs to. They use none of the files you take out. What vibecode lands passes, and so does a commit or a `git pull --ff-only` by hand; a code merge typed on `main` is refused with a line that says how it goes.
+
+**With `mails` on, `pre-push` there is the new kit's check.** Then never start the older kit in this project again, and never run its `main_hook.mjs remove`: either takes the check away, and a private mail address goes out with the next push. Did it happen? Restart OpenCode and open a chat of the new kit before the next push: that puts the check back.
 
 1. Write `/.vibecode/` into `.gitignore`. Take out the files of the list. One that the owner changed (step 1.5 names it): first see whether that change is still needed.
 2. **`.opencode\` never as a whole folder.** The project's own program may start agents from it. Agents, skills and commands that are not on the list stay.
@@ -61,6 +69,6 @@ The older kit's git hooks `pre-push` and `reference-transaction` in `.git\hooks`
 - One small real job went from start to landing with tests and review.
 - The page of open work shows the backlog; ask for one old decision and one old lesson, and both are found.
 - The project's own program still runs, its own agents too.
-- OpenCode shows the new timer and none of the old ones.
+- OpenCode shows the new timer and none of the old ones, but for what step 1.6 leaves. Each timed job that the owner wanted to keep has run by its own timer.
 
 Something is wrong: stop, name it to the owner. The cleaning is one commit, so the old files are still in git.

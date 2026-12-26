@@ -66,8 +66,10 @@ class _Stay(urllib.request.HTTPRedirectHandler):
 def answers(url):
     if url.startswith("file:"):
         return Path(urllib.request.url2pathname(urllib.parse.urlsplit(url).path)).is_file()
+    url = url if "//" in url else f"http://{url}"
     try:
-        with urllib.request.build_opener(_Stay).open(url if "//" in url else f"http://{url}", timeout=5) as got:
+        here = urllib.parse.urlsplit(url).hostname in ("127.0.0.1", "::1", "localhost")  # no proxy knows this machine's own
+        with urllib.request.build_opener(_Stay, *[urllib.request.ProxyHandler({})] * here).open(url, timeout=5) as got:
             return got.status < 400
     except urllib.error.HTTPError as e:
         e.close()
@@ -92,9 +94,9 @@ def _record(place):
 
 
 def running(place):
-    """The copy that `up` keeps, if it still answers."""
-    copy, _ = _record(place)
-    return copy if copy and copy.answers() else None
+    """The copy that `up` keeps for this checkout, if it still answers. Another one's shows other code."""
+    copy, note = _record(place)
+    return copy if copy and note.get("for") == str(place.top) and copy.answers() else None
 
 
 def _left(e):
@@ -124,8 +126,11 @@ def up(place, says, sha=None, wt=None):
     top = Path(wt).resolve() if wt else place.top
     want = sha or _git(top, "rev-parse", "HEAD").stdout.strip()
     copy, note = _record(place)
-    if copy and copy.answers() and (note["sha"] == want or not (sha or wt)):
-        return copy, note["sha"]
+    if copy and copy.answers():
+        if note.get("for") != str(place.top):
+            raise Wrong(f"a copy is up that {note.get('for', 'an earlier version of the kit')} asked for", "kit pictures down ends it, once nobody looks at it any more")
+        if note["sha"] == want or not (sha or wt):
+            return copy, note["sha"]
     down(place)
     made = place.out / f"src-{sha[:10]}" if sha else None
     if made and not made.exists() and (done := _git(place.top, "worktree", "add", "--detach", str(made), sha)).returncode:
@@ -135,7 +140,7 @@ def up(place, says, sha=None, wt=None):
     except BaseException:
         _drop(place, made)
         raise
-    (place.out / "copy.json").write_text(json.dumps({"id": copy.id, "sha": want, "made": str(made) if made else None}), encoding="utf-8")
+    (place.out / "copy.json").write_text(json.dumps({"id": copy.id, "for": str(place.top), "sha": want, "made": str(made) if made else None}), encoding="utf-8")
     return copy, want
 
 

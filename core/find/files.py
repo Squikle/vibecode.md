@@ -1,4 +1,4 @@
-"""Docs (what git tracks in the main checkout) and reports (the notes in `.work/`) as two sources."""
+"""Docs (what git tracks in the main checkout, and in the hidden folder beside its code) and reports (the notes in `.work/`) as two sources."""
 import datetime
 import functools
 import os
@@ -35,17 +35,22 @@ def _linked(st):
     return stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & 0x400
 
 
+def _tops():
+    """The checkouts whose docs count: the project's own and, where there is one, the hidden folder."""
+    return list(dict.fromkeys((common.project(), common.home())))
+
+
 class Found:
     """The files of one source, and those that stay out, by reason."""
 
     def __init__(self):
-        self.main, self.items, self.out, self.unread = common.home(), {}, {}, []
+        self.ours, self.items, self.out, self.unread = {common.home(), common.main_tree(common.place())}, {}, {}, []
 
     def real(self, path):
         """Where a path really ends: its place in this project's checkout or worktree; None when that is elsewhere."""
         try:
             at = Path(os.path.realpath(path))
-            return at.relative_to(common.root(at)).as_posix() if common.main_tree(at) == self.main else None
+            return at.relative_to(common.root(at)).as_posix() if common.main_tree(at) in self.ours else None
         except (common.Refused, OSError, ValueError, IndexError):
             return None
 
@@ -80,18 +85,17 @@ class Found:
 
 def docs():
     try:
-        top = common.home()
-        names = common.git("ls-files", "-z", "--", *common.settings()["docs"], cwd=top).split("\0")
+        names = {top: common.git("ls-files", "-z", "--", *common.settings()["docs"], cwd=top).split("\0") for top in _tops()}
     except common.Refused as e:
         raise Unread(e.why)
     found, folders = Found(), {}
-    for rel in names:
-        if rel.lower().endswith(TEXT):
-            folder, _, name = rel.rpartition("/")
-            if folder not in folders:  # a tracked folder may be a link by now
-                folders[folder] = found.real(top / folder)
-            real = folders[folder]
-            found.add(top / rel, rel, real and f"{real}/{name}", functools.partial(os.lstat, top / rel))
+    for top, rel in ((top, rel) for top in names for rel in names[top] if rel.lower().endswith(TEXT)):
+        folder, _, name = (top / rel).as_posix().rpartition("/")
+        if folder not in folders:  # a tracked folder may be a link by now
+            folders[folder] = found.real(folder)
+        real = folders[folder]
+        shown = rel if top == common.project() else f"{common.HIDDEN}/{rel}"  # both may have a file of this name
+        found.add(top / rel, shown, real and f"{real}/{name}", functools.partial(os.lstat, top / rel))
     return found.all()
 
 
@@ -129,16 +133,18 @@ def reports():
 
 def date(items):
     """Gives each doc the time of its last commit: a checkout stamps every file with the time of the checkout."""
-    top, out = common.home(), {}
-    few = len(items) <= ONE_BY_ONE
-    for ask in [["-1", "--", rel] for rel in items] if few else [["--", *common.settings()["docs"]]]:
-        log = common.git("log", "--format=%x00%ct", "--name-only", "--no-renames", *ask, cwd=top)
-        for block in log.split("\0")[1:]:
-            when, *names = [line for line in block.split("\n") if line]
-            for name in names:
-                out.setdefault(name, _iso(int(when)))
-    for rel, item in items.items():
-        item["at"] = out.get(rel, item["at"])
+    left = {Path(item["path"]): item for item in items.values()}
+    for top in reversed(_tops()):  # the hidden folder first: it lies in the project's
+        mine, out = {at.relative_to(top).as_posix(): left.pop(at) for at in [*left] if at.is_relative_to(top)}, {}
+        few = len(mine) <= ONE_BY_ONE
+        for ask in [["-1", "--", rel] for rel in mine] if few else [["--", *common.settings()["docs"]]]:
+            log = common.git("log", "--format=%x00%ct", "--name-only", "--no-renames", *ask, cwd=top)
+            for block in log.split("\0")[1:]:
+                when, *names = [line for line in block.split("\n") if line]
+                for name in names:
+                    out.setdefault(name, _iso(int(when)))
+        for rel, item in mine.items():
+            item["at"] = out.get(rel, item["at"])
 
 
 def pieces(text):

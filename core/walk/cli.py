@@ -27,13 +27,13 @@ def main(argv):
     if said[0] == "show":
         return _show(*said[1:])
     if said[0] == "main":
-        top, out = common.main_checkout(), common.work() / "app"
+        top, out = common.project(), common.work() / "app"
     else:
         job = shared.need(said[0])
         if not job["tree"]:
             common.refuse(f"{said[0]} has no folder of its own now ({job['state']})", "kit walk main, once it is merged")
         top, out = walk.Path(job["tree"]), shared.folder(said[0])
-    place = walk.Place(top, top / ".kit" / "app.json", common.work() / "app" / "here.json", out, walk.turns_folder(), said[0], said[0] == "main")
+    place = walk.Place(top, common.desk(top) / ".kit" / "app.json", common.work() / "app" / "here.json", out, walk.turns_folder(), said[0], said[0] == "main")
     try:
         return walk.do(place, said[1] if len(said) > 1 else None, only or ())
     except walk.Wrong as e:

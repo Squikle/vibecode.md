@@ -1,7 +1,8 @@
-"""A changed file in the main folder that nobody commits: told once after 10 minutes, and again only after it changed."""
+"""A changed file in the main folder that nobody commits: told after 10 minutes, again every two hours, and at once after it changed."""
 import contextlib
 import json
 import os
+import shutil
 import sqlite3
 from unittest import mock
 
@@ -25,19 +26,44 @@ class Tree(Seen):
 
     def test_a_file_that_nobody_commits(self):
         self.put_old("notes.md", "one", 0)
-        self.runs("once after 10 minutes", ((0, None), (9, None), (11, "notes.md was changed in the main folder"), (16, None), (300, None)))
+        self.runs("once after 10 minutes", ((0, None), (9, None), (11, "notes.md was changed in the main folder"), (16, None), (300, "still: notes.md was changed")))
         self.put_old("notes.md", "two", 301)
         self.runs("saved again, soon after it was told", ((302, None), (312, None), (370, None)))
         self.assertIn(self.iso(301)[11:16], "".join(x["what"] for x in self.page().values()))
-        self.runs("again only after it changed, six hours after it was told", ((372, "notes.md was changed"), (377, None), (800, None)))
+        self.runs("again only after it changed, six hours after it was told", ((372, "notes.md was changed"), (377, None), (800, "still: notes.md was changed")))
         for minute in range(810, 1000, 20):
             self.put_old("notes.md", f"{minute}", minute)
-            self.runs("saved all the time: once", ((minute + 1, None), (minute + 15, "notes.md was changed" if minute == 810 else None)))
+            self.runs("saved all the time: once in two hours", ((minute + 1, None), (minute + 15, {810: "] notes.md was changed", 930: "still: notes.md was changed"}.get(minute))))
         self.put_old("more.md", "x", 1005)
         self.assertEqual(["more.md" in x for x in self.at(1016)], [True])  # and not the first one with it
         (self.checkout / "notes.md").unlink()
         (self.checkout / "m1.txt").unlink()
         self.runs("a deleted one", ((1017, None), (1028, "m1.txt was deleted"), (1033, None)))
+
+    def test_the_hidden_folder_too(self):
+        """The docs lie there, in a repository of their own. Each of the two is looked at by itself."""
+        self.put_old("notes.md", "one", 0)
+        self.runs("no hidden folder: one line", ((11, "notes.md was changed in the main folder"), (16, None)))
+        self.assertEqual(len(self.page()), 1)
+        hidden = self.tree.parent / "hidden"
+        self.addCleanup(shutil.rmtree, hidden, True)
+        common.run(["git", "init", "-q", "-b", "main", hidden], 60)
+        common.write(hidden / ".git/info/exclude", ".kit/\n")
+        shutil.copytree(self.checkout / ".kit", hidden / ".kit")
+        self.stub(common, "home", lambda: hidden)
+        common.write(hidden / "notes.md", "one")
+        os.utime(hidden / "notes.md", (self.zero + 60 * 20,) * 2)
+        self.runs("the same name there is another file", ((29, None), (31, f"[{common.HIDDEN[1:]}-changed-"), (36, None)))
+        self.assertEqual(sorted(x["what"].split(" at ")[0] for x in self.page().values()),
+                         [f"notes.md was changed in the folder {common.HIDDEN}", "notes.md was changed in the main folder"])
+        self.assertEqual([" still: " in x for x in self.at(132)], [True] * 2)
+        with self.there(hidden / ".git/index.lock"):
+            self.put_old("more.md", "x", 140)
+            self.runs("git is at work in the one: the other is looked at", ((151, "more.md was changed in the main folder"),))
+            self.assertEqual(len(self.page()), 3)
+        (hidden / "notes.md").unlink()
+        self.runs("committed there", ((156, None),))
+        self.assertEqual(len(self.page()), 2)
 
     def test_who_is_at_work_there(self):
         self.put_old("docs/a.md", "x", 0)
@@ -57,7 +83,7 @@ class Tree(Seen):
         """Its lock stays, and every merge waits for it: no reason to be silent for ever."""
         self.put_old("notes.md", "one", 0)
         with self.there(self.git / "index.lock"):
-            self.runs("a commit runs, for an hour", ((11, None), (60, None), (72, "index.lock is there"), (77, None), (200, None)))
+            self.runs("a commit runs, for an hour", ((11, None), (60, None), (72, "index.lock is there"), (77, None), (200, "still: the watch cannot look")))
         self.runs("mended", ((205, "notes.md was changed"),))
         self.assertEqual(len(self.page()), 1)
 
@@ -84,9 +110,13 @@ class Tree(Seen):
         self.assertIn("20 more files are changed in the main folder", said[-1])
         self.put_old("a.txt", "x", 0)  # it comes first by name
         self.assertEqual(self.at(16), [])
-        self.runs("that one more came is told, six hours after the last word", ((370, None), (372, "21 more files are changed"), (377, None), (800, None)))
+        self.assertEqual([" still: " in x for x in self.at(370)], [True] * 6)
+        self.runs("that one more came is told, six hours after the last word", ((372, "] 21 more files are changed"), (377, None)))
+        self.assertEqual([" still: " in x for x in self.at(800)], [True] * 6)
         self.put_old("new/lost.txt", "x", 1440)
-        self.runs("and another one", ((1445, None), (1451, "22 more files are changed"), (1456, None), (1900, None)))
+        self.assertEqual([" still: " in x for x in self.at(1445)], [True] * 6)
+        self.runs("and another one", ((1451, "] 22 more files are changed"), (1456, None)))
+        self.assertEqual([" still: " in x for x in self.at(1900)], [True] * 6)
 
     def test_who_wrote_it(self):
         """By the coding tool's database; whoever is still at work there has an hour to commit it."""
@@ -103,10 +133,10 @@ class Tree(Seen):
             self.acts.clear()
             self.chats = chats
             self.runs("it ended its turn", ((70, 'The writer2 "writer2" wrote it'),))
-            for name, minute, sid, steps in (("the same one again", 80, "s2", ((81, None), (91, None), (200, None))),
-                                             ("another one", 1440, "s3", ((1441, None), (1445, None), (1451, 'The writer3 "writer3" wrote it'), (1456, None))),
+            for name, minute, sid, steps in (("the same one again", 80, "s2", ((81, None), (91, None), (200, "still: docs/a.md was changed"))),
+                                             ("another one", 1440, "s3", ((1441, "still: docs/a.md was changed"), (1445, None), (1451, 'The writer3 "writer3" wrote it'), (1456, None))),
                                              ("and one more, at once", 1460, "s1", ((1461, None), (1471, 'The writer1 "writer1" wrote it'), (1476, None))),
-                                             ("and that one again", 1480, "s1", ((1491, None), (1700, None))),
+                                             ("and that one again", 1480, "s1", ((1491, None), (1700, "still: docs/a.md was changed"))),
                                              ("two in turn", 1710, "s3", ((1721, None), (1750, None))), ("each once in six hours", 1810, "s3", ((1812, None), (1821, "writer3"), (1826, None)))):
                 self.put_old("docs/a.md", name, minute)
                 db.execute("insert into session_part values (?, 'tool', ?, ?)",

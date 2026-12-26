@@ -11,7 +11,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("batch")
     way = ap.add_mutually_exclusive_group()
     way.add_argument("--raise", dest="up", choices=level.LEVELS[1:], help="free, and it stays")
-    way.add_argument("--lower", dest="down", choices=level.LEVELS[:-1], help="the coordinator's; gone with the next commit")
+    way.add_argument("--lower", dest="down", choices=level.LEVELS[1:-1], help="the coordinator's; gone with the next commit. No level goes unread")
     ap.add_argument("--why", help="needed to lower")
     a = ap.parse_args(argv[1:])
     return level.level(a.batch, a.up, a.down, a.why)

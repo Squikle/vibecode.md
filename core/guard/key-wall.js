@@ -2,14 +2,14 @@
 // global `plugins/`, a project's `.opencode/plugins/`, the core's `guard/`. Loaded twice it does the work twice, no harm.
 //  1. A shell gets no secret variable (`shell` hook `create.before`). OpenCode's own process keeps them. One command gets
 //     one by its last words: `hf download x # needs HF_TOKEN`.
-//  2. Every tool's result has the known values and whatever looks like a key replaced by `[hidden: NAME]`
-//     (`execute.after`). A background shell's end and a subagent's answer pass no hook: they are caught where OpenCode
+//  2. Every tool's result has the known values (the environment's, the registry's, those in the owner's OpenCode settings
+//     and their copies) and whatever looks like a key replaced by `[hidden: NAME]` (`execute.after`). A background shell's end and a subagent's answer pass no hook: they are caught where OpenCode
 //     writes them, in `bun:sqlite` (`wallStore`), and once more on the way to the model (`context`).
 //     OpenCode's `shell/*.out` files are cleaned in place when the command ends; `tool-output/` is written after the hook.
 //  3. A login file is not opened by `read` or a plain reader in the shell. A fence, not the wall: 2 is the wall.
 // It fails shut: what cannot be checked is not shown. No value is ever logged, thrown or written.
 import { createHash } from "node:crypto"
-import { existsSync, promises as files, realpathSync } from "node:fs"
+import { existsSync, promises as files, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -32,6 +32,7 @@ export const isSecret = (name, value) => typeof value === "string" && !PLAIN.tes
 
 // --- the known values, in each spelling -------------------------------------------------------------------------------
 const GRAM = 8, RUN = 11, SHORT = 6  // a piece of 11 letters is found wherever a value was cut; a value under 6 is not looked for
+const ONE = /^[\w.~+/=-]+$/  // one long login, not many short keys in one value
 const DROP = /[\s"'`,\\]/  // left out before looking: wrapped lines, a list of letters, JSON's backslashes
 
 function parts(value) {  // of an address only what is secret: not the host
@@ -54,9 +55,9 @@ function spellings(value) {
     url.replace(/%../g, (c) => c.toLowerCase()), json(false), json(true), [...value].reverse().join("")]
 }
 
-export function build(vars) {  // {NAME: value} -> what `known` looks with
+export function build(vars) {  // {NAME: value}, or a list of such pairs -> what `known` looks with
   const wall = { grams: new Map(), short: [], values: [], clean: new Set() }, seen = new Set()
-  for (const [name, whole] of Object.entries(vars)) for (const value of parts(whole)) {
+  for (const [name, whole] of Array.isArray(vars) ? vars : Object.entries(vars)) for (const value of parts(whole)) {
     if (value.length < SHORT) continue
     wall.values.push({ name, value })
     for (const form of value.length < RUN ? [value, ...spellings(value).filter((x) => x.length >= RUN)] : spellings(value)) {
@@ -64,7 +65,7 @@ export function build(vars) {  // {NAME: value} -> what `known` looks with
       if (seen.has(text)) continue
       seen.add(text)
       if (text.length < RUN) { wall.short.push({ name, text: form }); continue }
-      for (let i = 0; i + GRAM <= text.length; i++) {
+      for (let i = 0, step = text.length > 400 && ONE.test(value) ? 5 : 1; i + GRAM <= text.length; i += step) {  // a long login at each 5th place: a piece of 28 letters is found, and it costs a fifth
         const gram = text.slice(i, i + GRAM), at = wall.grams.get(gram) ?? []
         if (new Set(gram).size < 4 || at.length > 15) continue  // `--------` says nothing
         at.push({ name, text, i })
@@ -153,17 +154,18 @@ const NETRC = /\b(?:machine|login)\s{1,20}\S{1,255}[^\n]{0,100}?\s{1,20}password
 const PGPASS = /^[^\s:|"'{}\\/]+:(?:\d{4,5}|\*):[^\s:|"'{}\\/]+:[^\s:|"'{}\\/]+:([^\s|]+)$/gm  // not `pins:12:node:26@sha256:..` of a search
 const BODY = /^[^\S\n\r\u2028\u2029]*(?:(?:Line )?\d+: ?)?([A-Za-z0-9+/]{60,76}={0,2})\s*$/gm  // one line of a private key, without its first
 const LONG = 1000  // letters: no path is longer, and to look through one takes the square of its length
-const LISTED = /^(\S[^:]*):(?:\d+:)?(.*)$/
+const LISTED = /^(\S[^:]*):(?:\d+:)?(.*)$/, NEAR = /^(\S.*?)-\d+-(.*)$/  // `path-12-line`: what `rg -A` prints beside a hit
 const logged = (path) => path.length <= LONG && LOGIN_FILE.test(path) && !/(?:process|meta|Deno)\.env$/.test(path)  // a path, not a line of code
   && !(/^(?:[a-z][:\u0001])?[\\/]/i.test(path) ? /["|<>]/ : /["'`|()=<>{};,]/).test(path)
 
-function loginLines(text, put) {  // what a search found in a login file: `path:` and its lines below, or `path:12:line`
-  if (!/env|auth|credential|rc\b|pgpass|config|hosts|\.ssh/i.test(text)) return
+function loginLines(text, put) {  // what a search found in a login file: `path:` and its lines below, or `path:12:line`, in Select-String's list behind `> ` or two blanks
+  if (!/env|auth|credential|rc\b|pgpass|config|hosts|\.ssh|opencode/i.test(text)) return
   let at = 0, under = false
   for (const line of text.split("\n")) {
-    const bare = line.trimEnd(), one = /^\s/.test(bare) ? null : LISTED.exec(bare.replace(/^([a-z]):/i, "$1\u0001"))
+    const bare = line.trimEnd(), row = bare.replace(/^(?:> |  (?=\S))/, "").replace(/^([a-z]):/i, "$1\u0001")
+    const one = [LISTED, NEAR].map((x) => x.exec(row)).find((m) => m?.[2] && logged(m[1]))
     if (/^\S/.test(bare)) under = bare.endsWith(":") && logged(bare.slice(0, -1))
-    const from = under && /^\s/.test(bare) ? /^\s+(?:Line )?\d+[^:]{0,60}: ?|^\s+/.exec(bare)[0].length : one?.[2] && logged(one[1]) ? bare.length - one[2].length : -1
+    const from = under && /^\s/.test(bare) ? /^\s+(?:Line )?\d+[^:]{0,60}: ?|^\s+/.exec(bare)[0].length : one ? bare.length - one[2].length : -1
     if (from >= 0 && from < bare.length) put(at + from, at + bare.length)
     at += line.length + 1
   }
@@ -209,8 +211,20 @@ function joined(found) {
   return out
 }
 
+function rests(text) {  // letters joined to a mark: the end or the beginning of what it hides
+  const out = [], of = (c) => c !== undefined && /[\w+/-]/.test(c)
+  for (const m of text.matchAll(/\[hidden: ([^\]\n]{1,80})\]/g)) {
+    const from = m.index, to = from + m[0].length
+    let a = from, b = to
+    while (of(text[a - 1])) a--
+    while (of(text[b])) b++
+    if (from - a > 3 || b - to > 3) out.push([from - a > 3 ? a : from, b - to > 3 ? b : to, m[1]])
+  }
+  return out
+}
+
 function find(text, wall, all = true) {
-  const look = () => joined([...known(text, wall), ...edges(text, wall), ...(all ? shapes(text) : [])])
+  const look = () => joined([...known(text, wall), ...edges(text, wall), ...(all ? [...rests(text), ...shapes(text)] : [])])  // a chat's own words: known values only, all else stays as it was typed
   if (text.length < 400) return look()
   const id = createHash("sha1").update(text).digest("base64") + all  // a chat goes to the model whole each time: what was clean once is not looked through again
   if (wall.clean.has(id)) return []
@@ -223,6 +237,7 @@ function find(text, wall, all = true) {
 }
 
 export function hide(text, wall, all = true) {
+  if (all && text.includes("\x1b[")) text = text.replace(/\x1b\[[\d;]*[mK]/g, "")  // a colour inside a name or a key parts it; `K` is what `grep` adds to each
   let out = "", at = 0
   for (const [a, b, name] of find(text, wall, all)) { out += text.slice(at, a) + `[hidden: ${name}]`; at = b }
   return at ? out + text.slice(at) : text
@@ -247,8 +262,75 @@ export function deep(value, wall, all = true, name = "", depth = 0) {  // the sa
   return copy ?? value
 }
 
+// --- the owner's OpenCode settings: a star, a copy or a program opens them all the same, so their keys are known by value --
+const SETTINGS = /^(?:opencode|config|service)\.jsonc?/i  // and the copies beside them: an old key may still be right
+const PIECE = /"((?:[^"\\\n]|\\.)*)(?:"|$)|[{}[\]]/gm
+const MILD = /^(?:accept|content|cache|user-agent|origin|referer|host$|connection$)/i  // a header that is no login
+const NONE = /^(?:sk-)?(?:no|not|none|local|unused|ollama|lm-?studio|llama|vllm|any(?:thing)?|empty|public|anonymous|placeholder)(?:[-_ ]|$)|^(?:<leader>|ctrl|alt|shift|super)\b/i  // what a model on this computer gets for a key; a key of the keyboard
+
+const odd = (v) => (v.match(/[A-Za-z0-9]{16,}/g) ?? []).some((x) => random(x) || /^(?:[a-z]{24,}|[A-Z]{24,})$/.test(x)) || /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v)
+
+const dull = (v) => v.length < SHORT || PLAIN.test(v) || ((EMPTY.test(v) || NONE.test(v)) && !odd(v))  // `test_` before random letters is a key
+const standIn = (v) => dull(v) || (v.length < 16 && /^(?:[a-z]+(?:[-_. ][a-z]+)*|\d+)$/i.test(v))  // what is typed in where no key is needed: `api-key`, `12345678`
+
+export function keysIn(text, file = () => "") {  // null: this is no text of settings. `file`: what stands in the file of a `{file:..}`. Read by its quotes and not parsed: a broken file and a line behind `//` hold keys too
+  const out = new Set(), inside = [], tells = (n) => /^[\w.-]+$/.test(n) && (secretName(n) || /authorization$/i.test(n))
+  const put = (v, name) => {
+    v = v.trim().replace(/^(?:bearer|basic|token)\s+/i, "")
+    v = v.replace(/^\{file:(.+)\}$/, (_, path) => file(path.trim()) || (path.split(/[\\/]/).find(odd) ?? "")).trim()  // no such file: the key itself may stand there
+    if (dull(v) || isPath(v)) return
+    if (!PASSWORD.test(name) && /^(?:[a-z]{1,10}|[a-z]+(?:[-_.][a-z]+)+)$/i.test(v)) return  // `"auth": "api_key"`: a word that all code holds
+    out.add(v)
+  }
+  const look = (v, name, header) => {
+    if (/^\w[\w+.-]*:\/\//.test(v)) put(/^[^/]*\/\/[^/@]*:([^/@]*)@/.exec(v)?.[1] ?? "", "password")
+    else if (tells(name) || (header && !MILD.test(name))) return put(v, name)
+    for (const m of v.matchAll(/(?:^|[?&\s])-{0,2}([\w.-]{1,60})(?:=|:(?!\/)\s{0,3})([^&\s]{1,400}(?:\s[^&\s]{1,400})?)/g)) if (tells(m[1])) put(/^(?:bearer|basic|token)\s/i.test(m[2]) ? m[2] : m[2].split(/\s/)[0], m[1])  // `?key=x`, `--api-key=x`, `-H "Authorization: Bearer x"`
+    for (const x of v.split(/[\s/\\:=?&,;"'<>@#]+/)) if (odd(x)) put(x, name)
+  }
+  let name = "", option = "", any = false
+  for (const m of text.matchAll(PIECE)) {
+    if (m[1] === undefined) {
+      if (/[{[]/.test(m[0])) inside.push(name)
+      else inside.pop()
+      if (m[0] !== "[") name = ""
+      option = ""
+      continue
+    }
+    any = true
+    let v = m[1]
+    try { v = JSON.parse(`"${v}"`) } catch {}
+    if (/^\s*:/.test(text.slice(m.index + m[0].length, m.index + m[0].length + 20))) { name = v; option = ""; continue }
+    look(v, option || name, /headers$/i.test(inside.at(-1) ?? ""))
+    option = /^--?[A-Za-z][\w-]*$/.test(v) ? v.replace(/^-+/, "") : ""  // `["npx", "x", "--api-key", ".."]`
+  }
+  return any || /^[\s{}\ufeff]*$/.test(text) ? [...out] : null
+}
+
+function readSettings() {  // what was once a key here stays known; a file that cannot be read is told, for "nothing to hide" would be a guess
+  const unread = []
+  const from = (dir) => (path) => {  // the key in a file of its own; one that is not there is no key
+    const at = resolve(dir, path.replace(/^~(?=[\\/])/, () => homedir()))
+    try { return readFileSync(at, "utf8") } catch (x) { if (!/^(?:ENOENT|ENOTDIR|ENAMETOOLONG)$/.test(x.code)) unread.push(at); return "" }  // such a path may be the key itself, put in the wrong place
+  }
+  for (const dir of new Set([process.env.XDG_CONFIG_HOME, join(homedir(), ".config")].filter((x) => x && isAbsolute(x)).map((x) => join(x, "opencode")))) {
+    let some = []
+    try { some = readdirSync(dir).filter((x) => SETTINGS.test(x)) } catch (x) { if (x.code !== "ENOENT") unread.push(dir) }
+    for (const file of some.map((x) => join(dir, x))) try {
+      const { size, mtimeMs } = statSync(file), stamp = `${size} ${mtimeMs}`
+      if (me.settings.get(file) === stamp) continue
+      const bytes = readFileSync(file), text = bytes.toString(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf16le" : "utf8"), found = keysIn(text, from(dir))
+      if (!found) throw new Error()
+      for (const v of found) me.keys.add(v)
+      if (!text.includes("{file:")) me.settings.set(file, stamp)  // the file it names may change without it
+    } catch (x) { if (x.code !== "ENOENT") unread.push(file) }
+  }
+  if (unread.join() !== me.unread.join()) for (const file of unread) console.error(`key-wall: ${file} could not be read`)
+  me.unread = unread
+}
+
 // --- what this process knows, one for all copies of this file ----------------------------------------------------------
-const me = (globalThis[Symbol.for("key-wall/1")] ??= { wall: null, env: "", user: {}, read: 0, files: new Map(), writes: 0, stored: false })
+const me = (globalThis[Symbol.for("key-wall/3")] ??= { wall: null, env: "", user: {}, read: 0, files: new Map(), writes: 0, stored: false, settings: new Map(), keys: new Set(), typed: new Map(), heard: new Set(), deaf: [], unread: [] })  // another number when it holds more: an older copy beside this one has its own
 const REGISTRY = process.env.KEY_WALL_REGISTRY?.split(";") ?? ["HKCU\\Environment", "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"]
 const ASKS_REGISTRY = /\breg(?:\.exe)?\b|HKCU|HKLM|HKEY_|Registry|EnvironmentVariable|\bsetx\b|\\Environment\b/i
 
@@ -280,12 +362,10 @@ function secrets() {  // {NAME: value}
 function wall() {
   if (me.wall && Date.now() - me.at < 2000) return me.wall
   me.at = Date.now()
-  const vars = secrets(), env = JSON.stringify([vars, me.user])
+  readSettings()
+  const vars = secrets(), env = JSON.stringify([vars, me.user, me.keys.size])
   if (me.wall && me.env === env) return me.wall
-  const all = build(vars), more = build(me.user)  // one name can have an old value here and a new one there
-  for (const [gram, at] of more.grams) all.grams.set(gram, [...(all.grams.get(gram) ?? []), ...at])
-  all.short.push(...more.short)
-  all.values.push(...more.values)
+  const all = build([...Object.entries(vars), ...Object.entries(me.user), ...[...me.keys, ...[...me.typed.values()].flat()].map((v) => ["a key of OpenCode's settings", v])])  // one name can have an old value here and a new one there
   me.env = env
   return (me.wall = all)
 }
@@ -317,10 +397,10 @@ function strip(e) {
 const real = (p) => { try { return realpathSync.native(p) } catch { return dirname(p) === p ? p : join(real(dirname(p)), basename(p)) } }  // links resolved; a missing tail kept as is
 
 // what the tool `grep` may not print: a login file by its name or place, or a `.env`, as the agent files' `read` rules name it; in `.ssh` all but what holds no key
-const LOGIN_FILE = /(^|[\\/])((\.credentials|auth)\.json|(gh|GitHub CLI)[\\/]hosts\.yml|glab-cli[\\/]config\.yml|\.git-credentials|[._]netrc|\.pypirc|\.pgpass|\.docker[\\/]config\.json|\.kube[\\/]config|\.aws[\\/]credentials|\.ssh([\\/](?!(config|known_hosts[^\\/]*|authorized_keys|[^\\/]*\.pub)$).*)?|(users|home)[\\/][^\\/]+[\\/]\.npmrc|root[\\/]\.npmrc|[^\\/]*\.env(\.(?!example$)[^\\/]*)?)$/i
+const LOGIN_FILE = /(^|[\\/])((\.credentials|auth)\.json|(gh|GitHub CLI)[\\/]hosts\.yml|glab-cli[\\/]config\.yml|\.git-credentials|[._]netrc|\.pypirc|\.pgpass|\.docker[\\/]config\.json|\.kube[\\/]config|\.aws[\\/]credentials|\.ssh([\\/](?!(config|known_hosts[^\\/]*|authorized_keys|[^\\/]*\.pub)$).*)?|(users|home)[\\/][^\\/]+[\\/]\.npmrc|root[\\/]\.npmrc|[^\\/]*\.env(\.(?!example$)[^\\/]*)?|opencode[\\/]opencode[^\\/]*\.jsonc?[^\\/]*|\.config[\\/]opencode[\\/]config\.jsonc?[^\\/]*|opencode\.jsonc?[._~-][^\\/]+)$/i
 // where logins lie, from the home folder: a search in a folder above one prints it
 const LOGINS = [".ssh/id", ".npmrc", ".docker/config.json", ".kube/config", ".aws/credentials", ".netrc", ".pypirc", ".pgpass", ".git-credentials", ".config/gh/hosts.yml", ".config/glab-cli/config.yml",
-  ".claude/.credentials.json", ".codex/auth.json", ".pi/agent/auth.json", ".local/share/opencode/auth.json", "AppData/Roaming/GitHub CLI/hosts.yml"]
+  ".claude/.credentials.json", ".codex/auth.json", ".pi/agent/auth.json", ".local/share/opencode/auth.json", ".config/opencode/opencode.jsonc", "AppData/Roaming/GitHub CLI/hosts.yml"]
 // an `include` that names only files that are none: plain letters and `*`, one ending or `{ts,tsx}`; `!*.md` searches all the others
 const NOT_LOGINS = /^[\w.*?/\\-]*\.(?:(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml)|\{(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml)(,(?:md|txt|log|jsonl|py|m?js|tsx?|css|html|toml))*\})$/i
 // what a `*` may stand for. Names, no rule "`.env.` and anything": `*.ts` takes in a `.env.ts` too, and `*.test.*` a `.env.test.local`
@@ -378,6 +458,7 @@ function searched(dir, input) {  // null or [why, the way out]: the tool `grep` 
 
 const READERS = /(?:^|[\s;|&({=$])(?:cat|bat|type|gc|get-content|more|less|head|tail|nl|tac|od|xxd|strings|base64|certutil|format-hex|fhx|rg|grep|egrep|findstr|sls|select-string|awk|sed|rtk\s+(?:read|smart|json|log)|jq|yq|sort|import-csv|convertfrom-\w+|source|git\s+show|git\s+diff)(?:\.exe)?(?=\s)|\bReadAll|\bReadLines|\bOpenText|\bopen\(|readFile|read_text|read_bytes|(?:^|\s)<\s*\S/i
 const HOW = "a program that needs the login reads it by itself; for the names in a `.env` read `.env.example`; else ask the owner"
+const TEXT = "; only text and no file? Give the folder as `workdir`, not by `cd` or `git -C`, and write a script with the `write` tool"
 
 const bare = (p) => p.replace(/::?\$DATA$/i, "").replace(/[. ]+$/, "")  // Windows opens the same file with these behind its name
 
@@ -407,8 +488,9 @@ export function opens(command, dir) {  // the login file a plain reader in this 
   if (!READERS.test(command)) return ""
   const moves = /\b(?:cd|chdir|pushd|sl|set-location|push-location)\b|\s-C\s/i.test(command)  // then a name is not where it seems
   const there = (w) => moves || places(dir || ".", atHome(w)).some((p) => existsSync(p))  // `rg process.env` names no file
-  const words = [...new Set(command.split(/[\s"'`;|&<>(),=]+/))].filter((w) => /[\\/.~]|^id_/.test(w) && w.length < 400 && !/[*?]|^(?:process|import\.meta|Deno)\.env\b/.test(w.replace(/^@?[\\/]{2}\?(?=[\\/])/, "")))
+  const words = [...new Set(command.split(/[\s"'`;|&<>(),=]+/).map((w) => w.replace(/[*?]+$/, "")))].filter((w) => /[\\/.~]|^id_/.test(w) && w.length < 400 && !/[*?]|^(?:process|import\.meta|Deno)\.env\b/.test(w.replace(/^@?[\\/]{2}\?(?=[\\/])/, "")))
   return words.find((w, i) => {
+    if (moves && /^opencode\.jsonc?$/i.test(w) && /config[\\/]+opencode(?![\w.-])/i.test(command)) return true  // `cd ~/.config/opencode; cat opencode.jsonc`; a project's own lies in `.opencode`
     if (i >= 500) return LOGIN_FILE.test(bare(w))  // a long script: the disk is asked for its first 500 only
     let far
     try { far = away(w, dir) } catch { return LOGIN_FILE.test(bare(w)) }  // `file:///usr/x` is no file of Windows
@@ -434,6 +516,23 @@ export function forStore(p, job = false) {  // one value on its way into the sto
   }
 }
 
+const KEPT = 2  // the values a login had before, beside all it has now: each costs the wall time
+
+// what `metadata` keeps beside a login: the secret a client got at an MCP server, an id token. No address and no joined words in small letters (`client_secret_post`)
+const beside = (x) => Object.entries(x && typeof x === "object" ? x : {}).flatMap(([n, v]) => (typeof v !== "string" ? beside(v) : secretName(n) && !/:\/\/|^[a-z]+(?:[-_. ][a-z]+)+$/.test(v) ? [v] : []))
+
+// A row of OpenCode's own table of typed keys, as OpenCode reads it: they stand in no variable and no setting, and its api hands them to any shell. Heard here, a value is known before it can be printed.
+function hear(row) {
+  const cells = Object.values(row ?? {}), id = cells.find((x) => /^cred_/.test(x)) ?? ""
+  for (const cell of cells) if (typeof cell === "string" && /^\s*\{/.test(cell)) try {
+    const got = JSON.parse(cell), found = ["key", "access", "refresh", "token"].map((n) => got[n]).filter((v) => typeof v === "string")
+    if (found.length || got.type === "external") me.heard.add(id)
+    const now = [...found, ...beside(got.metadata)].filter((v) => !standIn(v)), old = me.typed.get(id) ?? []
+    me.typed.set(id, [...old.filter((v) => !now.includes(v)).slice(-KEPT), ...now])
+    if (now.some((v) => !old.includes(v))) me.wall = null
+  } catch {}  // `learn` tells what was not heard
+}
+
 async function wallStore() {
   if (me.stored) return
   const { Database } = await import("bun:sqlite")
@@ -442,7 +541,20 @@ async function wallStore() {
     const before = Database.prototype[how]
     Database.prototype[how] = function (sql, ...rest) {
       const s = before.call(this, sql, ...rest)
-      if (done.has(s) || typeof sql !== "string" || !TABLES.test(sql)) return s
+      if (done.has(s) || typeof sql !== "string") return s
+      if (/\bfrom\s+["`]?credential\b/i.test(sql)) {
+        done.add(s)
+        for (const run of ["all", "values", "get"]) {
+          const was = s[run]
+          if (typeof was === "function") s[run] = function (...params) {
+            const got = was.apply(this, params)
+            for (const row of run === "get" ? [got] : got ?? []) hear(row)
+            return got
+          }
+        }
+        return s
+      }
+      if (!TABLES.test(sql)) return s
       done.add(s)
       const job = JOBS.test(sql)
       for (const run of ["all", "values", "run", "get"]) {
@@ -484,8 +596,31 @@ export async function clean(file) {  // in place and of the same length: OpenCod
 
 const data = () => join(process.env.XDG_DATA_HOME && isAbsolute(process.env.XDG_DATA_HOME) ? process.env.XDG_DATA_HOME : join(homedir(), ".local", "share"), "opencode", "shell")
 
+const LIST = "the list of keys typed in by hand", LATE = 10e3
+let answers = 0
+function told(deaf) {
+  if (deaf.join() !== me.deaf.join()) for (const x of deaf) console.error(`key-wall: ${x} could not be read`)
+  me.deaf = deaf
+}
+
+async function learn(ctx) {  // the list makes OpenCode read its table, and `hear` hears it; what was not heard is told in each result
+  const deaf = [], before = answers
+  setTimeout(() => { if (answers === before) told([LIST]) }, LATE).unref?.()  // it may never answer
+  try {
+    const all = (await ctx.integration.list())?.data
+    if (!Array.isArray(all)) throw new TypeError()
+    for (const { id, connections } of all) if ((connections ?? []).some((c) => c.type === "credential" && !me.heard.has(c.id))) deaf.push(`the key typed in for ${id}`)
+  } catch { deaf.push(LIST) }
+  answers++
+  told(deaf)
+}
+
 async function follow(ctx) {
+  let soon = null
+  const ask = () => { soon = null; learn(ctx) }
+  ask()
   for await (const e of ctx.event.subscribe()) {
+    if (/^(?:credential|integration)\.|^shell\.created$/.test(e?.type)) soon ??= setTimeout(ask, 50)  // a login renews without an event, so each command asks
     const at = e?.data ?? e?.properties ?? {}
     if (e?.type === "shell.created" && at.info?.file) me.files.set(at.info.id, at.info.file)
     if (e?.type !== "shell.exited" || !me.files.has(at.id)) continue
@@ -517,6 +652,8 @@ export default {
         if (ASKS_REGISTRY.test(JSON.stringify(e.input ?? "")) && !readRegistry()) throw Object.assign(new Error(), { code: "the registry could not be read" })
         if (e.status === "completed") {
           e.result = deep(e.result, wall())
+          const unread = [...me.unread, ...me.deaf]
+          if (unread.length) e.result = { ...e.result, content: [{ type: "text", text: `key-wall: ${unread.join(", ")} could not be read, so a key in it is hidden by its form only: tell the owner` }, ...(e.result?.content ?? [])] }
           return
         }
         const message = hide(String(e.error?.message ?? ""), wall()), metadata = deep(e.error?.metadata, wall())
@@ -536,8 +673,8 @@ export default {
         if (why) stop(`\`# needs\` gives a key to one plain command only: ${why}`, "`<program> <arguments> # needs NAME`, alone in the call")
         const none = names.find((n) => !Object.keys(secrets()).some((k) => k.toUpperCase() === n.toUpperCase()))
         if (none) stop(`there is no secret variable \`${none}\``, "ask the owner to set it, then restart OpenCode")
-        const file = opens(command, input.workdir || ctx.location?.directory)
-        if (file) stop(`\`${file}\` holds a login`, HOW)
+        const file = opens(command, places(ctx.location?.directory ?? ".", input.workdir || ".")[2])  // the folder as OpenCode takes it
+        if (file) stop(`\`${file}\` holds a login`, HOW + TEXT)
       } else if (tool === "grep") {
         const hit = searched(ctx.location?.directory ?? ".", input)
         if (hit) stop(...hit)

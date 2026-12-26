@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 import common
+from roles import roles
 
 SHIP = {"hand": "ships when I say so", "auto": "ships by itself once tested",
         "request": "goes out by my merge requests"}
@@ -39,11 +40,9 @@ def main(argv):
 
 
 def models():
-    """The names `top_model` takes, the strongest first; none while there is no table."""
-    table = common.read(common.HERE / "roles" / "models.json") or {}
-    table = {**table.get("models", table), **common.settings()["models"]}
-    ranked = {name: m["rank"] for name, m in table.items() if isinstance(m, dict) and isinstance(m.get("rank"), (int, float))}
-    return sorted(ranked, key=ranked.get, reverse=True)
+    """The names `top_model` takes, the strongest first."""
+    known = roles.models(common.home())
+    return sorted(known, key=lambda name: known[name]["rank"], reverse=True)
 
 
 def rows(owner, names):

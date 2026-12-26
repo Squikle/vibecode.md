@@ -106,6 +106,11 @@ class Text(unittest.TestCase):
                 text = note(day.batch("job", "The job", "building", "13:30"), report=f"## What changed\n- By C now:\n{block}\n\n## Try\nPress `S`\n")
                 got = text.partition("## What was done\n")[2].partition("\n\n**Try it")[0].split("\n")
                 self.assertEqual(got, ["- By C now:", *says] if says else ["- By C now: (code)"])
+        with self.subTest("a key in it"):
+            key = "ghp_" + "Zebr1aQuokka" * 3
+            text = note(day.batch("job", "The job", "building", "13:30"), report=f"## What changed\n- By C now:\n```\nold: A --> B\nC: {key}\nD\n```\n")
+            self.assertNotIn(key, text)
+            self.assertRegex(text, r"(?m)^```\nold: A --> B\nC: .*\nD\n```$")
         two = f"## What changed\n- a\n```js\nx\n```\n- b\n{rows}\n- c\n\n## Try\nPress `S`\n"
         text = note(day.batch("job", "The job", "building", "13:30"), report=two)
         self.assertIn("\n".join(["- a (code)", "- b", rows, "- c"]), text)

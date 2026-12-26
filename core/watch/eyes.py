@@ -6,6 +6,13 @@ import common
 from tick import facts
 from watch import noted
 
+REPEAT_S = facts.REPEAT_S
+
+
+def stood(at, now, awake):
+    """How long something stands, by the time that the machine ran without a gap. A time that lies ahead is from before the clock was set back."""
+    return now - max(at if at <= now + 60 else 0, awake)
+
 
 def gate(*names):
     """The gate's own modules of these names: they find each other as plain files of one folder."""

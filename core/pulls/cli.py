@@ -10,6 +10,7 @@ HELP = """kit pulls: what other people want to change here. Their code is read, 
   kit pulls show <n> [<path>]                    the change, or one file as it would be; each line with a `>`, to be read
   kit pulls take <n>... --words "<their words>"  a job, `pull-<n>`, with gate and review: its tests then run here
   kit pulls close <n> "<reason>" --words "<their words>"   sends the reason and closes it
+  kit pulls hourly on --words "<their words>"    from then on GitHub is asked once an hour and you hear of a new one. `off`: no more; it takes no words
 
 `--words`: a message of the owner, letter by letter. It names the number, or answers a message of yours that has it as `#<n>`; one may name several.
 It counts for the commit you told them of before it, and for no later one. Before a `take` they are told, word for word:
@@ -37,7 +38,9 @@ def _parser():
     take.add_argument("n", type=int, nargs="+")
     close.add_argument("n", type=int)
     close.add_argument("reason")
-    for p in (take, close):
+    hourly = sub.add_parser("hourly", allow_abbrev=False)
+    hourly.add_argument("to", choices=("on", "off"))
+    for p in (take, close, hourly):
         p.add_argument("--words", default="")
     return ap
 
@@ -56,4 +59,6 @@ def main(argv):
         return take.take(list(dict.fromkeys(a.n)), a.words)
     if a.word == "close":
         return close.close(a.n, a.reason, a.words)
+    if a.word == "hourly":
+        return yes.hourly(a.to == "on", a.words)
     return look.show(a.all)

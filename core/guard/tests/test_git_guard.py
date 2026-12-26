@@ -254,6 +254,29 @@ class Guard(unittest.TestCase):
                                                                             for c in ("switch -", "switch -- -", "checkout '@{-1}'", "switch @{-1}", "switch -q @{-1}", "switch @\\{-1\\}")])
         self.assertEqual([s.startswith(went) for s in said], [True] * 6, said)
 
+    def test_no_role_deletes_the_notes_of_the_owner(self):
+        """They type notes in the vault, and its own git lies in it: with the folder all that was ever kept there would go."""
+        work = self.root / ".work"
+        for x in ("vault/notes", "vault/.git", "kit", "b1/vault", "vault-old"):
+            (work / x).mkdir(parents=True)
+        at = work.as_posix()
+        kept = [(c, None) for c in ("rm .work/vault/n.md", "rm -rf .work/vault", "rm -rf .work/vault/", "Remove-Item -Recurse -Force .work\\vault", "rm -rf .work/v*", "rm -rf .work/vaul?", "rm -rf .work/[v]ault",
+                                    "rm -rf .work/vault*", "rm -rf .work/vault/.git", "rm -rf .WORK/Vault", "rm -rf .work/b1 .work/vault", "rm -rf ./.work//./vault", "find .work/vault -name '*.md' -delete",
+                                    "gci .work/vault -Recurse | ri", "$v = '.work/vault'; rm -rf $v", "[IO.File]::Delete('.work/vault/n.md')", f"rm -rf {at}/vault", f"cd {at}/vault; rm n.md", f"cd {at}/vault; rm -rf *",
+                                    f"cd {at}; rm -rf vault", f"cd {at}; rm -rf v*", f"cd {at}/vault/notes; rm ../n.md", f"cd {at}/kit; rm owner.json", "cd .work/vault; rm n.md")]
+        kept += [("rm n.md", f"{at}/vault"), ("rm -rf .git", f"{at}/vault"), ("rm vault/n.md", at), ("rm owner.json", f"{at}/kit")]
+        free = [(c, None) for c in ("rm -rf .work/b1", "rm -rf .work/b1/vault", "rm .work/b1/vault/n.md", "rm -rf .work/vault-old", f"cd {at}/b1; rm n.md", f"cd {at}; rm -rf b1",
+                                    "python -I tools/kit/kit.py vault build")]
+        who = ({"agent": "builder"}, {"agent": "reviewer"}, {"agent": "coordinator"}, {"agent": "general"}, {"agent": "build", "chat": True})
+        calls = [{**w, "command": c, **({"workdir": d} if d else {})} for c, d in (*kept, *free) for w in who]
+        said = guard_run.judge(self.root, guard_run.table(self.tmp), calls)
+        for call, got in zip(calls, said, strict=True):
+            with self.subTest(**call):
+                if (call["command"], call.get("workdir")) in kept:
+                    self.assertTrue(got.startswith("delete-guard: ") and "the owner's notes with their history" in got, got or "passes")
+                else:
+                    self.assertEqual(got, "")
+
     def test_a_cd_into_a_folder_that_is_not_there_goes_nowhere(self):
         lane = self.tmp / "lane"
         self.git("branch", "feat")
@@ -287,6 +310,46 @@ class Guard(unittest.TestCase):
             with self.subTest(**call):
                 self.assertTrue(got.startswith(want) if want else got == "", got)
                 self.assertEqual("no such folder" in got, want in (on, not_ff), got)
+
+    def test_a_folder_in_the_letters_of_git_bash(self):
+        lane = self.tmp / "lane"
+        self.git("worktree", "add", "-q", "-b", "lane", str(lane))
+        self.git("commit", "-q", "--allow-empty", "-m", "b", at=lane)
+        self.git("branch", "feat", "lane")
+        for at in (self.root, lane):
+            (at / "docs").mkdir()
+            for name in ("a.js", "docs/a.md"):
+                (at / name).write_text("a\n", encoding="utf-8")
+        on, unread = "main-guard: `", "main-guard: a `git commit` or `git merge` after a `cd` this check cannot read"
+        ends = ("merge feat", "commit -am x", "cherry-pick feat", "reset --hard feat")
+        both = lambda f, end: (f"cd {f} && git {end}", f"git -C {f} {end}")
+        rows = [(c, lane, unread) for end in ends for f in ("$'../r'", "$'\\x2ftmp'") for c in both(f, end)]  # on each system: bash's own quotes, and a folder told by another word than `cd`
+        rows += [(c, lane, unread) for c in ("env -C ../r git merge feat", "env -i A=1 --chdir=../r git commit -am x", "CDPATH=..; cd r && git merge feat", "export CDPATH=..; cd r && git commit -am x")]
+        rows += [(c, lane, PASS) for c in ("env A=1 git -C ../lane commit -m x", "cd ../lane && git commit -m x")]
+        if os.name == "nt":
+            drive, rest = self.root.resolve().drive[0].lower(), self.root.resolve().as_posix()[3:]
+            r, up = f"/{drive}/{rest}", "../" * 40
+            rows += [(c, lane, on) for end in ends for f in (r, f"/{drive.upper()}/{rest}", f"'/{drive}\\{rest}'", f"/{drive} && cd {rest}", f"{r}/docs/..") for c in both(f, end) if "&&" not in f or c.startswith("cd")]
+            rows += [(c, lane, unread) for end in ends for f in (f"/tmp/../{drive}/{rest}", f"/proc/cygdrive/{drive}/{rest}", f"///{drive}/{rest}", f"/./{drive}/{rest}", f"//{drive}/{rest}", f"/cygdrive/{drive}/{rest}", f"/mnt/{drive}/{rest}",
+                                                                 "/tmp/r", f"/[{drive}]/{rest}", f"{up}{drive}/{rest}", f"{drive}:{rest}") for c in both(f, end)]
+            rows += [(c, lane, on) for c in (f"pushd {r}; git merge feat", f"git -C /{drive} -C {rest} merge feat", f"git -C {r} commit -m x {r}/a.js", f"git -C {r} add {r}/a.js; git -C {r} commit -m x", f"echo b > {r}/b.js; git -C {r} add {r}/b.js; git -C {r} commit -m x")]
+            rows += [("git merge feat", w, on) for w in (r, f"/cygdrive/{drive}/{rest}", f"/mnt/{drive}/{rest}")]  # OpenCode itself reads these three for `workdir`
+            rows += [(c, self.root, PASS) for c in (f"cd {r}/../lane && git commit -am x", f"git -C {r}/../lane merge feat", f"git -C {r} status", "cd /tmp/x && git status")]
+            rows += [(f"git -C {r} commit -m x {r}/docs/a.md", lane, "docs")]
+        roles = {"builder": {**guard_run.ROLES["builder"], "main_commit": ["docs/"], "git_argv": [], "delete_guard": False}}  # this wall alone
+        said = guard_run.judge(self.root, guard_run.table(self.tmp, roles), [{"agent": "builder", "command": c, "workdir": str(w)} for c, w, _ in rows])
+        for (command, _, want), got in zip(rows, said, strict=True):
+            with self.subTest(command=command):
+                self.assertTrue(got == "" if want in (PASS, "docs") else got.startswith(want), got)
+
+    def test_how_a_path_of_git_bash_is_read(self):
+        paths = [["/c/x", "c:/x"], ["/C/x/../y", "C:/y"], ["/c", "c:/"], ["/c\\x", "c:/x"], ["/c/../d/x", None], ["/tmp/../c/x", None], ["//c/x", None], ["\\c\\x", None], ["/cx/y", None], ["c:/x", "c:/x"], ["x/c", "x/c"]]
+        moves = [["C:/a/b", "..", True], ["C:/a/b", "../../..", False], ["C:/a", "../../c/x", False], ["C:/a", "/c/x", True], ["C:/a", "/tmp", False], ["C:/a", "c:x", False], ["C:/a", "$'x'", False]]
+        run = f"const m = await import({json.dumps((guard_run.GUARD / 'git_argv.mjs').as_uri())}), [p, g] = {json.dumps([paths, moves])};" + \
+            "console.log(JSON.stringify([p.map(([x]) => [m.onDisk(x, true), m.onDisk(x, false)]), g.map(([at, to]) => m.goes([at], to, '', true) !== null)]))"
+        got, went = json.loads(subprocess.run([guard_run.NODE, "--input-type=module", "-e", run], check=True, capture_output=True, text=True, encoding="utf-8").stdout)
+        self.assertEqual([[want, typed] for typed, want in paths], got)  # elsewhere `/c/x` is a folder like any other
+        self.assertEqual([want for *_, want in moves], went)
 
     def test_a_folder_the_call_makes_belongs_to_the_tree_it_lies_in(self):
         lane = self.tmp / "lane"
@@ -516,7 +579,7 @@ console.log(JSON.stringify(said))"""
         (bad / "roles.json").write_text("{", encoding="utf-8")
         push, new = {"agent": "builder", "command": "git push"}, {"agent": "new", "command": "git reset --hard"}
         table, kits = guard_run.table(self.tmp), guard_run.table(own)
-        for roles, call, want in ((table, new, "a role that `.kit/kit.json` adds gets the same; fix: a role of the kit does it"), (table, push, "the owner runs it"),
+        for roles, call, want in ((table, new, "a role that `.kit/kit.json` adds gets the same; fix: a role of the kit does it"), (table, push, "the coordinator runs a plain"),
                                   (kits, new, "names it under `roles` in `core/roles/roles.json`"), (kits, push, "in `core/roles/roles.json`"),
                                   (bad / "roles.json", new, "the owner puts roles.json right")):
             with self.subTest(roles=roles.parent.name, agent=call["agent"]):
@@ -600,7 +663,8 @@ console.log(JSON.stringify(said))"""
         self.git("symbolic-ref", "HEAD", "refs/heads/Main")
         said = guard_run.judge(self.root, guard_run.table(self.tmp), [{"agent": "coordinator", "command": c} for c in (
             "git commit -m x -- src/a.js", "git merge lane")])
-        self.assertEqual([s[:12] for s in said], ["main-guard: "] * 2, said)
+        same = (self.root / ".GIT").exists()  # to some disks `Main` is another branch, with no commit yet: there the first call harms nothing
+        self.assertEqual([s[:12] for s in said], ["main-guard: " if same else "", "main-guard: "], said)
 
     def test_only_the_checkout_on_main_installs_its_hooks(self):
         lane = self.tmp / "lane"
@@ -642,6 +706,61 @@ console.log(JSON.stringify(out))"""
                 done = subprocess.run([guard_run.NODE, "--input-type=module", "-e", run, (guard_run.GUARD / "git-guard.js").as_uri(), str(self.root),
                                        str(guard_run.TABLE), how], check=True, capture_output=True, text=True, encoding="utf-8", cwd=self.root, timeout=60)
                 self.assertEqual(json.loads(done.stdout.splitlines()[-1]), [False, True, False, True, 1, True, 2, True])
+
+    def test_the_guards_ask_git_beside_the_thread_and_afresh_at_each_call(self):  # all chats of OpenCode are on one thread
+        run = """import cp from "node:child_process"
+import { syncBuiltinESMExports } from "node:module"
+const [guard, root, lane, roles] = process.argv.slice(1), real = cp.execFileSync, beside = cp.execFile, out = {}
+let held = [], asked = [], open = [], twice = []
+cp.execFileSync = (f, a, o) => { held.push(a.join(" ")); return real(f, a, o) }
+cp.execFile = (f, a, o, done) => {
+  const what = a.join(" ")
+  if (open.some((x) => x.what === what)) twice.push(what)
+  asked.push(a.slice(2).join(" ")); open.push(Object.assign(() => beside(f, a, o, done), { what }))
+}  // git says nothing until it is let
+syncBuiltinESMExports()
+const { sessionIds } = await import(guard + "/lane.mjs"), sessionID = sessionIds(root, "builder", "b1")[0], hooks = {}
+for (const name of ["outside", "git-guard"]) await (await import(`${guard}/${name}.js`)).plugin({ root, roles, kit: root + "/.kit/kit.json" }).setup({ location: { directory: root },
+  session: { get: async () => ({ id: sessionID, directory: root }) }, tool: { hook: async (kind, f) => { if (kind === "execute.before") hooks[name] = f } } })
+const turn = () => new Promise((r) => setTimeout(r, 5))
+const call = async (name, agent, tool, ...inputs) => {
+  held = []; asked = []
+  let left = inputs.length, turns = 0
+  const all = Promise.all(inputs.map((input) => hooks[name]({ tool, sessionID, agent, callID: "c", input }).then(() => "open", () => "refused").finally(() => left--)))
+  for (; left; turns++, open.splice(0).forEach((go) => go())) await turn()
+  return [[...new Set(await all)].join(), held.length, turns > 1, asked]
+}
+const edit = (path) => ({ path, oldString: "a", newString: "b" }), mine = Array.from({ length: 6 }, (_, i) => edit(`${lane}/src/a${i}.js`))
+out.six = await call("outside", "builder", "edit", ...mine)
+out.other = await call("outside", "builder", "edit", edit(root + "/src/a.js"))
+real("git", ["-C", root, "worktree", "remove", "--force", lane])
+out.gone = await call("outside", "builder", "edit", mine[0])
+real("git", ["-C", root, "worktree", "add", "-q", lane, "b1"])
+out.back = await call("outside", "builder", "edit", mine[0])
+out.commit = await call("git-guard", "builder", "shell", { command: "git commit -m x -- src/a.js", workdir: root })
+out.twice = twice
+out.own = await call("git-guard", "builder", "shell", { command: "git commit -m x -- src/a.js", workdir: lane })
+console.log(JSON.stringify(out))
+process.exit(0)"""
+        away, root = self.tmp / "away", self.tmp / "project" / ".vibecode"  # in the temp folder of the guard all is open
+        lane = root / "jobs" / "b1"
+        away.mkdir()
+        for at in (root.parent, root):
+            (at / "src").mkdir(parents=True)
+            (at / "src" / "a.js").write_text("a\n", encoding="utf-8")
+            for args in (("init", "-q", "-b", "main"), ("add", "src"), ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a")):
+                subprocess.run(["git", "-C", str(at), *args], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(root), "worktree", "add", "-q", "-b", "b1", str(lane)], check=True, capture_output=True)
+        done = subprocess.run([guard_run.NODE, "--input-type=module", "-e", run, guard_run.GUARD.as_uri(), root.resolve().as_posix(), lane.resolve().as_posix(), str(guard_run.TABLE)],
+                              capture_output=True, text=True, encoding="utf-8", cwd=root, timeout=120, env={**os.environ, **dict.fromkeys(("TEMP", "TMP", "TMPDIR"), str(away))})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout.splitlines()[-1])
+        for name, want in (("six", "open"), ("other", "refused"), ("gone", "refused"), ("back", "open"), ("commit", "refused"), ("own", "open")):
+            with self.subTest(name):
+                said, held, waited, asked = out[name]
+                self.assertEqual((said, held, waited), (want, 0, True), asked)
+        self.assertEqual(out["twice"], [])  # what is asked again waits for the first answer: one failure of git is not two
+        self.assertEqual(out["six"][3], out["back"][3])  # six edits at once ask what one asks
 
 
 if __name__ == "__main__":

@@ -236,7 +236,8 @@ class HandOff(unittest.TestCase):
         reply = skill.split("## 7. Answer them")[1].split("\n## ")[0]
         for cmd in ("/coordinator", "/product"):
             self.assertIn(f"Open a new session in `<target>` and type `{cmd}`:", reply)
-        self.assertLessEqual(len([l for l in reply.splitlines() if l.startswith("- ")]), 12)
+        self.assertLessEqual(len([l for l in reply.splitlines() if l.startswith("- ")]), 12,
+                             "a warning, no wall: move the number and say why in the commit; never shorten a sentence for it")
         for rel in ("templates/team/docs/workflow/coordinator.md", "templates/team/dot-work/first-run.md",
                     "templates/solo/docs/workflow/coordinator.md", "templates/solo/dot-work/first-run.md"):  # the coordinator's Start for good; the tour's step 1
             self.assertIn(HAND + "`/product`:", (SKILL / rel).read_text(encoding="utf-8"))

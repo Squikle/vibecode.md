@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from test_gate import Repo, core, gate_ship, gate_slots
+from test_gate import Repo, core, gate_ship, gate_slots, lock
 
 GATE = Path(__file__).resolve().parents[1]
 PY = f'"{sys.executable}"'
@@ -44,7 +44,7 @@ class Project(unittest.TestCase):
         shutil.copytree(GATE, cls.main.root / "kit/gate", ignore=shutil.ignore_patterns("tests", "__pycache__"))
         shutil.copy(GATE.parent / "common.py", cls.main.root / "kit")
         shutil.copy(GATE.parent / "kit.py", cls.main.root / "kit")
-        for part in ("roles", "engine", "deploy"):  # `ship` asks the first two whose words it goes by, and `roles` needs the third
+        for part in ("roles", "engine", "deploy", "find"):  # `ship` asks the first two whose words it goes by, and `roles` needs the third; `find` hides passwords in a red log
             shutil.copytree(GATE.parent / part, cls.main.root / "kit" / part, ignore=shutil.ignore_patterns("tests", "__pycache__"))
         cls.main.commit("start", {".gitignore": "kit/\n.work/\n", "t.py": suite(False), ".kit/ci.json": ci("t.py")})
 
@@ -94,6 +94,19 @@ class WhoseCi(Project):
             code, out, _ = self.gate(self.root / "its-own-red-listed", "run", "HEAD")
             self.assertEqual((code, " KNOWN-RED " in out), (0, True), out)
 
+    def test_a_list_that_cannot_be_read_ends_it_before_any_part(self):
+        lane, ran = self.lane("lists", {"t.py": "import os\nopen(os.environ['RAN'], 'w').close()\n"}), self.root / "ran"
+        for name, text, said in (("blind-ok.json", "{", "cannot be read"), ("blind-ok.json", '{"blind": [{"id": "a"}, {"reason": "x"}]}', "entry 2 of `blind` in "),
+                                 ("known-reds.json", "[]", "cannot be read"), ("known-reds.json", '{"reds": [{"part": "unit"}]}', "entry 1 of `reds` in ")):
+            with self.subTest(name=name, text=text):
+                path = self.main.root / ".kit" / name
+                path.write_text(text, encoding="utf-8")
+                try:
+                    code, out, err = self.gate(lane.root, "run", "HEAD", RAN=str(ran))
+                finally:
+                    path.unlink()
+                self.assertEqual((code, f".kit/{name}" in err, said in err, "Traceback" in err, ran.exists()), (2, True, True, False, False), out + err)
+
     def test_a_red_that_is_open_is_in_every_answer(self):
         """The part is not the diff's: a gate by hand that leaves it out, `wait`, `status`, the next gate, and a gate for
         which the part is gone."""
@@ -137,7 +150,8 @@ class WhoseCi(Project):
     def test_the_end_of_a_gate_ends_what_it_started(self):
         """A part whose command starts two more processes; the gate is stopped as Ctrl+C does, its time is up, or it is
         killed by the pid in its `gate.pid`. Within seconds none of them is left."""
-        child = "import os,time;open(os.environ['PIDS'],'a').write(str(os.getpid())+'\\n');time.sleep(25)"
+        # a file each: when two programs append to one at the same moment, Windows can lose a line
+        child = "import os,time;open(os.environ['PIDS']+'.'+str(os.getpid()),'w').close();time.sleep(25)"
         lane = self.lane("slow", {"t.py": "import subprocess, sys\n"
                                           f"subprocess.Popen([sys.executable, '-c', {child!r}])\n"
                                           f"subprocess.run([sys.executable, '-c', {child!r}])\n"})
@@ -162,15 +176,23 @@ sys.exit(cli.main(sys.argv[1:]))"""
                 gate = subprocess.Popen([*start, "run", sha], cwd=lane.root, env={**os.environ, "PIDS": str(pids)},
                                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 self.addCleanup(gate.stdout.close)
-                started = self.until(lambda: pids.exists() and pids.read_text().count("\n") == 2, 30)
-                self.assertTrue(started, "the part did not start")
-                running = [int(pid) for pid in pids.read_text().split()]
+
+                def there():
+                    return [(f"pid {p.suffix[1:]}", p.stat().st_mtime) for p in self.root.glob(f"{name}.pids.[0-9]*")]
+                if not self.until(lambda: len(there()) == 2, 30):
+                    gate.kill()  # else the next row finds a gate of this commit that still runs, and is red by this one
+                    try:
+                        said = gate.communicate(timeout=30)[0].decode("utf-8", "replace")
+                    except subprocess.TimeoutExpired:
+                        said = "(nothing came within 30 s)"
+                    self.fail(f"the part did not start: {len(there())} of its 2 programs. The gate said: {said}")
+                running = there()
                 if name == "killed":
                     pid = core.PID.search((self.main.root / f".work/ci/{sha[:8]}/gate.pid").read_text(encoding="utf-8"))
                     os.kill(int(pid[1]), signal.SIGTERM)  # on Windows no signal: it ends that process, at once
                 else:
                     pids.with_name(pids.name + ".stop").touch()
-                self.assertTrue(self.until(lambda: not any(core.alive(pid) for pid in running), 10), "still running")
+                self.assertTrue(self.until(lambda: all(lock.gone(*x) for x in running), 10), "still running")
                 code = gate.wait(20)
                 if name != "killed":
                     self.assertEqual(code, 3)
@@ -199,8 +221,8 @@ sys.exit(cli.main(sys.argv[1:]))"""
                 self.addCleanup(gate.stdout.close)
                 self.addCleanup((folder / "go.txt").touch)  # the second part waits for it, also when this test fails
                 self.assertTrue(self.until((folder / "in.txt").exists, 30), "the second part did not start")
-                pid = int((folder / "left.txt").read_text())
-                self.assertTrue(core.alive(pid), "it ended before the gate")
+                child = f"pid {(folder / 'left.txt').read_text()}", (folder / "left.txt").stat().st_mtime
+                self.assertFalse(lock.gone(*child), "it ended before the gate")
                 if name == "cancel":
                     got = self.gate(lane.root, "cancel", sha)
                     self.assertEqual((got[0], " CANCELLED: " in got[1]), (0, True), got)
@@ -208,7 +230,7 @@ sys.exit(cli.main(sys.argv[1:]))"""
                     (folder / "go.txt").touch()
                 said = gate.communicate(timeout=30)[0].decode()
                 self.assertEqual(gate.returncode if code is not None else None, code, said)
-                self.assertTrue(self.until(lambda: not core.alive(pid), 5), "still running")
+                self.assertTrue(self.until(lambda: lock.gone(*child), 5), "still running")
 
     @staticmethod
     def until(true, seconds: float) -> bool:

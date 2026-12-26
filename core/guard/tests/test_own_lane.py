@@ -3,6 +3,7 @@ and what a link in the lane points at stay closed, also when they lie in the tem
 runs in one of these folders: `main` (the session's own start), `mine`, `other`, `scratch` (a worktree in the temp folder)."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +15,7 @@ import guard_run
 MINE, OPEN, SHUT, GIT, DEL = "mine", "", "refused", "git-guard", "delete-guard"
 CASES = [  # (where, the builder's command, "" or the guard that refuses)
     # undo: its own lane by workdir, `cd`, `-C` or a block
+    *[(MINE, f'git {x} -C "{{main}}" restore src/a.js', GIT) for x in ("--config-env user.name=PATH", "--attr-source HEAD", "-c user.name=x")],  # what an option takes is no command
     (MINE, "git checkout -- src/a.js", OPEN), (MINE, "git restore src/a.js", OPEN), (MINE, "git restore --staged .", OPEN),
     (MINE, "git checkout HEAD -- src/a.js", OPEN), (MINE, "if ($x) { git restore src/a.js }", OPEN),
     ("main", 'cd "{mine}"; git checkout -- src/a.js', OPEN), ("main", 'git -C "{mine}" restore src/a.js', OPEN),
@@ -45,6 +47,7 @@ CASES = [  # (where, the builder's command, "" or the guard that refuses)
     ("main", 'rm -rf "{temp}"', DEL),  # the temp folder that holds the trees
     # `.work/`: a batch's own files; never the kit's records
     ("main", "rm -rf .work/b1/probe", OPEN), ("main", "rm .work/kit/owner.json", DEL), ("main", "rm -rf .work/*", DEL),
+    ("main", "rm -rf .work/kit/kept", DEL), ("main", "rm .work/kit/kept/a.bundle", DEL),  # the only copy of a job's commits
     ("main", "rm -rf .work/k?t", DEL), ("main", "cd .work; rm -rf kit", DEL), (MINE, 'rm "{main}/.work/./kit/x"', DEL),
     # `git rm` and `git worktree move|remove` delete the place they name
     (MINE, "git rm -rf src", OPEN), (MINE, "git rm --cached x", OPEN), ("main", 'git -C "{mine}" rm src/a.js', OPEN),
@@ -112,14 +115,15 @@ class OwnLane(unittest.TestCase):
     def said(self, cases, agent="builder", batch="mine", env=None):
         def fill(command):
             for name, path in self.at.items():
-                command = command.replace("{" + name + "}", path.as_posix())
+                command = command.replace("{" + name + "}", path.as_posix()).replace("{/" + name + "}", f"/{path.drive[:1].lower()}{path.as_posix()[2:]}")
             return command
         where = lambda w: self.at[w.split("/")[0]].joinpath(*w.split("/")[1:])
         return guard_run.judge(self.main, self.roles, [{"agent": agent, "batch": batch, "dir": str(where(w)),
                                                         "command": fill(command)} for w, command, *_ in cases], env=env)
 
     def test_a_builder_undoes_and_deletes_in_its_own_lane_and_nowhere_else(self):
-        for (where, command, want), got in zip(CASES, self.said(CASES), strict=True):
+        cases = CASES + [(w, c.replace("{", "{/"), want) for w, c, want in CASES if os.name == "nt" and re.search(r"\{\w+}", c)]  # the same in the letters of Git Bash
+        for (where, command, want), got in zip(cases, self.said(cases), strict=True):
             with self.subTest(where=where, command=command):
                 self.assertTrue(got.startswith(want + ": ") if want else got == "", got)
 

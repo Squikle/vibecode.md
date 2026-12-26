@@ -57,22 +57,21 @@ def take(batch, texts=None):
     messages, if somebody has read them already."""
     engine = common.engine()
     sid, handed = engine.session_id("builder", batch), records.read(common.work() / batch / "ready.json", "ready") or {}
-    if not (mine := _since(batch, [sid], texts, sid=sid, live=handed.get("at"))):
+    if not (mine := _since(batch, [sid], texts, sid=sid, live=handed and records.here(handed))):
         return
     with common.lock(f"asked-{batch}"):
         have = {x["typed"]["id"] for x in read(batch) if x["typed"]}
-        commands = engine.commands().values()
         for t in mine:
-            if t["id"] not in have and (text := own(t["text"], commands)):
-                _write(batch, [_theirs(t), _quote(mask.mask(text, line=False))], at=t["at"])
+            if t["id"] not in have:
+                _write(batch, [_theirs(t), _quote(mask.mask(t["text"].strip(), line=False))], at=t["at"])
 
 
 def _since(batch, sids, texts=None, **more):
     """What the owner typed into these chats since the job began."""
-    began = (records.read(common.work() / batch / "batch.json", "batch") or {}).get("at")
-    if not began:
+    job = records.read(common.work() / batch / "batch.json", "batch")
+    if not job:
         return []
-    began = datetime.fromisoformat(began).replace(tzinfo=None)
+    began = datetime.fromisoformat(records.here(job)).replace(tzinfo=None)
     if texts is None:
         texts = common.engine().owner_texts((datetime.now() - began).days + 1, kit=True, **more)
     return [t for t in texts if t["sid"] in sids and t["at"] >= began.isoformat(timespec="seconds")]
@@ -82,16 +81,7 @@ def aside(batch):
     """[(role, what the owner typed to it)] of the job's other chats: it has no number and stops nothing, so the merge message names it."""
     engine = common.engine()
     whose = {engine.session_id(role, batch): role for role in roles.table(common.home()) if role != "builder"}
-    commands = engine.commands().values()
-    return [(whose[t["sid"]], mask.mask(text, line=False)) for t in _since(batch, whose) if (text := own(t["text"], commands))]
-
-
-def own(text, commands):
-    """What the owner typed of this message: the text of a `/command` is the kit's, what stands behind it is theirs."""
-    text = text.strip()
-    commands = [x.strip() for x in commands if x.strip()]
-    text = next((text[len(x):].strip() for x in commands if text.startswith(x)), text)
-    return "" if any(" ".join(text.split()).startswith(" ".join(x.split())[:60]) for x in commands) else text
+    return [(whose[t["sid"]], mask.mask(t["text"].strip(), line=False)) for t in _since(batch, whose)]
 
 
 def put(batch, text, replaces=None, words=None):

@@ -2,6 +2,8 @@
 // that nobody thought of, an alias or an extension. A login shown is told apart: no chat may see one, the owner's own neither.
 // Checked against gh 2.105 and glab's own pages, 2026-12.
 
+import { TAKES_NEXT } from "./git_argv.mjs"
+
 export const FORGES = /^(gh|glab)$/
 const HOSTS = { gh: "GitHub", glab: "GitLab" }
 
@@ -38,7 +40,7 @@ const TAKES = /^(--(upload-pack|depth|deepen|shallow-since|shallow-exclude|refma
 
 export function strangers(args, ours) {  // {why, fix} when this git call brings in what somebody outside wrote, or null. `args`: its words, `ours(from)`: does the project get its own from there
   let k = 0
-  while (args[k]?.startsWith("-")) k += /^(-C|-c|--git-dir|--work-tree|--namespace|--config-env)$/.test(args[k]) ? 2 : 1
+  while (args[k]?.startsWith("-")) k += TAKES_NEXT.has(args[k]) ? 2 : 1
   const sub = args[k]?.toLowerCase(), pos = [], rest = args.slice(k + 1)
   for (let i = 0; i < rest.length; i++) TAKES.test(rest[i]) ? i++ : rest[i].startsWith("-") || pos.push(rest[i])
   const no = (what) => ({ why: `\`git ${sub}\` ${what} brings a stranger's commits into this project, unseen`,

@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from project import B_PY, Base, commit, folder, git, run  # noqa: E402
 
+import selftest  # noqa: E402
 from lookup import cli, grep, texts, who  # noqa: E402
 
 MANY = {f"web/m{k:02}.ts": "hit a\nhit b\n" for k in range(35)}  # 70 hits in 35 files
@@ -357,7 +358,7 @@ class Map(Base):
         with folder(self.dir / "f"):
             code, out, _ = run("map", "--find", "Frame", "start", "Store.read", "wide", "LIMIT", "Fram", "nope")
         self.assertEqual(code, 1)  # a symbol was not found
-        self.assertEqual(out, [
+        self.assertEqual(out if selftest.loose(self.dir) else out[:-1], [  # in a repository a last row says that only this folder of it was searched
             "src/frame.ts:10  export class Frame {",
             "src/frame.ts:13  (Frame) async start(): Promise<void> {",
             "tools/docs/store.py:10  (Store) async def read(self):",
@@ -374,7 +375,8 @@ class Map(Base):
                              "        def m(self): pass\nexcept Err:\n    pass\n"),
                   ("f/real.ts", "export function both() {}\n"), ("f/index.ts", 'export { both, x as only } from "./real";\n')])
         with folder(self.dir / "f"):
-            self.assertEqual(run("map", "--find", "inner", "late", "Top.m", "both", "only"), (0, [
+            code, out, err = run("map", "--find", "inner", "late", "Top.m", "both", "only")
+            self.assertEqual((code, out if selftest.loose(self.dir) else out[:-1], err), (0, [
                 "a.py:2  (out) def inner():", "a.py:7  def late(): pass", "a.py:10  (Top) def m(self): pass",
                 "real.ts:1  export function both() {}", 'index.ts:1  export { both, x as only } from "./real";'], ""))
 

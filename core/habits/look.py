@@ -3,7 +3,7 @@ import collections
 import time
 
 import common
-from habits import calls, errors, owner, refusals, waste
+from habits import again, calls, errors, owner, refusals, waste
 from tally import read
 
 CHATS = 3  # a habit of a role stands in so many chats; of the coordinator, who has one long one, in one
@@ -12,11 +12,13 @@ JOB = 10  # a chat with fewer calls is no job
 CALLS_KIT = ("builder", "reviewer", "coordinator")  # their work cannot be done without it
 NO_ROLE = ("none", "general", "build")
 GROWN, KEPT_D = 2, 90
+CHORE, CHORES, LOOKED = "routine:", 3, "routines"  # done by hand again and again: the dearest, looked for once a day, for that reads all calls once more
 DAY = 86_400_000
 
 
-def findings(since, now):
-    """[{"key", "who", "chats", "times", "what", "example", "chat", "do"}], faults of the kit first, then the widest. It marks nothing as told."""
+def findings(since, now, chores=True):
+    """[{"key", "who", "chats", "times", "what", "example", "chat", "do"}], faults of the kit first, then the widest. It marks nothing as told.
+    `chores`: also the dearest that `again` finds."""
     habit, wrong, silent, bare = (collections.defaultdict(list) for _ in range(4))
     plain = []
     with read.database() as db:
@@ -64,6 +66,9 @@ def findings(since, now):
             out.append({"key": f"refusal:{one['rule']}", "who": "the kit", "what": f"refusals, {one['soon']} of them passed within {refusals.SOON} minutes",
                         "times": one["times"], "chats": len(one["chats"]), "example": one["rule"], "chat": None,
                         "do": "a fault of the kit: the rule shuts nothing or its text names the wrong way out. Report it, do not work around it"})
+    for one in again.again("agents", (now * 1000 - since) / DAY, now)[:CHORES] if chores else []:
+        out.append({"key": CHORE + one["what"], "who": one["who"], "what": one["what"], "times": one["times"], "chats": one["chats"], "example": one["example"],
+                    "chat": None, "do": one["do"]})
     return sorted(out, key=lambda x: (x["who"] != "the kit", -x["chats"], -x["times"], x["key"]))
 
 
@@ -98,7 +103,8 @@ def look(since, now, everything=False, top=9):
     days = max((now * 1000 - since) / DAY, 0.01)
     with common.lock("habits", 60):
         told = {k: v for k, v in (common.read(_state()) or {}).items() if now - v["at"] < KEPT_D * 86400}
-        some = findings(since, now)
+        chores = everything or now - told.get(LOOKED, {"at": 0})["at"] >= 86400
+        some = findings(since, now, chores)
         new = some if everything else fresh(some, days, told)
         for x in new if everything else new[:top]:
             before = told.get(x["key"])
@@ -106,6 +112,8 @@ def look(since, now, everything=False, top=9):
             if not everything:
                 told[x["key"]] = {"at": int(now), "times": x["times"], "days": days}
         if not everything:
+            if chores and not any(x["key"].startswith(CHORE) for x in new[top:]):  # else the rest of them comes with the next call
+                told[LOOKED] = {"at": int(now)}
             common.write(_state(), told)
     known = len(some) - len(new)
     rest = [f"{len(new) - top} more: `kit habits` again"] * (not everything and len(new) > top) + [f"{known} told before and not grown: `kit habits --all`"] * bool(known)

@@ -70,9 +70,12 @@ class Real:
         return self._run(argv, 60)
 
     def oc(self, *args: str) -> tuple[int, str]:
-        from oc_cli import opencode  # the binary, not npm's shim
+        from oc_cli import api, opencode  # the binary, not npm's shim
         exe = opencode()
-        return self._run([exe, *args], 120) if exe else (1, "no `opencode` on PATH")
+        if not exe:
+            return 1, "no `opencode` on PATH"
+        cmd, env = api(exe) if args[0] == "api" else ([exe, args[0]], None)
+        return self._run([*cmd, *args[1:]], 120, env)
 
     def gates(self) -> list[int] | None:
         """PIDs of the running gates; None when they can't be listed. `ps` shows each command line; `tasklist` shows
@@ -110,10 +113,10 @@ class Real:
         return time.time()
 
     @staticmethod
-    def _run(argv: list[str], timeout: int) -> tuple[int, str]:
+    def _run(argv: list[str], timeout: int, env: dict | None = None) -> tuple[int, str]:
         try:
             r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                               timeout=timeout, creationflags=NO_WINDOW)
+                               timeout=timeout, creationflags=NO_WINDOW, env=env)
             return r.returncode, (r.stdout + r.stderr).strip()
         except (OSError, subprocess.SubprocessError) as e:
             return 1, str(e)

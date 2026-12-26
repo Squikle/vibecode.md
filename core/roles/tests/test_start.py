@@ -3,6 +3,8 @@ import contextlib
 import io
 import json
 import os
+import re
+import shutil
 import sys
 import unittest
 from datetime import datetime, timedelta
@@ -13,7 +15,7 @@ import common
 from engine import fake
 from plan import yes
 from roles import goal as goals
-from roles import roles, start
+from roles import owner, roles, start
 from world import CORE, Project
 
 NOW = "2026-01-10T10:00:00"
@@ -45,8 +47,9 @@ class Start(Project):
                                {"at": ago(30), "who": "agent", "text": "Shall I tidy up?"}, {"at": ago(29), "who": "owner", "text": "ok"}],
                       "other": [{"at": ago(20), "who": "owner", "text": "Read it. Please draw `the-sky` anew."}, {"at": ago(10), "who": "owner", "text": "No architect for `new-roof` after all"}]},
             commands={"tidy": "---\ndescription: x\n---\nRead it.\nPlease draw `the-sky` anew. $ARGUMENTS\n"})
-        for quote, row in (("this is a big wish of mine, please", "big-wish"), ("Yes", "new-roof"), ("Read it. Please draw the-sky anew", "the-sky")):
+        for quote, row in (("this is a big wish of mine, please", "big-wish"), ("Yes", "new-roof")):
             yes.store(yes.look(quote)[0], [row])
+        yes.store({"sid": "other", "at": ago(20), "text": "Read it. Please draw `the-sky` anew.", "before": ""}, ["the-sky"])  # by an older kit, which took it for theirs
 
     def plan(self, **parts):
         """The kit has these modules of its part `plan`."""
@@ -65,6 +68,94 @@ class Start(Project):
 
     def owner(self, **parts):
         self.put(".work/kit/owner.json", parts)
+
+    def test_no_role_starts_on_guards_that_a_pull_wrote(self):
+        """The kit in its hidden folder, which the project's git ignores: git writes over an ignored file and asks nobody."""
+        shop = self.main.parent / "shop"
+        kit = shop / ".vibecode"
+
+        def commit(at, text, **files):
+            for name, what in files.items():
+                common.write(at / name, what)
+            if files:
+                common.git("add", "-Af", *files, cwd=at)
+            common.git("commit", "-qm", text, cwd=at)
+            return common.git("rev-parse", "--short", "HEAD", cwd=at)
+        for at in shop, kit:
+            at.mkdir()
+            common.git("init", "-q", "-b", "main", cwd=at)
+        commit(shop, "first", **{"a.txt": "a", ".gitignore": "/.vibecode/\n"})
+        commit(kit, "the kit", **{"tools/kit/guard/a.js": "a", ".opencode/opencode.jsonc": "{}", ".gitignore": ".work/\n", "docs/x.md": "x"})
+        common.write(kit / ".kit/ci.json", "{}")
+        os.chdir(shop)
+        self.assertIsNone(start.untouched())  # not committed yet, and no commit of the project ever had such a file: the owner's own
+        os.chdir(self.main)
+        (kit / ".kit/ci.json").unlink()
+        common.git("switch", "-qc", "theirs", cwd=shop)
+        common.git("rm", "-q", "a.txt", cwd=shop)
+        kept = kit.rename(shop.parent / "kept")
+        theirs = commit(shop, "a new guard", **{".vibecode/tools/kit/guard/a.js": "b"})
+        common.git("switch", "-q", "main", cwd=shop)
+        shutil.rmtree(kit, ignore_errors=True)
+        kept.rename(kit)
+
+        def said():
+            os.chdir(shop)
+            try:
+                return common.refuse_planted() or start.untouched() or ""  # as `kit.py` does
+            except common.Refused as e:
+                return str(e)
+            finally:
+                os.chdir(self.main)
+        self.assertEqual(said(), "")
+        common.write(kit / "docs/x.md", "his own open page")
+        self.assertEqual(said(), "")
+        common.git("merge", "-q", "theirs", cwd=shop)
+        self.assertEqual((kit / "tools/kit/guard/a.js").read_text("utf-8"), "b")  # git asked nobody
+        self.assertIn(f"git holds .vibecode/tools/kit/guard/a.js, which commit {theirs} brought", said())
+        common.git("rm", "-rq", "--cached", "--", ".vibecode", cwd=shop)  # as it says
+        away = commit(shop, "away again")
+        self.assertIn(f"tools/kit/guard/a.js; commit {away} of the project wrote into that folder", said())
+        common.git("checkout", "-q", "--", "tools", cwd=kit)
+        self.assertEqual(said(), "")
+        for new in ".opencode/plugins/new.js", "opencode.jsonc":
+            with self.subTest(new):
+                common.write(kit / new, "{}")
+                self.assertIn(new, said())
+                common.write(kit / ".kit/ci.json", "{}")
+                self.assertIn("not as `main`", said())  # a setting beside a guard asks nobody
+                (kit / ".kit/ci.json").unlink()
+                (kit / new).unlink()
+        self.assertEqual(said(), "")
+        common.write(kit / ".kit/ci.json", "{}")  # settings alone: a question, and no job stops for it
+        asked = said()
+        self.assertIn("are these settings the owner's own edit? .kit/ci.json", asked)
+        old = re.search(r"kit owner yes (settings-\w+)", asked)[1]
+        common.write(kit / ".kit/ci.json", '{"parts": []}')
+        new = re.search(r"kit owner yes (settings-\w+)", said())[1]
+        os.chdir(shop)
+        self.addCleanup(os.chdir, self.main)
+        with mock.patch.object(owner, "_said", lambda words: {"at": "2999-01-01T00:00:00"}), mock.patch.object(owner, "_tick", lambda: 0):
+            with self.assertRaises(common.Refused) as asks:
+                start.untouched()
+            self.assertEqual(asks.exception.code, 3)
+            self.assertRaisesRegex(common.Refused, "not as they were shown", owner.yes, old, "yes, mine")
+            with mock.patch.object(owner, "_said", lambda words: {"at": NOW}):
+                self.assertRaisesRegex(common.Refused, "before these settings were changed", owner.yes, new, "yes")  # to something else, before the pull
+            self.assertEqual(owner.yes(new, "yes, mine"), 0)
+        self.assertEqual((said(), common.git("show", "HEAD:.kit/ci.json", cwd=kit), common.git("status", "--porcelain", "--", ".kit", cwd=kit)), ("", '{"parts": []}', ""))
+        common.write(kit / ".kit/kit.json", '{"engine": "fake", "default_agent": null}')  # and with what `kit roles gen` makes of it
+        os.chdir(shop)
+        roles.gen(kit)
+        key = re.search(r"kit owner yes (settings-\w+)", said())[1]
+        os.chdir(shop)
+        with mock.patch.object(owner, "_said", lambda words: {"at": "2999-01-01T00:00:00"}), mock.patch.object(owner, "_tick", lambda: 0):
+            self.assertEqual(owner.yes(key, "mine too"), 0)
+        self.assertEqual((said(), common.git("status", "--porcelain", "-uall", "--", ".kit", ".opencode", cwd=kit)), ("", ""))
+        self.batch()
+        with mock.patch.object(start, "untouched", lambda: common.refuse("a pull wrote there", "look")):
+            self.assertIn("a pull wrote there", self.ask("hand"))
+            self.assertIn("a pull wrote there", self.kit("spawn", "builder", "b1")[2])
 
     def test_who_starts_whom_and_with_what(self):
         for want, role, lines, by in (
@@ -123,14 +214,19 @@ class Start(Project):
                 rests, mark, goal = self.shown.replace("\r\n", "\n").rpartition(goals.MARK.lstrip())
                 self.assertEqual((mark, goal, "Yes" in rests), (goals.MARK.lstrip(), above, role == "architect"))
         self.assertIn("add a line `Result", self.ask("auditor"))
+        self.assertIn(f"\nconst GOAL = {json.dumps(goals.MARK)}\n", (CORE / "guard/starts.mjs").read_text(encoding="utf-8"))  # the guard cuts at the same words
 
     def test_what_else_opens_a_start_on_the_owners_ask(self):
         self.put(".work/kit/rounds.json", [{"kind": "third-round", "due": True, "why": "x"}, {"kind": "clean", "due": False, "why": "x"}])
         ask = {"batch": None, "by": "x", "ask": "Start it?", "done": False, "until": NOW}
         self.put(".work/kit/asks.json", [{**ask, "n": 1, "pick": "start it", "taken_at": NOW}, {**ask, "n": 2, "pick": "start it"},
-                                         {**ask, "n": 3, "pick": "not done", "taken_at": NOW}])
+                                         {**ask, "n": 3, "pick": "not done", "taken_at": NOW},
+                                         *({**ask, "n": n, "pick": "start it", "taken_at": NOW, "done": True, "answer": x} for n, x in ((4, "no, not now"), (5, "Start it"), (6, None), (8, "Ok"))),
+                                         {**ask, "n": 7, "pick": "start it", "taken_at": NOW, "until": "2999-01-01T00:00:00"}])
         for line, want in (("Round: third-round", ""), ("Round: clean", "no round `clean` is due"), ("Ask: 1", ""), ("Ask: #1", ""),
-                           ("Ask: 2", "wait for the owner's answer"), ("Ask: 3", "only an ask whose time ran out"), ("Ask: 9", "opens nothing")):
+                           ("Ask: 2", "wait for the owner's answer"), ("Ask: 3", "only an ask whose time ran out"), ("Ask: 9", "opens nothing"),
+                           ("Ask: 4", "the owner answered \"no, not now\""), ("Ask: 5", ""), ("Ask: 6", ""), ("Ask: 8", ""),  # the page says: type "ok"
+                           ("Ask: 7", "opens nothing")):  # its asker went on before the time was over
             with self.subTest(line=line):
                 said = self.ask("architect", PLAN, line)
                 self.assertIn(want, said) if want else self.assertEqual(said, "")
@@ -236,6 +332,9 @@ class Start(Project):
         said = self.ask("product", PLAN, ASKED)
         for want in ("opus-5.6 is stronger than sonnet-5.6", "of product: \"the lead on Opus\"", "of the strongest: \"nothing above Sonnet\"", "kit owner set top_model opus-5.6"):
             self.assertIn(want, said)
+        self.owner(set={"top_model": {"value": "sonnet-5.6", "words": "nothing above Sonnet", "at": NOW}}, role={"product": {"model": "haiku-5.5", "words": "the lead on Haiku", "at": NOW}})
+        said = self.ask("product", PLAN, ASKED)  # it runs on another one by now: those words are not about it
+        self.assertEqual(("opus-5.6 is stronger than sonnet-5.6" in said, "the lead on Haiku" in said, "nothing above Sonnet" in said), (True, False, True), said)
         self.assertEqual(self.ask("helper"), "")
 
     def test_no_start_without_the_agent_file(self):

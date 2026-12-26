@@ -9,8 +9,10 @@ def main(argv):
     if argv[1:] in (["-h"], ["--help"]):
         print(f"{HOW}\n\n{run.__doc__}")
         return 0
-    top = common.root()  # the checkout one stands in: a job's own look, not the one of `main`
-    place = run.Place(top, top / ".kit" / "app.json", top / ".kit" / "looks.json", common.work() / "pictures")
+    here = common.root()  # the checkout one stands in: a job's own look, not the one of `main`; the hidden folder has none
+    top = common.project() if here == common.place("vibecode") else here
+    says = common.desk(top) / ".kit"
+    place = run.Place(top, says / "app.json", says / "looks.json", common.work() / "pictures")
     if len(argv) < 2 or argv[1] not in run.COMMANDS:
         common.refuse(f"kit pictures does not know {' '.join(argv[1:2]) or 'what to do'}", HOW, 2)
     try:

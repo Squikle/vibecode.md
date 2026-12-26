@@ -128,6 +128,29 @@ class Dead(Working):
         for name, commit in lost.items():
             self.assertIn(f"git branch <name> {commit[:7]}", text, name)
 
+    def test_one_that_cannot_be_read_ends_no_list(self):
+        """It is a row to look at, with git's reason, and stays. The others are listed, and go."""
+        self.lane("done")
+        broken = {"index": ("index", b"x"), "headless": ("HEAD", b"rubbish\n"), "nowhere": ("HEAD", b"1" * 40 + b"\n"), "empty": ("HEAD", b"")}
+        for name, (file, data) in broken.items():
+            self.lane(name)
+            (Path(common.git("rev-parse", "--absolute-git-dir", cwd=self.wt / name)) / file).write_bytes(data)
+        real = dead._own_git
+
+        def own(path):  # what is asked before anybody looks into it can fail too
+            return common.refuse("git: it broke off", "see git's message") if path.name == "asked" else real(path)
+        self.lane("asked")
+        self.addCleanup(mock.patch.stopall), mock.patch.object(dead, "_own_git", own).start()
+        broken["asked"] = None
+        for argv, there in ([], {"done", *broken}), (["--go"], {*broken}):
+            code, text = self.kit("drop", "--dead", *argv)
+            self.assertEqual((code, self.there()), (0, there), text)
+            self.assertIn("GONE done" if argv else "GOES done", text)
+            looks = {x.split(": ")[0][5:]: x for x in text.splitlines() if x.startswith("LOOK ")}
+            self.assertEqual({*looks} & {*broken}, {*broken}, text)
+            self.assertIn("it cannot be looked into: git status in ", looks["index"])
+            self.assertIn("it cannot be looked into: git: it broke off", looks["asked"])
+
     def test_nobody_knows_who_works_there(self):
         self.lane("done")
         self.put("kit/fake.json", {"away": True})

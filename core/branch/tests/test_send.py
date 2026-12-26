@@ -168,6 +168,36 @@ class Sending(Served):
         said = self.sent()  # it went out: said once
         self.assertEqual(("--told" in said, "nothing new, it was there" in said), (False, True), said)
 
+    def test_a_key_in_a_line_stays_here(self):
+        """By its form, in any file, also when a later commit takes it away; the refusal does not show it."""
+        old, new = ("gh" + "p_" + x * 36 for x in ("a1", "b2"))
+        self.commit("theirs", {"web/a.js": f"key = '{old}'\n"}, cwd=self.there)
+        self.kit("pull")
+        self.job("a", "2", "two")
+        self.merged("a")
+        self.tested()
+        self.sent()
+        pem = "-----BEGIN " + "PRIVATE KEY-----\n" + "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n" * 3 + "-----END " + "PRIVATE KEY-----\n"
+        for name, text in (("web/new page.js", f"x\nlet a = '{new}'\n"), ("web/a.js", f"key = '{old}'\nnext = '{new}'\n"), ("k.txt", pem), ("a.txt", f"++ {new}\n"), ("one.json", '{"k": "' + pem.replace("\n", "\\n") + '"}')):
+            with self.subTest(name):
+                tip = self.tip()
+                at = self.commit("by hand", {name: text}, cwd=self.main)
+                self.commit("away again", {name: None}, cwd=self.main)
+                self.tested()
+                said = self.stays("a key stands", f"{name} ({at[:7]}", argv=["--told"])
+                self.assertEqual([x for x in (old, new, "MIIE") if x in said], [])
+                git("reset", "-q", "--hard", tip, cwd=self.main)
+        self.commit("by hand", {"web/a.js": f"  key = '{old}'\n", "s.css": ".sk" + "-fading-circle-container {}\n", "r.md": "A file begins with `-----BEGIN " + "PRIVATE KEY-----`.\n"}, cwd=self.main)
+        self.tested()
+        self.sent("--told")  # the server has that key there already; the others are none
+        sha = self.commit("by hand", {"web/b.js": new}, cwd=self.main)
+        self.tested()
+        self.assertIn(f"git push origin {sha[:12]}:refs/heads/{send.branch()}", self.stays("a key stands", argv=["--told"]))
+        git("push", "-q", "origin", f"{sha}:refs/heads/{send.branch()}")  # the owner did
+        self.commit("by hand", {"c.txt": "c"}, cwd=self.main)
+        self.tested()
+        self.sent("--told")
+
     def test_a_secret_stays_here(self):
         self.commit("theirs, as an example", {"web/.env.example": "KEY="}, cwd=self.there)
         self.kit("pull")

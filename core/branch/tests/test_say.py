@@ -34,29 +34,55 @@ class Say(Working):
     def world(self, **more):
         self.put("kit/fake.json", {"sessions": TEAM, **more})
 
-    def say(self, to, text="Does the lid open?", by="ses_me"):
+    def say(self, to, text="Does the lid open?", by="ses_me", *more):
         """(exit code, what it said, {who got something: the texts})"""
         self.world()
         with mock.patch.dict(os.environ, {"OPENCODE_SESSION_ID": by}):
-            code, said = self.kit("say", to, text)
+            code, said = self.kit("say", to, text, *more)
         return code, said, {sid: [m["text"] for m in got] for sid, got in self.record("kit/fake.json").get("messages", {}).items()}
 
     def test_one_agent_gets_it_with_who_says_it_and_how_to_answer(self):
-        want = ("From: builder, another agent, not the owner\nDoes the lid open?\n\n"
-                "Your reply here does not reach that agent. If it asks something, answer by running `kit say ses_me '<answer>'`, with no apostrophe in the answer.")
+        want = r"\[builder ses_me, an agent, \d\d:\d\d\. Answer: kit say ses_me '<text>'\]\nDoes the lid open\?"
         for to, sid in (("architect", "ses_plan"),  # the one that rests for long is not in its way
                         ("Architect", "ses_plan"), ("the lid", None), ("lid", "ses_plan"), ("kettle", None), ("reviewer kettle", "ses_r1"),
                         ("kettle-2", "ses_r2"), ("designer", "ses_kind"), ("designer-look", "ses_kind"), ("coordinator", "ses_lead"),
-                        ("ses_r2", "ses_r2"), ("ses_own", "ses_own"), ("ses_cold", "ses_cold")):  # an answer reaches also a chat of the owner's own, and one that rests for long
+                        ("ses_r2", "ses_r2"), ("ses_pl", "ses_plan"), ("ses_col", "ses_cold"), ("ses_own", "ses_own"), ("ses_cold", "ses_cold")):  # an answer reaches also a chat of the owner's own, and one that rests for long
             with self.subTest(to=to):
                 code, said, got = self.say(to)
                 if to == "kettle":  # not the sender, and not `kettle-2`
                     sid = "ses_r1"
                 if to == "the lid":
                     sid = "ses_plan"
-                self.assertEqual((code, got), (0, {sid: [want]}), said)
+                self.assertEqual((code, [*got]), (0, [sid]), said)
+                self.assertRegex(got[sid][0], rf"\A{want}\Z")
                 self.assertRegex(said, rf"^SAID to \S+ \".+\" {sid}\. ")
-        self.assertEqual(self.say("ses_me", by="ses_plan")[2]["ses_me"][0].split("\n")[0], "From: architect, another agent, not the owner")
+        self.assertTrue(self.say("ses_me", by="ses_plan")[2]["ses_me"][0].startswith("[architect ses_plan, an agent, "))
+
+    def test_an_id_that_begins_as_another_one_is_given_whole(self):
+        twins = [chat(f"ses_kit12345{x}", "builder", f"builder {x}") for x in "ab"]
+        with mock.patch(f"{__name__}.TEAM", TEAM + twins):
+            self.assertIn("Answer: kit say ses_kit12345a '", self.say("lid", by="ses_kit12345a")[2]["ses_plan"][0])
+            code, said, got = self.say("ses_kit12345")
+            self.assertEqual((code, got, "2 fit" in said), (1, {}, True), said)
+
+    def test_what_needs_no_answer_wakes_nobody(self):
+        for to, sid, words in (("lid", "ses_plan", "It waits for their next turn"), ("kettle-2", "ses_r2", "before their next step")):
+            code, said, got = self.say(to, "The lid is in.", "ses_me", "--fyi")
+            self.assertRegex(got[sid][0], r"\A\[builder ses_me, an agent, \d\d:\d\d\]\nThe lid is in\.\Z")
+            self.assertEqual((code, words in said), (0, True), said)
+            self.assertEqual(next(s["busy"] for s in common.engine().sessions() if s["id"] == sid), sid == "ses_r2")
+        for to, words in (("ses_cold", "leave out --fyi"), ("ses_col", "leave out --fyi"), ("librarian", "ask who started you"), ("ses_stop", "stopped by the owner")):  # it might never be read
+            code, said, got = self.say(to, "The lid is in.", "ses_me", "--fyi")
+            self.assertEqual((code, got, words in said), (1, {}, True), said)
+
+    def test_the_sender_hears_how_to_end(self):
+        self.assertIn("end with the one word: said. A result your starter waits for still goes", self.say("lid")[1])
+        self.assertIn("Your final answer goes there too", self.say("ses_lead")[1])
+
+    def test_a_send_that_breaks_off_is_not_called_unsent(self):
+        with mock.patch.object(common.engine(), "send", side_effect=common.Refused("stopped after 60 s", "is OpenCode running?", 2)):
+            code, said, _ = self.say("lid")
+        self.assertEqual((code, "not known whether it reached architect" in said, "stopped after 60 s" in said, "before you say it again" in said), (2, True, True, True), said)
 
     def test_nothing_is_sent_where_it_is_not_clear_or_dear(self):
         for to, by, code, words in (

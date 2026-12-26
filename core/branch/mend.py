@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 import common
-from branch import check, ready, shared
+from branch import check, core_change, ready, records, shared
 
 LINES = 20  # changed ones: each taken out and each put in counts
 BACK = "or leave it to the builder: kit review {} --verdict changes"
@@ -33,9 +33,9 @@ def mend(batch: str, patch: str) -> int:
         said, text = common.read(here / last["file"]) or "", _text(file).decode("utf-8", "replace").replace("\r\n", "\n")
         common.write(here / f"review-{n}.md", f"{said.rstrip()}\n\n## Mended by its reviewer\n\n```diff\n{text.strip()}\n```\n")
         common.write(here / f"review-{n}.json", {
-            "id": batch, "n": n, "head": new, "level": level["level"], "verdict": "ready", "file": f"review-{n}.md", "at": shared.now(),
-            "by": me, "mend": {"of": head, "files": shared.told("diff", "--name-only", "-z", head, new).split("\0")[:-1]}})
-        common.write(here / "ready.json", {**{k: v for k, v in b["ready"].items() if k != "answers"}, "base": base, "head": new, "at": shared.now()})
+            "id": batch, "n": n, "head": new, "level": level["level"], "verdict": "ready", "file": f"review-{n}.md", **records.stamp(),
+            "by": me, "base": base, **({"core": last["core"]} if "core" in last else {}), "mend": {"of": head, "files": shared.told("diff", "--name-only", "-z", head, new).split("\0")[:-1]}})
+        common.write(here / "ready.json", {**{k: v for k, v in b["ready"].items() if k != "answers"}, "base": base, "head": new, **records.stamp()})
         check.launch(batch, new, tree)
     ready.beside(batch, new)
     print(f"MENDED {batch} head={new[:12]}, its gate runs; the merge follows it")
@@ -45,7 +45,7 @@ def mend(batch: str, patch: str) -> int:
 
 def _verdict(b: dict, head: str, me: str) -> dict:
     """The review that this mend goes with."""
-    batch, every = b["id"], ready.verdicts(b["id"])
+    batch, every = b["id"], records.verdicts(b["id"])
     last = every[-1] if every else {}
     if last.get("head") != head or last.get("by") != me:
         common.refuse(f"no verdict of yours at {head[:12]}", f"judge it first: kit review {batch} --head {head[:12]} --verdict ready --file <review.md>")
@@ -74,6 +74,8 @@ def _made(tree: Path, base: str, head: str, file: Path, batch: str, last: dict) 
     theirs = set(shared.told("diff", "--name-only", "-z", "--no-renames", base, head).split("\0"))
     if odd := [name for *_, name in rows if name not in theirs]:
         common.refuse(f"{batch} does not change {shared.names(odd)}", back)
+    if core_change.on_vibecode() and (odd := [name for *_, name in rows if core_change.RULES.match(name.casefold())]):
+        common.refuse(f"nobody would read it, and on vibecode itself its builder makes the change: {shared.names(odd)}", back)
     commit = shared.told("commit-tree", "-p", head, "-m", f"Mend what review {last['n']} of {batch} found small.", new).strip()
     judged = level.of(tree, head, commit)
     if judged["tests_edited"] or judged["fixed"]:

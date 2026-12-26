@@ -11,18 +11,19 @@ from pathlib import Path
 
 import common
 from branch import missing, send, state, steps
-from view import data, facts, files, notice, now as page, others, pins, session_note
+from view import ask, data, facts, files, notice, now as page, others, pins, session_note
 
 DAY_H, LONGEST_H = 24, 14 * 24        # how far back sessions are read: to the oldest open batch, at most two weeks
 KINDS = {"ready": ("at", "round"), "conflict": ("at",), "result": ("at", "verdict", "sha"), "review": ("at", "verdict", "n")}
 
 
 def main(argv):
-    if argv[1:]:
-        common.refuse(f"unknown argument {argv[1]!r}", "kit view", 2)
+    if argv[1:] not in ([], ["--print"]):
+        common.refuse(f"unknown argument {argv[1]!r}", "kit view, or kit view --print: what it knows, in words", 2)
     with common.lock("view"):                               # two at once would write one note twice
         shelf = files.Shelf(_live(), common.work() / "kit" / "kept")
-        print(f"VIEW written {write(shelf, datetime.now().replace(microsecond=0))} notes")
+        changed = write(shelf, datetime.now().replace(microsecond=0))
+        print(data.told(common.read(common.work() / "kit" / "now.json")) if argv[1:] else f"VIEW written {changed} notes")
         seen = " (git would store it: add .work/ to .gitignore)" * bool(shelf.kept and _seen(shelf.away))
     print(f"PAGE {(shelf.live / 'Now.md').as_posix()}")
     for path in shelf.kept:
@@ -40,13 +41,16 @@ def write(shelf, now):
     f = facts.collect(
         batches, _got(state.queue, known), _got(state.main), tick, asks, sessions, _commits,
         lambda bid: common.read(common.work() / bid / "report.md"), lambda sid, since=None: common.engine().messages(sid, since),
-        _got(lambda: {"unfit": {key: x for key, x in common.settings()["unfit"].items() if not common.word(key)}, **{key: common.owner(key) for key in ("builders", "ship", "night")}, "send": send.on()}), _got(_free_gb, instead=None), now,
+        _got(lambda: {"unfit": {key: x for key, x in common.settings()["unfit"].items() if not common.word(key)}, **{key: common.owner(key) for key in ("builders", "ship", "night")}, "send": send.on(), "unheld": _unheld()}), _got(_free_gb, instead=None), now,
         _others(known, sessions, now))
     f.update(_got(_place, instead={}))
     left = _got(lambda: missing.waiting(None))
     f["left_out"] = [] if isinstance(left, Exception) else left
     f["trouble"] += [f"what was left out cannot be read: {facts.reason(left)}"] if isinstance(left, Exception) else []
     f["trouble"] += steps.note(known)                       # what changed by itself, and what a command could not write
+    stands = {(x["batch"], x["role"]): x["says"] for x in (_got(_record, "standin.json", instead=None) or {}).values()}
+    for b in f["batches"]:
+        b["stands"] = stands.get((b["id"], b.get("who")))
     changed = 0
     f["trouble"] += [f'git stores the note "{Path(x).stem}", which holds your words: git rm --cached "{x}", in the folder of this page' for x in shelf.check()]
     try:
@@ -61,7 +65,8 @@ def write(shelf, now):
     shelf.rescue(live / "Now.md")                           # before the page is made, as it says where the text went
     kept = sorted(shelf.away.glob("*.md"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
     f["kept"] = [p.as_posix() for p in kept], bool(kept) and _seen(shelf.away)
-    _tell(f, known, sessions)
+    _tell(f, known, sessions, engine, _got(common.settings))
+    f["chat"] = _got(_last, sessions, engine, instead=None)
     try:
         data.write(f)
     except Exception as e:
@@ -81,12 +86,13 @@ def _others(known, sessions, now):
     return out
 
 
-def _tell(f, known, sessions):
-    """Pins and a notice for the owner. Before the page is written, as it names what failed here. With the engine of the tests nobody is there."""
-    if common.settings()["engine"] == "fake":
+def _tell(f, known, sessions, engine, conf):
+    """Pins and a notice for the owner. Before the page is written, as it names what failed here. With the engine of the tests nobody is there,
+    and settings that cannot be read do not say which engine it is."""
+    if isinstance(conf, Exception) or conf["engine"] == "fake":
         return
     lanes = [b["batch"]["tree"] for b in known if b["batch"]]
-    name, chat = common.settings()["name"], _talk(sessions) if isinstance(sessions, list) else None
+    name, chat = conf["name"], _talk(sessions, engine) if isinstance(sessions, list) else None
     for what, act in (("the pins cannot be written", lambda: pins.update(f, name, common.main_tree(), pins.program(), chat and chat["id"], lanes) if pins.program() else []),
                       ("no notice can be shown", lambda: notice.update(f, name))):
         try:
@@ -105,6 +111,16 @@ def _got(make, *args, **otherwise):
 
 def _record(name):
     return common.read(common.work() / "kit" / name)
+
+
+def _unheld():
+    """The `pre-push` that git runs in the project, when `mails` is on and the check of `guard/main_hook.mjs` is not in it. Not known
+    by that file's mark: the older kit's hook has the same one, and no such check."""
+    if common.settings()["mails"] == "any":
+        return None
+    hook = Path(common.git("rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-push", cwd=common.project()))
+    kept = (hook, hook.parents[1] / hook.name)  # husky runs `.husky/_/pre-push`, and that one `.husky/pre-push`
+    return None if any(x.is_file() and b"mails=$(" in x.read_bytes() for x in kept) else hook.as_posix()
 
 
 def _commits(a, b):
@@ -130,13 +146,18 @@ def _hours(batches, asks, live, now):
 # ---- where things are in this project ----
 
 def _live():
-    """The vault's `live/`, made when it is missing."""
-    vault = common.home() / Path(str(common.owner("vault"))).expanduser()
+    """The vault's `live/`, made when it is missing. While the settings cannot be read it is where it was last, as the owner looks there: the page names them."""
+    said = _got(common.owner, "vault")
+    unread, last = isinstance(said, Exception), _got(_record, "page.json", instead=None) or {}
+    said = last.get("vault") or common.DEFAULTS["vault"] if unread else str(said)
+    vault = common.home() / Path(said).expanduser()
     live, fix = vault / "live", 'give another folder: kit owner set vault "<folder>"'
     try:
         live.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         common.refuse(f"the folder {vault} for the page cannot be made: {e.strerror}", fix)
+    if not unread and last != {"vault": said}:
+        common.write(common.work() / "kit" / "page.json", {"vault": said})
     return live
 
 
@@ -203,15 +224,20 @@ def _spent(engine, sessions):
     return out
 
 
-def _talk(sessions):
+def _talk(sessions, engine):
     """The chat where the owner talks now, or None."""
     talks = _talks()
-    return max((s for s in sessions if s["role"] in talks and not (s["ours"] or s["parent"] or s["closed"])), key=lambda s: s["updated"], default=None)
+    return ask.talks_in(engine, [s for s in sessions if s["role"] in talks and not (s["ours"] or s["parent"] or s["closed"])])
+
+
+def _last(sessions, engine):
+    """The id of the chat where the owner talked last, also after a weekend: `sessions` may go back one day only."""
+    return (_talk(sessions, engine) or _talk(engine.sessions(LONGEST_H), engine) or {}).get("id")
 
 
 def _chats(sessions, engine, live, now):
     """The chat where the owner talks now. The one before it keeps its last text and goes a day after its last message."""
-    chat, by_id = _talk(sessions), {s["id"]: s for s in sessions}
+    chat, by_id = _talk(sessions, engine), {s["id"]: s for s in sessions}
     if not chat:
         return
     yield chat["id"], chat["title"], False, lambda: session_note.chat_text([(chat["role"], m) for m in engine.messages(chat["id"])], _spent(engine, [chat]))

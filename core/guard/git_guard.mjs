@@ -1,12 +1,13 @@
 // git_guard: every git and delete rule for one shell call, in order: deletes, the permit and git's hooks, `main`, the
 // role's git sets. No engine in here: `git-guard.js` hands it the call and throws what comes back.
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
-import { calls, commits, deleteRefusal, hooksOff, kitSets, mayGit, refusal, shown } from "./git_argv.mjs"
+import { existsSync, readFileSync } from "node:fs"
+import { join, resolve } from "node:path"
+import { calls, commits, deleteRefusal, given, hooksOff, kitSets, mayGit, onDisk, plainPush, refusal, shown } from "./git_argv.mjs"
 import { lanes } from "./lane.mjs"
 import { install, PERMIT } from "./main_hook.mjs"
 import { mainRefusal } from "./main_rule.mjs"
-import { branchOf } from "./root.mjs"
+import { once, patient } from "./patient.mjs"
+import { branchOf, hostOf } from "./root.mjs"
 
 const ALL = { sets: ["discard", "delete", "hooks", "history", "push"], pushAllow: [], pushAt: [], deletes: true, main: [],
   ffOnly: true, ownLane: false }
@@ -93,9 +94,12 @@ export const LEFT_OUT = "main hook not installed: "
 export function start(root) {  // main's own hooks, put back at each start; "" or one line to log (`LEFT_OUT`: try again)
   try {
     if (branchOf(root) !== "main") return ""  // a lane shares the hooks folder: it would write its own version there
-    const said = install(root)
+    const host = hostOf(root), said = [install(root, undefined, !!host)], kit = join(root, ".kit/kit.json")
+    const mails = host && existsSync(kit) && JSON.parse(readFileSync(kit, "utf8").replace(/^\uFEFF/, "")).mails
+    if (mails && mails !== "any") said.push(install(host, ["pre-push"]))  // what goes out is the project's, not the hidden folder's
     // `branchOf` has read `main` here, so "not a repository" is a git that could not look
-    return said === "current" ? "" : `${said.startsWith("not ") ? LEFT_OUT : "main hook: "}${said}`
+    const news = said.filter((s) => s !== "current")
+    return news.length ? `${news.some((s) => s.startsWith("not ")) ? LEFT_OUT : "main hook: "}${news.join("; in the project: ")}` : ""
   } catch (x) {
     return LEFT_OUT + (x?.message ?? x)
   }
@@ -115,7 +119,8 @@ function behindPermit(command) {  // the calls behind it, or "" when one is no `
 
 export async function judge(table, root, call) {
   // "" or why this shell call is refused. `call`: {agent, command, workdir, session, dir: the session's folder, async,
-  // chat: is this a chat of the owner's own, async}. An entry with `owner_chat` holds in such a chat only
+  // chat: is this a chat of the owner's own, async, push: may this one go out, async (`push.mjs`)}. An entry with
+  // `owner_chat` holds in such a chat only. A push that may go leaves in `call.runs` what is to run in its place
   const { agent } = call
   const named = !table.broken && Object.hasOwn(table.roles, agent)
   const role = named ? table.roles[agent] : ALL, child = !!role.chat && !(await call.chat?.())
@@ -128,17 +133,17 @@ export async function judge(table, root, call) {
     : `fix: the owner names it under \`roles\` in \`${table.own}\`)`) : why
 }
 
-async function read(g, root, { agent, command: typed, workdir, session, dir }, file) {
+async function read(g, root, call, file) {
+  const { agent, command: typed, workdir, session, dir } = call
   let command = shown(typed)  // quoted words that are only printed or searched for are no command
   if (g.chat) command = behindPermit(command) || command
   const bare = command.replace(/[`^\\'"]/g, "")
-  const at = resolve(await dir(), workdir ?? ".")
-  let known
-  const trees = () => (known ??= lanes({ root, role: g.base ?? agent, ownLane: g.ownLane, session }))
+  const at = resolve(await dir(), given(workdir ?? "."))
+  const trees = once(() => lanes({ root, role: g.base ?? agent, ownLane: g.ownLane, session }))
   if (g.deletes) {
     try {
-      const why = deleteRefusal(command, { dirs: [at], place: (...a) => trees().place(...a),
-        tree: (...a) => trees().tree(...a), plain: g.chat ? (...a) => trees().plain(...a) : undefined })
+      const why = await patient(() => deleteRefusal(command, { dirs: [at], place: (...a) => trees().place(...a),
+        tree: (...a) => trees().tree(...a), plain: g.chat ? (...a) => trees().plain(...a) : undefined }))
       if (why) return why
     } catch (x) {
       return `delete-guard: this call could not be read (${x?.message ?? x}): split it into plain commands`
@@ -157,10 +162,16 @@ async function read(g, root, { agent, command: typed, workdir, session, dir }, f
   const off = hooksOff(/(^|[\\/])\.git([\\/]|$)/i.test(at) ? `cd '${at.replace(/'/g, "''")}'; ${command}` : command)
   if (off) return off
   if (!mayGit(command)) return ""
+  const push = g.base === "coordinator" && call.push && plainPush(typed)
+  if (push && await call.chat?.()) {
+    const said = await call.push({ chat: session, dir: resolve(at, onDisk(push.at || ".") ?? push.at), from: push.from, to: push.to })
+    call.runs = said.command
+    return said.why ?? ""
+  }
   if (g.main) {
     try {
       const cs = commits(command)
-      const why = cs.length || cs.merges.length || cs.moves.length ? mainRefusal(command, g.main, at, g.ffOnly) : ""
+      const why = cs.length || cs.merges.length || cs.moves.length ? await patient(() => mainRefusal(command, g.main, at, g.ffOnly)) : ""
       if (why) return why
     } catch (x) {
       return `main-guard: this commit could not be read (${x?.message ?? x}): split it into plain commands`
@@ -168,8 +179,8 @@ async function read(g, root, { agent, command: typed, workdir, session, dir }, f
   }
   if (!g.sets.length) return ""
   try {  // a shell run in another folder is outside this project's repository
-    return refusal(command, g.sets, { pushAllow: g.pushAllow, pushAt: g.pushAt, table: file, chat: g.chat, dirs: [at],
-      moved: Boolean(workdir) && resolve(root, workdir) !== resolve(root), own: (d) => trees().own(d) })
+    return await patient(() => refusal(command, g.sets, { pushAllow: g.pushAllow, pushAt: g.pushAt, table: file, chat: g.chat, dirs: [at],
+      moved: Boolean(workdir) && resolve(root, given(workdir)) !== resolve(root), own: (d) => trees().own(d) }))
   } catch (x) {
     return `git-guard: this call names git and could not be read (${x?.message ?? x}): split it into plain commands`
   }

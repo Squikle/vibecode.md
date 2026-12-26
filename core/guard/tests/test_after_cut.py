@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 
 from guard_run import GUARD, NODE
+from roles import goal
 
 # `python` is this one: the one of the Microsoft Store, started with a test's home, installs a Python into the owner's registry
 PATHS = {**os.environ, "PATH": os.pathsep.join([str(Path(sys.executable).parent), os.environ["PATH"]])}
@@ -20,6 +21,13 @@ assert sys.argv[1:3] == ["words", "--after"], sys.argv
 print(sys.argv[3], file=open(Path(__file__).with_name("asked"), "a"))
 if sys.argv[3] == "ses_bad": sys.exit("no kit")
 if sys.argv[3] != "ses_none": print("GOAL of", sys.argv[3], "in", Path.cwd().name)
+"""
+BEGINS = """import sys
+from pathlib import Path
+print(*sys.argv[1:], file=open(Path(__file__).with_name("asked"), "a"))
+if sys.argv[3] == "broken": sys.exit("no kit")
+if sys.argv[2] == "--first" and sys.argv[3] != "build": print("GOAL for", sys.argv[3])
+if sys.argv[2] == "--after": print("GOAL after")
 """
 CUT, MARK = "<conversation-checkpoint>\nold talk, with [after the cut] in it", "[after the cut]"
 # Each request of a chat: `messages` as the coding tool hands them over, then the step calls two tools at once, or none (`last`: its answer
@@ -45,7 +53,7 @@ for (const r of JSON.parse(asked)) {
   let threw = ""
   await hooks[r.hook ?? "context"]?.(e)?.catch((x) => { threw = x.message })
   if (!r.hook && !r.last) await Promise.all([1, 2].map(() => hooks["execute.before"]?.({ sessionID: r.broken ? undefined : r.chat, tool: "shell" })))
-  out.push({ threw, hooks: Object.keys(hooks).sort(), order: (e.messages ?? []).map((m) => m.content[0].text?.slice(0, 5) ?? m.role).join(" "), kept: mine.length, resume: mine.map((m) => m.resume), sees: (e.messages ?? []).filter((m) => m.content[0].text?.startsWith("[after the cut]")).map((m) => m.content[0].text) })
+  out.push({ threw, hooks: Object.keys(hooks).sort(), order: (e.messages ?? []).map((m) => m.content[0].text?.slice(0, 5) ?? m.role).join(" "), kept: mine.length, resume: mine.map((m) => m.resume), sees: (e.messages ?? []).filter((m) => m.content[0].text?.startsWith("[after the cut]")).map((m) => m.content[0].text), top: String(e.messages?.[0]?.content[0].text), goals: (e.messages ?? []).map((m) => String(m.content[0].text).split("GOAL").length - 1) })
 }
 process.stdout.write(JSON.stringify(out))
 process.exit()"""
@@ -100,6 +108,7 @@ class AfterCut(unittest.TestCase):
         self.assertEqual({x["order"] for x in (first, again, summary, second, still)}, {"<conv [afte tool user"}, "in one place, or it is paid for twice")
         line = text.splitlines()[0]
         self.assertRegex(line, r"Read .*the newer wins.* clue\b.*look again", "it stands in the chat for hours")
+        self.assertNotIn("question", line, "who waited for a yes read it as leave to go on without one")
         read = datetime.strptime(re.search(r"\d{4}-\d\d-\d\d \d\d:\d\d", line)[0], "%Y-%m-%d %H:%M")
         self.assertLess(abs((datetime.now() - read).total_seconds()), 180, "the clock on the wall here")
         self.assertEqual((first["resume"], first["hooks"]), ([False], ["compaction", "context", "execute.before", "prompt"]), "nobody is woken for it")
@@ -120,6 +129,29 @@ class AfterCut(unittest.TestCase):
                 (one,) = self.ask(ask("ses_seat", "e1"), settings=settings, kit=KIT)
                 text = one["sees"][0]
                 self.assertEqual(("# Rules" in text, 0 < text.find("GOAL of ses_seat") < (text.find("# Rules") if there else len(text))), (there, True), text)
+
+    def test_a_chat_that_no_order_began_holds_the_goal_from_its_first_request(self):
+        """The coordinator had neither the goal nor the core values until its chat was first shortened."""
+        def ask(chat, **more):
+            return {"chat": chat, "id": "m1", "text": "hello", "agent": "coordinator", **more}
+        order = goal.head(then=goal.ORDER) + "build it"
+        cut = {"text": CUT, "id": "c1"}
+        begun, again, summary, build, back, cut_, after, own, ordered, nameless, broken = self.ask(
+            ask("ses_a"), ask("ses_a"), ask("ses_a", hook="compaction"), ask("ses_a", agent="build"), ask("ses_a"), ask("ses_a", cut=True, **cut), ask("ses_a", **cut),
+            ask("ses_o", agent="build"), ask("ses_k", text=order), ask("ses_n", agent=""), ask("ses_b", agent="broken"), settings=False, kit=BEGINS)
+        for name, x, want in (("the first request", begun, [1, 0, 0, 0]), ("each later one, at the same place", again, [1, 0, 0, 0]), ("the request for the summary, or the cache misses the whole chat", summary, [1, 0, 0, 0]),
+                              ("it goes on as an agent of the owner's own", build, [0, 0, 0]),
+                              ("and back", back, [1, 0, 0, 0]), ("shortened: the kit says it behind the summary, and nobody twice", cut_, [0, 1, 0, 0]), ("and then", after, [0, 1, 0, 0]),
+                              ("an agent of the owner's own", own, [0, 0, 0]), ("an order holds it already", ordered, [0, 0, 0]),
+                              ("OpenCode names no agent: the kit is not even asked", nameless, [0, 0, 0])):
+            with self.subTest(name):
+                self.assertEqual(([n for n in x["goals"]][:len(want)], sum(x["goals"]), x["threw"]), (want, sum(want), ""))
+        self.assertEqual({x["order"].split()[0] for x in (begun, again, summary, back)}, {"[from"})
+        self.assertRegex(broken["top"], r"(?s)NOT READ: .*words --first broken: no kit", "never left out in silence")
+        self.assertEqual((self.main / "tools/kit/asked").read_text().splitlines(), ["words --first coordinator", "words --first build", "words --first coordinator", "words --after ses_a",
+                                                                                    "words --first build", "words --first broken"], "asked once, not for each request")
+        (bare,) = self.ask(ask("ses_a"), code="// no kit beside it\n" + (GUARD / "after-cut.js").read_text(encoding="utf-8").replace("../kit.py", "../none.py"))
+        self.assertEqual((sum(bare["goals"]), bare["threw"]), (0, ""))
 
     def test_an_answer_right_after_the_cut_ends_the_turn_and_the_next_one_has_it_too(self):
         """Kept in the chat it would start one more step, which ends with the model's own answer: Claude refuses that, `failed` (2.6.6)."""

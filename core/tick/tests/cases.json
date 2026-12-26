@@ -62,6 +62,19 @@
   {"resume": "main", "acts": [], "stopped": {}},
   {"main": {"done": [{"head": "<m2>", "base": "<m1>", "verdict": "NEW-RED", "at": "-1m"}, {"head": "<m2>", "base": "<m1>", "verdict": "NEW-RED", "at": "-1m"}]},
    "acts": ["to coordinator: main is red"], "stopped": {"main": "red"}}]},
+{"name": "two coordinator chats: the news go to the one the owner wrote to last, though the old one moved later, each time", "steps": [
+  {"red": "<m2>", "sessions": {"new": {"role": "coordinator", "idle": 30, "messages": [["owner", 40, "x"]]}, "old": {"role": "coordinator", "idle": 1, "messages": [["owner", 900, "x"]]}}, "acts": ["to new: main is red"], "stopped": {"main": "red"}},
+  {"resume": "main", "acts": [], "stopped": {}},
+  {"main": {"done": [{"head": "<m2>", "base": "<m1>", "verdict": "NEW-RED", "at": "-1m"}, {"head": "<m2>", "base": "<m1>", "verdict": "NEW-RED", "at": "-1m"}]},
+   "acts": ["to new: main is red"], "stopped": {"main": "red"}}]},
+{"name": "and when that was days ago", "steps": [
+  {"red": "<m2>", "sessions": {"new": {"role": "coordinator", "idle": 30, "messages": [["owner", 3000, "x"]]}, "old": {"role": "coordinator", "idle": 1, "messages": [["owner", 5000, "x"]]}}, "acts": ["to new: main is red"], "stopped": {"main": "red"}}]},
+{"name": "he wrote in the old one alone", "steps": [
+  {"red": "<m2>", "sessions": {"new": {"role": "coordinator", "idle": 30, "messages": [["code", 40, "x"]]}, "old": {"role": "coordinator", "idle": 1, "messages": [["owner", 900, "x"]]}}, "acts": ["to old: main is red"], "stopped": {"main": "red"}}]},
+{"name": "what code wrote there is no word of his: the one that moved last", "steps": [
+  {"red": "<m2>", "sessions": {"new": {"role": "coordinator", "idle": 30, "messages": [["code", 20, "x"]]}, "old": {"role": "coordinator", "idle": 1, "messages": [["code", 900, "x"]]}}, "acts": ["to old: main is red"], "stopped": {"main": "red"}}]},
+{"name": "he wrote in none", "steps": [
+  {"red": "<m2>", "sessions": {"new": {"role": "coordinator", "idle": 30}, "old": {"role": "coordinator", "idle": 1}}, "acts": ["to old: main is red"], "stopped": {"main": "red"}}]},
 {"name": "red, passed, red is no row", "steps": [
   {"batches": {"a": {"state": "red", "head": "<a0>"}}, "sessions": {"coordinator": {}, "builder a": {}}, "acts": ["to builder a: GATE RED"]},
   {"batches": {"a": {"state": "changes", "head": "<a1>"}}, "acts": ["to builder a: CHANGES"]},
@@ -144,6 +157,11 @@
   {"acts": ["kit merge a"]},
   {"acts": ["to coordinator: merge failed twice: gate: no gate"], "stopped": {"a": "mergeable"}},
   {"resume": "a", "answers": {}, "acts": ["kit merge a"], "stopped": {}}]},
+{"name": "what follows a merge fails twice: `main` has the work, so its job is closed and not stopped", "steps": [
+  {"batches": {"a": {"state": "mergeable"}}, "answers": {"merge": [124, "stopped after 300 s", {"a/merged.json": {"id": "a", "head": "<a2>", "merge": "<m2>", "by": "kit", "after_error": "after_merge has not ended", "at": "-0m"}}]},
+   "acts": ["kit merge a"]},
+  {"acts": ["kit merge a"]},
+  {"acts": ["kit drop a"], "stopped": {}}]},
 {"name": "a merge that finds a conflict is no failure: the builder gets it", "steps": [
   {"batches": {"a": {"state": "mergeable"}}, "sessions": {"coordinator": {}, "builder a": {}},
    "answers": {"merge": [1, "gate: a conflicts", {"a/conflict.json": {"id": "a", "head": "<a2>", "main": "<m2>", "files": ["src/x"], "at": "-0m"}}]},

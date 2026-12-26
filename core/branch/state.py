@@ -13,7 +13,7 @@ from branch import asks, merge_gate, records
 from branch.merge_gate import MODES, PASS
 
 GRACE_S = 120  # from `kit ready` until its gate must have written gate.json
-BUNDLE = "commits.bundle"  # what `kit drop` keeps of a job's own commits: they hang on no branch
+LONE, LANDED = "-lone", "-merged"  # ends the name that a bundle gives a commit, for a job's own name stands in it too: only the log of the job's folder named it; `main` has its work
 AGAIN_S = 0.2  # before the second look at a record that could not be read
 RECORDS = ("batch", "ready", "gate", "level", "conflict", "merged", "closed", "review-1")
 FILLS = ("building", "red", "changes", "conflict")  # a builder works; a stopped batch frees its slot
@@ -95,11 +95,31 @@ def overlap(touch: list[str], others: list[dict], of: str | None = None) -> str 
     return None
 
 
+def bundle(batch: str) -> Path:
+    """The file with what `kit drop` keeps of a job's own commits: they hang on no branch. It lies where no agent may delete. An
+    older kit had it in the job's own folder: it counts there until a `kit drop` moves it."""
+    new, old = common.work() / "kit/kept" / f"{batch}.bundle", common.work() / batch / "commits.bundle"
+    return old if old.is_file() and not new.is_file() else new
+
+
 def unmerged(every: list[dict] | None = None) -> dict[str, str]:
-    """{id: head} of each closed batch with commits that `main` lacks, kept in its record: nobody forgets them."""
+    """{id: head} of each closed batch with commits that `main` lacks, kept in its bundle: nobody forgets them."""
     every = batches() if every is None else every
     return {b["id"]: b["closed"]["kept_at"] for b in every if b["state"] == "closed" and (b["closed"] or {}).get("kept_at")
-            and (common.work() / b["id"] / BUNDLE).is_file() and not _within(b["closed"]["kept_at"], "refs/heads/main")}
+            and bundle(b["id"]).is_file() and not _within(b["closed"]["kept_at"], "refs/heads/main")}
+
+
+def nobodys(every: list[dict]) -> dict[str, str]:
+    """What each bundle holds whose job has no record any more, and `main` may lack: {the name of the file: head}. "?": git cannot read
+    it. One taken back is told once, when its job ends."""
+    out, ids = {}, {b["id"] for b in every}
+    for path in sorted((common.work() / "kit/kept").glob("*.bundle")):
+        if path.stem in ids:
+            continue
+        rows = [x.split() for x in (_git("bundle", "list-heads", str(path)) or "? ?").splitlines()]
+        if lacks := [x for x, name in rows if not name.endswith((LONE, LANDED)) and not any(_within(x, "refs/heads/main", at) for at in {common.project(), common.home()})]:
+            out[path.stem] = lacks[0]
+    return out
 
 
 def head(batch: dict) -> str | None:
@@ -387,8 +407,8 @@ def _shipped() -> str | None:
     return join if there and join and _within(there, join) and _within(join, "refs/heads/main") else there
 
 
-def _within(old: str, new: str) -> bool:
-    return _git("merge-base", "--is-ancestor", old, new) is not None
+def _within(old: str, new: str, at=None) -> bool:
+    return _git("merge-base", "--is-ancestor", old, new, at=at) is not None
 
 
 def _covered(passed: list[dict], shipped: str | None) -> str | None:
@@ -413,9 +433,9 @@ def _covered(passed: list[dict], shipped: str | None) -> str | None:
     return covered
 
 
-def _git(*args: str) -> str | None:
+def _git(*args: str, at=None) -> str | None:
     """Its output in the project, or None when it failed."""
-    done = common.run(["git", *args], 60, cwd=common.project())
+    done = common.run(["git", *args], 60, cwd=at or common.project())
     return done.stdout if done.returncode == 0 else None
 
 

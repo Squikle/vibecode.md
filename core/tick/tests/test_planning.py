@@ -3,6 +3,7 @@ import os
 import time
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import common
 from roles import roles, start
@@ -84,6 +85,42 @@ class Planning(World):
         self.assertEqual(start.started()[0]["ended"], "never began")
         self.record(began=1)
         self.assertEqual((self.look(), start.started()[0].get("ended")), ([], None))  # its session is not listed yet
+
+    def test_who_writes_such_a_record_once_more_holds_its_lock(self):
+        """Both read it first: without the lock the second one writes over what the first has just said."""
+        self.record(), self.file(20)
+        write, seen = common.write, []
+
+        def looked(path, what):
+            if path.parent == start._folder():
+                seen.append((what.get("ended"), common.locked("started")))
+            write(path, what)
+        with mock.patch.object(common, "write", looked):
+            self.look(session("a"))
+            start._again(start.started())
+        self.assertEqual(seen, [("handed in", True), (None, True)])
+        gone = start.started()[0]
+        gone["path"].unlink()
+        planning._settle(gone, "handed in")  # swept away since the look: it does not come back
+        self.assertEqual(start.started(), [])
+
+    def test_a_second_message_in_the_same_moment_is_still_owed(self):
+        """The coordinator wrote to that session after the look had read the record: the file is owed anew, and the tick marked it as handed in."""
+        for file, sessions in ((True, [session("a")]), (False, [])):
+            with self.subTest(file=file):
+                self.record()
+                if file:
+                    self.file(20)
+                read, once = start.started, [start._again]
+
+                def late():
+                    rows = read()
+                    if once:
+                        once.pop()(rows)
+                    return rows
+                with mock.patch.object(start, "started", late):
+                    self.look(*sessions)
+                self.assertIsNone(start.started()[0].get("ended"))
 
     def test_after_days_and_with_nobody_there(self):
         self.record(began=4000)

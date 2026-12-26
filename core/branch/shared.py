@@ -15,8 +15,13 @@ from branch import records, state
 GIT = (2, 38)  # the first with `merge-tree --write-tree`
 GIT_S = 120  # seconds for one git command
 SHOWN = 5  # names of files in one refusal
-BUNDLE = state.BUNDLE
+LONE = state.LONE
 MARK = b"# kit: a link in its lanes; this line goes with the last one"
+MAIN = "refs/heads/main"
+OPEN = {"MERGE_HEAD": "merge", "CHERRY_PICK_HEAD": "cherry-pick", "REVERT_HEAD": "revert", "rebase-merge": "rebase",
+        "rebase-apply": "rebase"}
+ENDS = {"rebase-apply/applying": "am", **OPEN}  # git switches no branch while one of these is open
+HOLDS = {"rebase-merge/head-name": MAIN, "rebase-apply/head-name": MAIN, "BISECT_START": "main"}  # `main`, for its end
 LITTER = (".ds_store", "thumbs.db", "desktop.ini")  # the system writes them by itself
 
 
@@ -48,8 +53,9 @@ def need(batch: str, broken=False) -> dict:
 
 def git(*args, cwd=None, env=None, wait=GIT_S):
     """git with its exit code left to the caller; from the main checkout unless `cwd` says where. With long paths: without
-    them git on Windows does not list a file on a path of over 259 signs, and the kit would take it for not there."""
-    return common.run(["git", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "core.longpaths=true", *args], wait,
+    them git on Windows does not list a file on a path of over 259 signs, and the kit would take it for not there. With what the
+    first commit brought: a setting of the user's can leave that out of the log, and a key or a rule in it would not be seen."""
+    return common.run(["git", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "-c", "core.longpaths=true", "-c", "log.showRoot=true", *args], wait,
                       cwd=cwd or common.main_checkout(), env=env)
 
 
@@ -82,9 +88,9 @@ def tip(b: dict) -> str | None:
     """The commit a job stands at: that of its folder. Without one: what `kit drop` kept, else what was ready last."""
     if b["batch"] and (head := state.head(b["batch"])):
         return head
-    here = folder(b["id"])
-    kept = git("bundle", "list-heads", here / BUNDLE).stdout.split() if (here / BUNDLE).is_file() else []
-    last = kept[:1] or [(records.whole(here / "ready.json", "ready") or {}).get("head")]
+    path = state.bundle(b["id"])
+    rows = git("bundle", "list-heads", path).stdout.splitlines() if path.is_file() else []
+    last = [x.split()[0] for x in rows if not x.endswith(LONE)][:1] or [(records.whole(folder(b["id"]) / "ready.json", "ready") or {}).get("head")]
     return sha(last[0]) if last[0] else None
 
 
@@ -161,6 +167,65 @@ def hook(name: str):
     return getattr(module, name, None)
 
 
+# --- the main checkout: is `main` checked out there, and what brings it back
+
+def elsewhere() -> str:
+    """What the main checkout stands at when he has switched it: git moves whatever is checked out there."""
+    ref = git("symbolic-ref", "-q", "HEAD", cwd=_place()).stdout.strip()
+    return "" if ref == MAIN else ref.removeprefix("refs/heads/") or "a detached HEAD"
+
+
+def refuse_elsewhere() -> None:
+    if where := elsewhere():
+        common.refuse(f"{_place()} stands at {where}: {_way_back()}", "then run this again", 3)
+
+
+def _place() -> Path:
+    """The main checkout. While `main` is checked out nowhere: the worktree in the middle of a rebase or a bisect of it,
+    as git gives it to no other one, else the main tree."""
+    try:
+        return common.main_checkout()
+    except common.Refused:
+        tree = common.main_tree()
+        if not sha(MAIN, tree):  # there is no such branch: that refusal has a way out of its own
+            raise
+        own = tree / told("rev-parse", "--git-common-dir", cwd=tree).strip()
+        for at in own.glob("worktrees/*"):
+            if any((common.read(at / name) or "").strip() == held for name, held in HOLDS.items()):
+                return (at / (at / "gitdir").read_text("utf-8").strip()).resolve().parent
+        return tree
+
+
+def _way_back() -> str:
+    """To `main` in that place, by what git lets through there: lines to be pasted, in PowerShell as in sh."""
+    place = _place()
+    there = f'git -C "{place.as_posix()}"'
+    is_open = (what for path, what in zip(inside(*ENDS, tree=place), ENDS.values()) if path.exists())
+    if what := next(is_open, None):
+        # not `--abort`: it drops what he has resolved
+        return f"end the {what} ({there} {what} --continue, once it is resolved), then {leave(place)}"
+    with contextlib.suppress(common.Refused):  # past the cache: that answer is from before he switched
+        return f"main is checked out in {common._on_main.__wrapped__(common.main_tree())} now"
+    if f"branch {MAIN}" in told("worktree", "list", "--porcelain", cwd=place).splitlines():  # its folder is gone
+        return f"{there} worktree prune; {leave(place)}"
+    return leave(place)
+
+
+def leave(place: Path) -> str:
+    """`switch main`. From a detached HEAD a branch first: he may commit there also after he has read this. A rebase of a
+    branch goes back to that one by itself."""
+    there, named = f'git -C "{place.as_posix()}"', inside("rebase-merge/head-name", "rebase-apply/head-name", tree=place)
+    new = None if any((common.read(x) or "").startswith("refs/heads/") for x in named) else common.unnamed(place)
+    return f"{there} switch -c {new}, then " * bool(new) + f"{there} switch main"
+
+
+def inside(*names: str, tree: Path | None = None) -> list[Path]:
+    """Files of git's own for the main checkout, or for `tree`."""
+    main = tree or common.main_checkout()
+    asked = (x for name in names for x in ("--git-path", name))
+    return [main / x for x in told("rev-parse", *asked, cwd=main).splitlines()]
+
+
 # --- a lane's folder
 
 def lane(batch: str) -> Path:
@@ -191,9 +256,11 @@ def is_link(path) -> bool:
 def link(src: Path, dst: Path) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":  # a junction needs no admin right and no developer mode, a symlink does
-        done = common.run(["cmd", "/c", "mklink", "/J", dst, src], 60)
-        if done.returncode:
-            common.refuse(f"no junction {dst}: {said(done)}", "see the system's message")
+        import _winapi
+        try:
+            _winapi.CreateJunction(str(src), str(dst))  # by no shell: `cmd` reads the `&` in a path as its own
+        except OSError as e:
+            common.refuse(f"no junction {dst}: {e}", "see the system's message")
     else:
         os.symlink(src, dst, target_is_directory=True)
 

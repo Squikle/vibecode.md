@@ -37,6 +37,18 @@ class Broken(Exception):
 UNREADABLE = (Broken, common.Refused, LookupError, TypeError, ValueError, AttributeError, OSError)
 
 
+def stamp() -> dict:
+    """When a record is written: what the clock here says, and in which zone."""
+    at = datetime.now().astimezone().isoformat(timespec="seconds")
+    return {"at": at[:19], "zone": at[19:]}
+
+
+def here(record: dict) -> str:
+    """When that was by the clock as it stands here now, as the engine gives the owner's messages: the computer may have moved to another zone since."""
+    at, zone = record["at"], record.get("zone")
+    return datetime.fromisoformat(at + zone).astimezone().isoformat(timespec="seconds")[:19] if zone else at
+
+
 def read(path, kind: str | None = None) -> dict | None:
     """None: there is no such file."""
     try:
@@ -111,3 +123,9 @@ def iso(at: float) -> str:
 
 def seconds(iso: str) -> float:
     return datetime.fromisoformat(iso).timestamp()
+
+
+def verdicts(batch: str, verdict: str | None = None) -> list[dict]:
+    """The reviews on record, the oldest first."""
+    found = [common.read(p) for p in (common.work() / batch).glob("review-*.json") if re.fullmatch(r"review-\d+", p.stem)]
+    return sorted((x for x in found if verdict in (None, x["verdict"])), key=lambda x: x["n"])

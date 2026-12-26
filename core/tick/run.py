@@ -5,7 +5,7 @@ A rule is a file `rules/<rule>.py` with `RULE` and `look(batches, engine, now) -
 ("kit", *args) a command; ("send", session, text); ("tell", text) to the coordinator; ("stop", state, why, text) stops
 the key's batch and tells, or with None for the text only stops; None: a line for the owner's page, gone when the rule stops naming it;
 ("report", text, *args) a command whose lines go to the coordinator behind the text, none: nothing. An item may have
-`with`: the keys that its act settles too, once it is done; until then `riding` names them, and the rule leaves them out; `first`: what is written down
+`with`: the keys that its act settles too, also anew, once it is done; until then `riding` names them, and the rule leaves them out; `first`: what is written down
 before the act; it gets a stack for the locks it holds until the act is over, and says False when it came too late: then nothing is done.
 """
 import contextlib
@@ -13,14 +13,16 @@ import hashlib
 import importlib
 import io
 import os
+import re
 import time
 from pathlib import Path
 
 import common
-from branch import state
+from branch import backup, state
+from find.mask import mask
 from follow import push as follow
 from tick import facts, limit
-from view import ask
+from view import ask, words
 
 ORDER = ("breaker", "route", "merge", "ship", "regate", "close", "moved", "open", "start", "ask", "idle", "silent", "habits", "watch")
 PASSES = 5
@@ -28,12 +30,12 @@ ROUNDS = 2
 TRIES = 2
 ACT_S = 300
 APART_S = 3 * ACT_S  # a report that began so long ago and has no end broke off: it may have waited for another one
-GAP_S = 15 * 60
 KEEP_S = {"silent": 7 * 86400, "error": 60 * 60, "close:-": 2 * 86400, "ask": 8 * 86400, "moved": 7 * 86400, "habits": 2 * 86400}  # an error not seen for an hour is a new one
 LOG_BYTES = 1_000_000
 LINES, WIDE = 12, 400  # of a report to the coordinator
 INSIDE = ("status", "view")  # every tick runs both: no new process, which costs more than their work
 WAKES = ("spawn", "start", "drop")  # commands that need the coding tool
+AGAIN = "error:-:again:"  # the message that says all errors again
 HISTORY = ("red", "changes", "owner")  # a stop for what has happened: after a resume the same gate, review or press stops no more
 
 
@@ -61,8 +63,10 @@ def once():
 
 
 def _tick(again):
+    with contextlib.suppress(Exception):  # from what day on the owner's words count; `kit words` says what is wrong with that file
+        words.begin()
     last = _record()["last_ok"]
-    tick = Tick(gap=not last or time.time() - facts.seconds(last) > GAP_S)
+    tick = Tick(gap=not last or time.time() - facts.seconds(last) > facts.GAP_S)
     code, line = inside("status")
     if code:
         what, _, place = line.partition(": ") if line.startswith("KIT ") else (f"exit {code}", "", "")
@@ -85,8 +89,16 @@ def _tick(again):
             tick.error(f"look {type(e).__name__}", _words(e))
         if not did and not again.exists():
             break
+    try:
+        if Path.cwd() == common.home():  # a timer of v3.0.0 starts the tick here
+            common.engine().timer(there=True)
+        ask.settings()
+    except Exception as e:
+        tick.error(f"settings {type(e).__name__}", f"the settings around the project were not looked at: {_words(e)}")
     for place, why in follow.due():
         tick.error(f"follow {place}", why)
+    if why := backup.due():
+        tick.error("backup", why)
     tick.tell_errors()
     change(lambda r: r.update(last_error="; ".join(tick.errors.values()) or None, **({"last_ok": facts.iso()} if ok else {})))
     code, line = inside("view")
@@ -201,7 +213,7 @@ class Tick:
                 now.update(at=facts.iso(), done=True, tries=now["tries"] + 1, not_now=None)
                 now.pop("text", None)
                 for other in now.pop("with", ()):  # they stand in the same message: told only now that it is out
-                    r["acts"].setdefault(other, {"at": facts.iso(), "done": True, "tries": 0, "not_now": None, "what": f"with {key}"})
+                    r["acts"][other] = {"at": facts.iso(), "done": True, "tries": 0, "not_now": None, "what": f"with {key}"}
         change(end)
         word = {0: "", 3: "not now: "}.get(code, "failed: ")
         self.lines.append(f"{key} {word}{line if code else item['what']}")
@@ -235,21 +247,54 @@ class Tick:
         return 0, ""
 
     def tell_errors(self):
-        """Each kind and place once, whatever its words, and again when it comes back after an hour. Only while the rule
-        that speaks to the coordinator is live."""
+        """Each kind and place at once, whatever its words, and all that still stand every `REPEAT_S` in one message, until each is over or marked.
+        Not by the rule `watch`: that may be the one that broke. Only while the rule that speaks to the coordinator is live."""
         if mode("breaker") != "live" or not self.errors:
             return
         b = self.look()
         if b.away == b.trouble.get("roles"):  # the coordinator's session is there and needs no table
             b.away = self.away
         due = {key: text for key, text in self.errors.items() if key.startswith("error:")}
+        told, quiet = {key: act for key in due if (act := b.acts.get(key)) and (act["done"] or act["tries"] >= TRIES)}, _quiet(b.now)
         for key, text in due.items():
-            self.act(b, {"key": key, "what": text, "act": ("tell", f"The kit has a problem: {text}")})
-        change(lambda r: [r["acts"][key].update(at=facts.iso()) for key in due if key in r["acts"]])  # seen just now
+            self.act(b, {"key": key, "what": text, "act": ("tell", f"The kit has a problem: [{sign(key)}] {text}\n{facts.QUIET}")})
+        still = [key for key, act in told.items() if not quiet(key, act)]
+        late, heard = any(b.now - facts.seconds(told[key].get("told") or facts.iso()) >= facts.REPEAT_S for key in still), ()
+        if late:
+            lines = "\n".join(f"- [{sign(key)}] {' '.join(due[key].split())}" for key in still)
+            if self.act(b, {"key": f"{AGAIN}{int(b.now // facts.REPEAT_S)}", "what": f"{len(still)} told again", "act": ("tell", f"The kit still has a problem:\n{lines}\n{facts.QUIET}")}):
+                heard = still
+
+        def seen(r):
+            now = facts.iso()
+            for act, key in [(r["acts"][key], key) for key in due if key in r["acts"]]:
+                act.update(at=now, began=act.get("began") or now, told=now if key in heard else act.get("told") or now)  # `at`: when it was seen last
+        change(seen)
 
     def error(self, where, text):
         """`where`: the place and the kind, with nothing in it that changes from tick to tick."""
-        self.errors.setdefault(f"error:-:{where.strip()}", text)
+        self.errors.setdefault(f"error:-:{where.strip()}", mask(text, line=False))
+
+
+def sign(key):
+    """The key of an error as somebody can type it, for `kit watch quiet`."""
+    where = key.split(":", 2)[2]
+    return f"kit-{re.sub(r'[^a-z0-9]+', '-', where.lower())[:24].strip('-')}-{hashlib.sha256(where.encode()).hexdigest()[:4]}"
+
+
+def problems():
+    """The errors that stand, by those keys."""
+    return {sign(key) for key in _record()["acts"] if key.startswith("error:") and not key.startswith(AGAIN)}
+
+
+def _quiet(now):
+    """Is an error marked as seen to? A mark is for the one that stood then: it holds until its date, and not for one that came back after an hour."""
+    try:
+        from watch import noted  # not on top: the tick goes on without it
+        said = noted.read()
+    except Exception:
+        return lambda key, act: False
+    return lambda key, act: bool((one := noted.hushed(said, sign(key), now)) and noted.stamp(facts.seconds(act.get("began") or act["at"])) <= str(one.get("at") or "9"))
 
 
 def tidy(record, b):
@@ -270,6 +315,8 @@ def tidy(record, b):
         elif x and rule == "breaker" and rest[-1] == "owner" and _goes_on(b, x, acts[key]):
             if not acts.pop(key).get("resumed"):
                 stopped.pop(name, None)
+        elif rule == "error" and b.gap:  # no tick saw it while the machine slept: the next one judges it
+            continue
         elif (keep := KEEP_S.get(rule) or KEEP_S.get(f"{rule}:{name}")) and b.now - facts.seconds(acts[key]["at"]) > keep:
             del acts[key]
         elif name == "main" and not b.main["stop"] and rule in ("ship", "regate") \
@@ -357,8 +404,8 @@ def names():
 def kit(args):
     """(exit code, its refusal or last line) of a `kit` command. `KIT_TICK`: it starts no tick of its own."""
     code, lines = _ran(args)
-    said = [x for x in lines if x.startswith(("gate:", "NOT NOW", "KIT ", "QUEUED "))]
-    return code, (said or lines or [f"exit {code}"])[-1]
+    said = [x for x in lines if x.startswith(("gate:", "NOT NOW", "KIT ", "QUEUED ")) and not x.startswith(("KIT clock", "KIT the "))]  # those fail nothing
+    return code, mask((said or lines or [f"exit {code}"])[-1], line=False)  # it may be what git or a hook of the project said
 
 
 def _ran(args):

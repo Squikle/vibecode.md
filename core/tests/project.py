@@ -138,7 +138,7 @@ class Project(unittest.TestCase):
         return self.record(batch, "ready")["head"]
 
     def review(self, batch, verdict="ready"):
-        self.put({f".work/{batch}/found.md": "# Found\n\n1. it\n\nLooked at: all\nNot looked at: nothing\n"})
+        self.put({f".work/{batch}/found.md": "# Found\n\n1. it\n\nLooked at: all\nNot looked at: nothing\nCore: no\n"})
         head = self.record(batch, "ready")["head"]
         self.kit("review", batch, "--head", head, "--verdict", verdict, "--file", self.home / f".work/{batch}/found.md")
         self.turn_ends("reviewer", batch)
@@ -174,8 +174,10 @@ class Project(unittest.TestCase):
     def world(self, change=None):
         """What the coding tool has: sessions and messages."""
         path = self.home / ".work/kit/fake.json"
-        world = common.read(path)
-        if change:
+        if not change:
+            return common.read(path)
+        with common.lock("fake"):  # a tick may be writing there too
+            world = common.read(path)
             change(world)
             common.write(path, dict(world))
         return world
