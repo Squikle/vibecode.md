@@ -455,11 +455,13 @@ def wall():
     owner's own but what `let_in` in `.kit/kit.json` names: what a role can do hangs on no machine. The kit's own ADDONS come in by their
     place, there or not: one that is installed next month works too, and they give no agent a tool. `rtk` is off here for that
     reason, not as a bad tool: it shortens what `git diff` and a test print, and the agent does not see that something is missing.
+    `QUEUE` is no guard and has no file in `.opencode/plugins`: it is named by its folder, which OpenCode takes only whole.
     Their rule files and skills are held by `../guard/home-out.js`. Only one that is there is named: a bare name without a plug-in is fetched from npm.
     A chat is shortened at the `input` limit of its model less BUFFER, whatever the owner's own settings say. An empty `tool_output` puts
     theirs aside whole, and OpenCode's own numbers count."""
     from roles import roles as table
     guards, at = sorted(x.stem for x in (common.HERE / "guard").glob("*.js")), common.home() / OWN["guarded"][0]
+    queue = str(common.home() / QUEUE)  # not from `common.HERE`: `kit deploy` lets the copy in a lane write this, and the lane goes
     back = common.settings()["let_in"]
     his = [x for name in back for x in (name, *_his_plugins().get(name, []))] + [x for name in ADDONS for x in _in(_his_folder() / "plugins" / name)]
     providers = {name: {"settings": {"baseURL": to}} for name, to in _addresses(_his_folder()).items()}
@@ -468,16 +470,17 @@ def wall():
             name, model = one["id"].split("/", 1)
             says = {**CLAUDE, "limit": {"context": WINDOW, "input": one["input"]}} if name == "claude-agent" else {"limit": {"input": one["input"]}}
             providers.setdefault(name, {}).setdefault("models", {})[model] = says
-    return {"plugins": guards,
+    return {"plugins": [*guards, queue],
             "policies": [{"action": action, "resource": what, "effect": effect} for action, what, effect in (
                 ("plugin.use", "*", "deny"), *(("plugin.use", str(at / name), "allow") for name in (*(f"{x}.js" for x in guards), "vibecode-mark/*")),
-                *(("plugin.use", x, "allow") for x in his), ("mcp.use", "*", "deny"), *(("mcp.use", x, "allow") for x in back))],
+                ("plugin.use", queue, "allow"), *(("plugin.use", x, "allow") for x in his), ("mcp.use", "*", "deny"), *(("mcp.use", x, "allow") for x in back))],
             "tool_output": {},
             "compaction": {"auto": True, "buffer": BUFFER},
             "providers": providers,
             "experimental": {"subagent_depth": LEVELS}}
 
 
+QUEUE = "tools/kit/engine/one-at-a-time"  # results of agents wait until the coordinator's turn ends
 ADDONS = "news", "now", "pacer", "prompt-polish"  # `/todo`, the look at what waits, `/pacer`, `/polish`: what `vibecode addons` puts among the owner's own plug-ins
 
 

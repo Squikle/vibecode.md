@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -95,13 +96,14 @@ class Verdict(unittest.TestCase):
         with tempfile.TemporaryDirectory() as at:
             kit = Path(at).resolve() / "p" / common.HIDDEN / "tools/kit"
             shutil.copytree(common.HERE, kit, ignore=shutil.ignore_patterns("__pycache__"))
-            common.write(kit / "engine/tests/by_hand.py", "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).parents[2]))\n"
-                         "import common\nprint('ok  in', common.HERE, common._hidden())\n")
+            for name in "by_hand.py", "by_hand_one.py":
+                common.write(kit / "engine/tests" / name, "import sys\nfrom pathlib import Path\nsys.path.insert(0, str(Path(__file__).parents[2]))\n"
+                             "import common\nprint('ok  in', common.HERE, common._hidden())\n")
             opencode = selftest.stand_in(Path(at) / "bin", "opencode", "print('2.6.7')")
             done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(kit / "engine/tests/update_check.py")], cwd=kit, capture_output=True, encoding="utf-8",
                                   env={**os.environ, "PATH": os.pathsep.join([opencode, os.environ["PATH"]])})
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertRegex(done.stdout, r"(?m)^ok  in .* None$")
+        self.assertEqual(len(re.findall(r"(?m)^ok  in .* None$", done.stdout)), 2, done.stdout)
         self.assertNotIn(str(kit), done.stdout)
 
     def test_never_the_installed_one_in_its_place(self):

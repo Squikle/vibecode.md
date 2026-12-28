@@ -7,9 +7,11 @@
 | `../selftest.py` | `kit selftest [<part>]`: the tests of the kit it belongs to. One file of the `core/` you stand in: `python3 -I -X utf8 core/selftest.py <file> [<test> ...]`. In a project both run a copy; a test started any other way is refused there, for it would write into the project |
 | `opencode.py` | OpenCode: its database is only read; every change is asked of its server over HTTP, and `opencode api` only starts a closed one |
 | `fake.py` | every engine function over `.work/kit/fake.json`: set `"engine": "fake"` in `.kit/kit.json` |
+| `one-at-a-time/index.js` | a plug-in, no guard: while a turn of the coordinator runs, the results of its agents wait in OpenCode's own queue, then each gets a turn of its own. The user's messages never wait. Off while a file `.work/one-at-a-time.off` is there, from the next step on. When it cannot look, results go in at once, and the server's log says why (`[one-at-a-time]`). A step in which a guard refuses every call can still let one in |
 | `said.py` | what of a message is the owner's own, and does a quote stand in their texts |
-| `tests/update_check.py` | run it BEFORE each OpenCode update: `python -I -X utf8 core/engine/tests/update_check.py newest` (or a version) tries that one in a folder of its own, 5 minutes, no cost, and says whether to update |
+| `tests/update_check.py` | run it BEFORE each OpenCode update: `python -I -X utf8 core/engine/tests/update_check.py newest` (or a version) tries that one in a folder of its own, 7 minutes, no cost, and says whether to update |
 | `tests/by_hand.py` | the checks it runs: a second OpenCode with a made-up model. The rows "the kit's own guards" are a bad call for each of them that must come back refused; `/audit security` begins with this |
+| `tests/by_hand_one.py` | it runs this too: the scenes of `one-at-a-time/`, with results before, in and behind the last answer of a turn, a stop, a kill, a shortened chat, a proxy. `without`: the same with no plug-in. 3 minutes |
 | `tests/by_hand_own.py` | the same for the owner's own setup: a real `kit deploy` on a machine full of an owner's rules, skills, plug-ins, tool servers and settings, and what of it the model is sent. `HEAD let-in`: does the one line bring it back? 1 minute each. Run both before an OpenCode update too |
 | `tests/by_hand_waits.py` | the same for `guard/waits.js`: each fault of a provider, one chat and eight, a stop, a restart. 2 to 4 minutes |
 

@@ -736,7 +736,7 @@ class Agents(World):
         self.assertNotRegex(body, r"\$\d")  # OpenCode puts a word of the command there: a price of $1 becomes "security"
 
     def test_the_settings_of_the_chats_in_the_hidden_folder(self):
-        """The kit's guards by name and nothing else, also none of the owner's own; the addresses are his. With the real one: a project's file
+        """The kit's guards by name, the queue by its folder and nothing else, also none of the owner's own; the addresses are his. With the real one: a project's file
         that names each of these otherwise changes nothing."""
         his, top = self.home / "config", self.main / ".vibecode"
         self.put(his / "opencode/opencode.jsonc", '{"providers": { // his\n "here": {"settings": {"baseURL": "http://a//b",}}, /* x */ "signed": {}},}')
@@ -751,7 +751,10 @@ class Agents(World):
         self.assertIn({"action": "mcp.use", "resource": "*", "effect": "deny"}, wall["policies"])
         self.assertLessEqual(set(engine.GUARDS), set(wall["plugins"]))
         ours = {str(his / "opencode/plugins" / name) + end for name in ("news", "now", "pacer", "prompt-polish") for end in ("", "/*", "\\*")}
-        self.assertEqual(may, {str(top / ".opencode/plugins" / x) for x in (*(f"{name}.js" for name in wall["plugins"]), "vibecode-mark/*")} | ours)
+        *guards, queue = wall["plugins"]
+        self.assertEqual(queue, str(top / "tools/kit/engine/one-at-a-time"))  # where it will lie, not where the copy lies that writes this: that may be a lane
+        self.assertTrue((common.HERE / "engine/one-at-a-time/index.js").is_file())
+        self.assertEqual(may, {str(top / ".opencode/plugins" / x) for x in (*(f"{name}.js" for name in guards), "vibecode-mark/*")} | {queue} | ours)
         self.assertEqual(wall["providers"].pop("here"), {"settings": {"baseURL": "http://a//b"}})
         self.assertEqual(wall["compaction"], {"auto": True, "buffer": "30%"})
         self.assertEqual(wall["tool_output"], {})  # it takes the owner's own away

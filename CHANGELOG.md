@@ -1412,6 +1412,22 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.1
+
+3.1.0 and one thing more, in the new kit, `core/`.
+
+- **While the coordinator works on something, the results of its agents wait.** Each comes in when a turn has ended, one at a time, and gets a turn of
+  its own. The owner's messages never wait: they go in at the next step, before all that waits. Until now a result went in between two steps, in
+  the middle of the work, or together with the owner's message. The queue is OpenCode's own, so a restart or a stop loses nothing. The plug-in
+  that does it: `core/engine/one-at-a-time/`.
+- **What it costs:** a result waits until the turn ends, and each has a turn of its own, so there are some more calls to the model.
+- **To switch it off:** an empty file `.work/one-at-a-time.off` in the hidden folder. It counts from the next step on, without a restart; without the
+  file it is on again.
+- **When it cannot ask OpenCode what waits, results come in at once, as before,** and OpenCode's log says why, in a line with `[one-at-a-time]`.
+- **Not held:** a result for another role than the coordinator, a message that one agent sends to another, and the kit's own notices. After a step in
+  which a guard refused every call, one result can still come into the middle.
+- **`update_check.py` tries it too** before an update of OpenCode, and takes about 7 minutes now.
+
 ## v3.1.0
 
 For the owner in plain words: [What changed](core/guide/what-changed.md). The entries are about the new kit, `core/`, and the

@@ -1,6 +1,6 @@
 """Does the kit still work with another OpenCode? Ask before you update: `python -I -X utf8 <this file> newest`, or a version
-like `2.6.7`; without one: the installed one. About 5 minutes, no cost. That OpenCode goes into a temporary folder; the
-installed one, its server and its chats are not touched. The checks: `by_hand.py`, and the window's where it is there.
+like `2.6.7`; without one: the installed one. About 7 minutes, no cost. That OpenCode goes into a temporary folder; the
+installed one, its server and its chats are not touched. The checks: `by_hand.py`, `by_hand_one.py`, and the window's where it is there.
 Exit 0: safe. 1: something breaks, the last lines say what. 2: it could not be tried."""
 import os
 import re
@@ -15,6 +15,7 @@ from engine import opencode as engine  # noqa: E402
 from scratch import bare, room  # noqa: E402
 
 PARTS = {"the kit": [sys.executable, "-I", "-X", "utf8", HERE / "by_hand.py"],
+         "the queue": [sys.executable, "-I", "-X", "utf8", HERE / "by_hand_one.py"],
          "the window": ["node", HERE.parents[2] / "window" / "check.mjs"]}
 
 
@@ -54,7 +55,7 @@ def main(version=None):
         said = common.run([*engine._exe(), "--version"], 60).stdout.split() or common.refuse("`opencode --version` says nothing", "try it by hand", 2)
         name = f"OpenCode {said[-1].lstrip('v')}"
         there = {part: args for part, args in PARTS.items() if args[-1].is_file()}
-        print(f"{name}, {' and '.join(there)}: about 5 minutes", flush=True)
+        print(f"{name}, {' and '.join(there)}: about 7 minutes", flush=True)
         good, bad = zip(*(judge(*part) for part in there.items()))
     good, bad = sum(good), sum(bad, [])
     print(f"\nDO NOT UPDATE to {name}: {good} checks hold, and this breaks:" if bad else
