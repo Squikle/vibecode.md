@@ -2,7 +2,6 @@
 whose jobs are real branches in real folders. Its copies lie in a folder of its own."""
 import json
 import os
-import random
 import subprocess
 import sys
 import tempfile
@@ -17,7 +16,6 @@ import selftest  # noqa: E402
 from preview import preview  # noqa: E402
 import walk_copy  # noqa: E402
 
-NEVER = {4096, 5173, 5273, 8787, 8887}
 ALONE = {"creationflags": 0x08000200} if walk_copy.WIN else {"start_new_session": True}
 PY = f'"{sys.executable}" -I'
 # The app: its page is all that is in `pages/`, then what is in the linked folder. It notes each start. `slow` and `broken` say how it starts.
@@ -65,9 +63,7 @@ def page(url):
 
 
 def free_port():
-    while (port := random.randrange(20000, 30000)) in NEVER or walk_copy.taken(port):
-        pass
-    return port
+    return selftest.free_port(walk_copy.taken)
 
 
 class Project(unittest.TestCase):

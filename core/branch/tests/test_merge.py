@@ -1400,6 +1400,7 @@ class Halves(Merging):
                         self.assertEqual((code, file in said), (3, True), said)
                         self.holds("tests/old.txt", "old\n")
 
+    @selftest.by_itself
     def test_a_git_that_may_still_be_at_work(self):
         """Its own, and one of his that waits for the message of a commit. Its lock is as old as can be, and no merge takes it."""
         for name, argv in ("its own", None), ("his", ["commit", "-q", "-a"]):
@@ -1520,6 +1521,7 @@ class Halves(Merging):
                     common.git("commit", "-q", "-a", "-m", "his", cwd=self.main)
                 self.clean()
 
+    @selftest.by_itself
     def test_the_command_that_removes_a_lock(self):
         """One that stands for good, such as of a commit of his that was killed while he wrote its message."""
         self.judged()

@@ -4,7 +4,6 @@ import json
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -63,17 +62,11 @@ subprocess.Popen([sys.executable, "-I", str(here / "serve.py"), *sys.argv[1:]], 
 """
 
 
-def free_port():
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
-
 class App(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp()).resolve()
         self.top, self.notes, self.out = (self.dir / x for x in ("my shop", "notes", "my shop/.work/app"))
-        self.port = free_port()
+        self.port = selftest.free_port()
         self.addCleanup(self.clear)
         self.notes.mkdir(), (self.top / "src").mkdir(parents=True)
         self.put("serve.py", SERVE), self.put("replace.py", REPLACE), self.put(".gitignore", ".work/\n"), self.put("src/version.txt", "one")

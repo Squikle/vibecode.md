@@ -5,7 +5,6 @@ import datetime
 import io
 import json
 import os
-import random
 import shutil
 import socket
 import subprocess
@@ -27,7 +26,6 @@ import walk_report  # noqa: E402
 import walk_turn  # noqa: E402
 
 CAME = datetime.datetime(2026, 1, 2, 3, 4, 5, 500000, datetime.timezone.utc).timestamp()  # when the browser of a made-up report was at the copy
-NEVER = {4096, 5173, 5273, 8787, 8887}
 ALONE = {"creationflags": 0x08000200} if walk_copy.WIN else {"start_new_session": True}  # so that it can be ended with all its children
 PY = f'"{sys.executable}" -I'
 # The app. It notes when it starts and what it is asked for; `/gone` ends it. Files in `src/` change it: `broken` and `mute` how it
@@ -147,13 +145,7 @@ def answer(url):
 
 
 def free_port():
-    """Below the ports that a system hands out by itself: one of those can go to any program between two walks."""
-    while True:
-        port = random.randrange(20000, 30000)
-        if port not in NEVER and not walk_copy.taken(port):
-            with contextlib.suppress(OSError), socket.socket() as s:
-                s.bind(("127.0.0.1", port))
-                return port
+    return selftest.free_port(walk_copy.taken)
 
 
 class World(unittest.TestCase):

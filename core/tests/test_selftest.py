@@ -42,12 +42,21 @@ class Selftest(unittest.TestCase):
         self.assertRegex(said, r"(?s)^ok 1 \d+s find/tests/test_a\.py\s+ok 1 \d+s find/tests/test_b\.py\s+TESTS ok 2 \d+s\s*$")
 
     def test_as_many_files_at_once_as_there_are_cores_but_four_at_least_and_the_user_goes_first(self):
-        """An update runs all of them on the user's computer while they work: 30 parts at once froze one (2026-12-25).
+        """An update runs all of them on the user's computer while they work: 30 parts at once froze one (2026-12-25). One of every 20 cores begun stays theirs. The files of
+        one part run side by side too: the gate asks for one part at a time, and took 54 minutes when they did not (2026-12-28).
         Under four at once they would not end within the 120 minutes that a gate gives them: 189 with two, 105 from four on (GitHub's times)."""
         test = '''import ctypes, os, subprocess, sys, time, unittest
 from pathlib import Path
 from unittest import mock
-at, me = Path(%r), Path(__file__).parents[1].name
+at, me = Path(%r), Path(__file__).parents[1].name + Path(__file__).stem
+def cores():
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    if not hasattr(ctypes, "WinDLL"):
+        return 0  # macOS cannot say, nor hold it
+    k32, mask, all_ = ctypes.WinDLL("kernel32"), ctypes.c_size_t(), ctypes.c_size_t()
+    k32.GetProcessAffinityMask(ctypes.c_void_p(-1), ctypes.byref(mask), ctypes.byref(all_))
+    return bin(mask.value).count("1")
 class T(unittest.TestCase):
     def test_a(self):
         for kind in "begun", "on":
@@ -60,23 +69,35 @@ class T(unittest.TestCase):
             time.sleep(0.05)
         first = ctypes.windll.kernel32.GetPriorityClass(ctypes.c_void_p(-1)) if sys.platform == "win32" else 0x4000 * (int(subprocess.check_output([sys.executable, "-c", "import os; print(os.getpriority(os.PRIO_PROCESS, 0))"])) >= %d)
         (at / "on" / me).unlink()
-        (at / "saw" / me).write_text(f"{most} {first:#x}")
+        (at / "saw" / me).write_text(f"{most} {first:#x} {cores()}")
 '''
-        for cores, want in (2, 4), (5, 5):
+        for cores, want, words in (2, 4, []), (5, 4, ["a"]), (6, 5, ["a"]):
             with self.subTest(cores=cores), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as box:
                 top = Path(box).resolve()
                 for name in "common.py", "selftest.py":
                     common.write(top / "core" / name, (common.HERE / name).read_text(encoding="utf-8"))
                 for name in "begun", "on", "saw":
                     (top / name).mkdir()
-                for part in "abcdef":
-                    common.write(top / "core" / part / "tests/test_x.py", test % (str(top), want, 0 if common.WIN else min(os.getpriority(os.PRIO_PROCESS, 0) + 10, 19)))
-                start = f"import os, sys; os.cpu_count = lambda: {cores}; sys.path.insert(0, {str(top / 'core')!r}); import selftest; sys.exit(selftest.main(['selftest']))"
+                for part, file in zip("aaaaaa" if words else "abcdef", "uvwxyz"):
+                    common.write(top / "core" / part / f"tests/test_{file}.py", test % (str(top), want, 0 if common.WIN else min(os.getpriority(os.PRIO_PROCESS, 0) + 10, 19)))
+                start = f"import os, sys; os.cpu_count = lambda: {cores}; sys.path.insert(0, {str(top / 'core')!r}); import selftest; sys.exit(selftest.main(['selftest', *{words}]))"
                 done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", start], cwd=top, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
                                       creationflags=0x20 if common.WIN else 0)  # normal priority
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                 saw = [x.read_text().split() for x in (top / "saw").iterdir()]
-                self.assertEqual((len(saw), max(int(n) for n, _ in saw), {first for _, first in saw}), (6, want, {"0x4000"}))  # below normal; elsewhere: what a test starts is 10 nicer than we are
+                self.assertEqual((len(saw), max(int(n) for n, *_ in saw), {first for _, first, _ in saw}), (6, want, {"0x4000"}))  # below normal; elsewhere: what a test starts is 10 nicer than we are
+                self.assertLessEqual(max(int(n) for *_, n in saw), want, "all that a test starts keeps to these cores")
+
+    def test_no_two_tests_get_one_port(self):
+        """Two slices of one file run side by side. As if another process asked: the first one's mark is bound."""
+        one = selftest.free_port(lambda port: False)
+        two, three = (20000 + (one - 20000 + n) % 10000 for n in (3000, 6000))
+        with mock.patch.object(selftest.random, "randrange", side_effect=[one, one, two, *range(20000, 30000, selftest.PORTS)]):
+            self.assertNotEqual(selftest.free_port(lambda port: False), one)
+        with mock.patch.object(selftest.random, "randrange", side_effect=[three, *range(20000, 30000, selftest.PORTS)]):
+            self.assertNotEqual(selftest.free_port(lambda port: port == three), three)
+        with mock.patch.object(selftest.random, "randrange", return_value=one), self.assertRaisesRegex(OSError, "other test runs"):  # all are held: it does not look for ever
+            selftest.free_port()
 
     def test_no_setting_of_the_user_reaches_a_test(self):
         """An update stayed out where CLAUDE_CONFIG_DIR was set (2026-12-25), and where OpenCode was started by `... &`: all below it ignores Ctrl+C. So each

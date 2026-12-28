@@ -1,24 +1,30 @@
-"""`kit selftest [<part> [<test> ...]]`: the tests in `<part>/tests/test_*.py`, or those of these names, as many
-parts side by side as there are cores and four at least, each file in a process of its own, with a scratch home. `TESTS ok <n> <seconds>s`, or the output of each red file and `TESTS RED <red>/<n>`.
-Of all parts, which may take an hour, each file's result is said as it ends too.
+"""`kit selftest [<part> [<test> ...]]`: the tests in `<part>/tests/test_*.py`, or those of these names. `TESTS ok <n> <seconds>s`, or the output of what was red and `TESTS RED <red>/<n>`.
+A file is cut into slices of about SLICE tests, also when one part is asked for. Each slice is a process of its own with a scratch home of its own, and as many run
+side by side as `room` gives. A test that wants something the whole computer has only once is marked `@selftest.by_itself` and runs after all others, alone.
+A file is red too when its slices did not run each of its tests once (`missed`).
+Of all parts, which may take an hour, each slice's result is said as it ends too.
 What a test starts ends with the run, also when that is cut off (`guarded`).
 Skipped tests are in <n> and counted once more: `TESTS ok 9, 7 skipped 60s`."""
 import atexit
+import collections
 import concurrent.futures
 import contextlib
 import importlib.util
 import io
 import json
 import os
+import random
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -26,10 +32,12 @@ sys.path.insert(0, str(HERE))  # the child runs with `-I` too
 import common  # noqa: E402
 
 STILL_S = 1800  # a file hangs when no test starts and no row of one ends for so long; the longest whole test took 860 s
+SLICE = 3  # tests in one process: fewer start Python too often, with more the longest slice holds up the end
 MARK, RUNS = "KIT-RESULT ", "KIT-RUNS "
 # The temp folders get names of these letters alone: the kit's mask takes some of Python's own for a key (`tmpwdhua5ra` holds `pwd`; on Windows it hid one path in ten), and a test
 # that compares its own folder was red by chance.
 tempfile._RandomNameSequence.characters = "bcdfghjlmnqrvxz"
+CUT = "--slice="
 CALLS = "opencode-calls"  # in the scratch home: each call of the stand-in, one line
 # The first line of a made-up server, whose first word is a folder of its test: it ends with that folder, or after 15 minutes. For the tests
 # that somebody starts without `kit selftest`: of twelve servers left on 2026-12-24 five were theirs.
@@ -49,6 +57,31 @@ def waits(path):
     return f"n=0; while [ -f '{path}' ] && [ $n -lt 9000 ]; do n=$((n+1)); sleep 0.1; done"
 
 
+def by_itself(test):
+    """For a test, or a class of them, whose answer another one at the same time could change: it asks which processes this computer runs, or takes one fixed port."""
+    test.by_itself = True
+    return test
+
+
+PORTS, TRIES, HELD = 50, 2000, collections.deque(maxlen=8)  # no test holds more at once
+
+
+def free_port(taken=lambda port: False):
+    """A port that no other test on this computer gets, nor one of the 48 after it, where a copy looks when the first is taken: the last of the fifty stays bound
+    meanwhile. Below the ports that a system hands out by itself: one of those can go to any program between two looks. `taken`: what else says that somebody has it."""
+    for _ in range(TRIES):
+        port, mark = random.randrange(20000, 30000, PORTS), socket.socket()
+        with contextlib.suppress(OSError):
+            mark.bind(("127.0.0.1", port + PORTS - 1))
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", port))
+            if not taken(port):
+                HELD.append(mark)
+                return port
+        mark.close()
+    raise OSError(f"no free port for a test after {TRIES} tries from 20000 to 29999: other test runs on this computer hold them; run this again when one has ended")
+
+
 class Result(unittest.TextTestResult):
     def startTest(self, test):
         super().startTest(test)
@@ -63,8 +96,14 @@ class Result(unittest.TextTestResult):
         print(f"\n{RUNS}{self.testsRun} {test.id()}", file=sys.__stdout__, flush=True)
 
 
+def each(suite):
+    for x in suite:
+        yield from each(x) if isinstance(x, unittest.BaseTestSuite) else (x,)
+
+
 def one(path, names):
-    """In the child: runs one test file; its last line is the count."""
+    """In the child: runs one test file, or the slice of it that `--slice=<n>/<of>` in front of the names says; 0 is those that run by themselves. Its last line is the count."""
+    cut = [int(x) for x in names.pop(0)[len(CUT):].split("/")] if names and names[0].startswith(CUT) else None
     signal.signal(signal.SIGINT, signal.default_int_handler)  # below a `... &` it is ignored, and so by all that a test starts
     path = Path(path)
     sys.path.insert(1, str(path.parent))
@@ -76,14 +115,19 @@ def one(path, names):
         loader.testNamePatterns = [f"*.{x}" for x in some] or None
         return loader.loadTestsFromModule(module)
     gone = [x for x in names if not load([x]).countTestCases()]
-    done = unittest.TextTestRunner(stream=sys.stderr, resultclass=Result).run(load(names))
+    picked = every = [*each(load(names))]
+    if cut:
+        single = [x for x in every if getattr(x, "by_itself", False) or getattr(getattr(x, x._testMethodName, None), "by_itself", False)]
+        picked = single if not cut[0] else [x for x in every if x not in single][cut[0] - 1::cut[1]]
+    done = unittest.TextTestRunner(stream=sys.stderr, resultclass=Result).run(unittest.TestSuite(picked))
     red = len(done.failures) + len(done.errors) + len(done.unexpectedSuccesses) + len(gone)
     if gone:  # the name only stands in a remark, a text or a class that is no test
         print(f"no test {', '.join(gone)} in this file", file=sys.stderr)
-    if not done.testsRun and not done.skipped:
+    if not every:
         print("no test in this file", file=sys.stderr)
         red = 1
-    print("\n" + MARK + json.dumps([done.testsRun, red, len(done.skipped)]), flush=True)
+    whole = [len(every), zlib.crc32("\n".join(x.id() for x in every).encode())]
+    print("\n" + MARK + json.dumps([done.testsRun, red, len(done.skipped), len(picked), whole]), flush=True)
     return 1 if red else 0
 
 
@@ -219,25 +263,55 @@ def watched(file, env, names):
     return subprocess.CompletedProcess(args, code, *texts)
 
 
-def part(files, env, has, tell=False):
-    """[(tests, red, skipped, output)] of one part's files, one after the other. `has`: the tests asked for by name, by file. `tell`:
-    a line for each as it ends."""
-    out = []
-    for file in files:
-        start = time.monotonic()
-        done = watched(file, {**env, "KIT_TEST": file.name}, sorted(has.get(file, ())))
-        last = [x for x in done.stdout.splitlines() if x.startswith(MARK)]
-        n, red, skipped = json.loads(last[-1][len(MARK):]) if last else (0, 1, 0)
-        where = f": stopped, it stood still for {STILL_S} s" if done.returncode == 124 else ""
-        if not last and (runs := re.findall(rf"(?m)^{RUNS}(\d+) (.+)$", done.stdout)):
-            n = int(runs[-1][0])
-            where = f"{where or ': ended early'}, {n - 1} tests had finished, {runs[-1][1]} was running"
-        said = re.sub(rf"\n(?:{RUNS}|{MARK}).*\n", "", done.stdout)
-        red = red or int(done.returncode != 0)
-        out.append((n, red, skipped, f"== {file}{where}\n{said}{done.stderr}"))
-        if tell:
-            print(f"{'RED' if red else 'ok'} {n} {time.monotonic() - start:.0f}s {file.relative_to(HERE).as_posix()}", file=sys.stderr, flush=True)
-    return out
+def slices(file, names):
+    """[(file, which, of)]: `which` counts from 1; 0 is the one of the tests that run by themselves."""
+    text = file.read_text(encoding="utf-8")
+    of = -(-(len(names) or len(re.findall(r"(?m)^\s+def test_", text))) // SLICE) or 1
+    return [(file, n, of) for n in range(0 if re.search(r"(?m)^\s*@selftest\.by_itself\b", text) else 1, of + 1)]
+
+
+def ran(file, which, of, home, names, tell=False):
+    """(tests, red, skipped, output, how many it was to run, what it found in the file) of one slice, in a home of its own: no two write into one.
+    `names`: the tests asked for by name. `tell`: a line as it ends."""
+    home.mkdir()
+    start, at = time.monotonic(), "" if of == 1 and which else f" {which}/{of}" if which else " alone"
+    done = watched(file, {**scratch_env(home), "KIT_TEST": file.name}, [f"{CUT}{which}/{of}", *sorted(names)])
+    last = [x for x in done.stdout.splitlines() if x.startswith(MARK)]
+    n, red, skipped, picked, whole = json.loads(last[-1][len(MARK):]) if last else (0, 1, 0, 0, None)
+    where = f": stopped, it stood still for {STILL_S} s" if done.returncode == 124 else ""
+    if not last and (runs := re.findall(rf"(?m)^{RUNS}(\d+) (.+)$", done.stdout)):
+        n = int(runs[-1][0])
+        where = f"{where or ': ended early'}, {n - 1} tests had finished, {runs[-1][1]} was running"
+    said = re.sub(rf"\n(?:{RUNS}|{MARK}).*\n", "", done.stdout)
+    red = red or int(done.returncode != 0)
+    if tell:
+        print(f"{'RED' if red else 'ok'} {n} {time.monotonic() - start:.0f}s {file.relative_to(HERE).as_posix()}{at}", file=sys.stderr, flush=True)
+    return n, red, skipped, f"== {file}{at}{where}\n{said}{done.stderr}", picked, whole
+
+
+def missed(file, done):
+    """A red one if its slices, none of them red, were not each of the file's tests once: one is marked in a way that `slices` does not see, or the file has other tests at each start."""
+    found = [x[5] for x in done]
+    if any(x[1] for x in done) or all(x == found[0] for x in found) and sum(x[4] for x in done) == found[0][0]:
+        return []
+    return [(0, 1, 0, f"== {file}: {sum(x[4] for x in done)} tests were to run in {len(done)} slices, which found {sorted({x[0] for x in found})} in it, not the same ones each time")]
+
+
+def room():
+    """How many processors the tests take, and so how many slices run at once: one of every 20 begun stays the user's, but four at least
+    are taken, or a small machine comes to no end in time. What is started from here on keeps to them; macOS knows no such limit, there it only goes last (`nice`)."""
+    cores = os.cpu_count() or 4
+    take = max(4, cores + -cores // 20)
+    if common.WIN:
+        import ctypes
+        k32, mask, all_ = ctypes.WinDLL("kernel32"), ctypes.c_size_t(), ctypes.c_size_t()
+        k32.GetCurrentProcess.restype = ctypes.c_void_p
+        me = ctypes.c_void_p(k32.GetCurrentProcess())
+        if k32.GetProcessAffinityMask(me, ctypes.byref(mask), ctypes.byref(all_)) and (fewer := mask.value & (1 << take) - 1):
+            k32.SetProcessAffinityMask(me, ctypes.c_size_t(fewer))
+    elif hasattr(os, "sched_setaffinity"):
+        os.sched_setaffinity(0, sorted(os.sched_getaffinity(0))[:take])
+    return take
 
 
 def no_caller():
@@ -289,11 +363,17 @@ def main(argv):
             common.refuse(f"{argv[1]} has no test {', '.join(gone)}", "correct the name, or take it out of the list", 2)
         tests[argv[1]] = [file for file in has if has[file]]
     start = time.monotonic()
+    todo = {file: slices(file, has.get(file, ())) for some in tests.values() for file in some}
+    todo = sorted((x for some in todo.values() for x in some), key=lambda x: (not x[1], -x[0].stat().st_size / x[2]))  # a long one that begins last holds up the end
+    side = sum(1 for x in todo if x[1])
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home, guarded(home):
-        env = scratch_env(Path(home))
-        with concurrent.futures.ThreadPoolExecutor(min(len(tests), max(4, os.cpu_count() or 4))) as pool:
-            done = [x for some in pool.map(lambda files: part(files, env, has, not argv[1:]), tests.values()) for x in some]
-        if calls := common.read(Path(home) / CALLS):
+        with concurrent.futures.ThreadPoolExecutor(room()) as pool:
+            go = lambda n: ran(*todo[n], Path(home, str(n)), has.get(todo[n][0], ()), not argv[1:])
+            done = [*pool.map(go, range(side))]
+        done += [go(n) for n in range(side, len(todo))]
+        for file in dict.fromkeys(x[0] for x in todo):
+            done += missed(file, [y for x, y in zip(todo, done) if x[0] == file])
+        if calls := "".join(common.read(x) for x in sorted(Path(home).glob(f"*/{CALLS}"))):
             done.append((1, 1, 0, f"== a test called the real `opencode`; give its project the engine `fake`, or a stand-in of its own\n{calls}"))
     n, red, skipped = (sum(x[i] for x in done) for i in range(3))
     for x in done:

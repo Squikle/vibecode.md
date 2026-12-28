@@ -17,6 +17,7 @@ import unittest
 from pathlib import Path
 
 import common
+import selftest
 from pictures import run
 
 THERE = os.environ.get("PICTURES_PLAYWRIGHT", "")
@@ -166,6 +167,7 @@ def folder():
     return tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 
 
+@selftest.by_itself  # its copies all have one port
 @unittest.skipIf(not THERE or not shutil.which("node") or not (common.HERE / "walk" / "walk_copy.py").is_file(), "no Playwright named in PICTURES_PLAYWRIGHT, or no walk/walk_copy.py")
 class Browser(unittest.TestCase):
     def place(self, top):

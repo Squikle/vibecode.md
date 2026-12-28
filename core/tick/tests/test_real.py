@@ -453,6 +453,7 @@ class Killed(Project):
                 self.assertEqual([waits, self.whole(head), self.locks()], [[], True, []], self.acts())
                 self.done_with(head)
 
+    @selftest.by_itself
     @unittest.skipUnless(MERGES, "kit merge is not there")
     def test_a_lock_that_stays_beside_a_git_of_another_project(self):
         """Nobody can say whose the lock is while any git of this machine lives that was there before it was seen. The batch was
@@ -481,6 +482,7 @@ class Killed(Project):
         self.assertEqual([self.read("x/merged.json")[k] for k in ("head", "by")], [head, "kit"])
         self.assertEqual([self.whole(head), (self.wt / "x").exists()], [True, False])
 
+    @selftest.by_itself
     @unittest.skipUnless(MERGES, "kit merge is not there")
     def test_a_tick_killed_whose_git_lives_on(self):
         """However old its locks look, no tick takes them, and none fails: it goes on once that git has ended."""

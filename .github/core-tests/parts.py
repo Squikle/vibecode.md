@@ -16,6 +16,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -87,10 +88,14 @@ def run(system, n, into):
     selftest.__file__ = __file__  # the child it starts is `one` above
     for file, piece, pieces in split(files(), system)[n - 1]:
         start = time.monotonic()
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
-            env = {**selftest.scratch_env(Path(home)), PIECE: f"{piece}/{pieces}"}
-            [(tests, red, skipped, said)] = fitting(selftest.part, [ROOT / file], env, {})
-            if calls := selftest.common.read(Path(home) / selftest.CALLS):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as box, mock.patch.dict(os.environ, {PIECE: f"{piece}/{pieces}"}):
+            home = Path(box, "home")
+            if hasattr(selftest, "ran"):  # whole, for `one` above cuts it
+                tests, red, skipped, said, *_ = selftest.ran(ROOT / file, 1, 1, home, ())
+            else:  # an older commit is sent with this runner too
+                home.mkdir()
+                [(tests, red, skipped, said)] = fitting(selftest.part, [ROOT / file], selftest.scratch_env(home), {})
+            if calls := selftest.common.read(home / selftest.CALLS):
                 red, said = red + 1, f"{said}\na test called the real `opencode`:\n{calls}"
         rows.append({"file": file, "piece": piece, "pieces": pieces, "tests": tests, "red": red, "skipped": skipped, "seconds": round(time.monotonic() - start),
                      "skips": re.findall(r"(?m)^SKIPPED (.+)$", said), "said": said if red else ""})

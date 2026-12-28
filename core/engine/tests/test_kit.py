@@ -191,6 +191,32 @@ class Kit(Project):
         self.put(self.lane / "tools/kit/tick/tests/test_b.py", "import os\nos._exit(0)\n")  # one that ends early, and with 0
         self.assertEqual(self.kit(self.lane, "selftest", "tick").returncode, 1)
 
+    def test_a_long_file_is_cut_and_each_of_its_tests_runs_once(self):
+        """The slices of a file run side by side, each in a home of its own. What is marked runs after them, with nothing beside it. A test that no slice took is red."""
+        ran, tick = self.lane / "ran", self.lane / "tools/kit/tick/tests"
+        head = f"import os, time, unittest, selftest\nfrom pathlib import Path\nRAN = Path({str(ran)!r})\nclass T(unittest.TestCase):\n"
+        row = (" def test_%s(self):\n  home = Path.home() / str(os.getpid())\n  home.touch()\n  self.assertEqual([x.name for x in Path.home().glob('[0-9]*')], [home.name])\n"
+               "  (RAN / f'on-%s').touch()\n  time.sleep(0.3)\n  %s\n  (RAN / 'on-%s').unlink()\n  (RAN / f'did-%s-{os.getpid()}').touch()\n")
+        rows = lambda names, more="pass": "".join(row % (x, x, more, x, x) for x in names)
+        many, single = [f"{n:02}" for n in range(2 * selftest.SLICE + 2)], ["01_one", "zz"]
+        only = "".join(f" @selftest.by_itself\n{rows([x], 'self.assertEqual([y.name for y in RAN.glob(chr(111) + chr(110) + chr(45) + chr(42))], [chr(111) + chr(110) + chr(45) + ' + repr(x) + '])')}" for x in single)
+        for name, text, line, says in (
+                ("all of them", head + rows(many) + only, f"ok {len(many) + 2}", ""), ("one is red", head + rows(many) + only + " def test_red(self): 1 / 0\n", f"RED 1/{len(many) + 3}", "ZeroDivisionError"),
+                ("a mark that nobody can read in the file", head + rows(many) + "setattr(T.test_03, 'by_' + 'itself', True)\n", f"RED 1/{len(many) - 1}", f"{len(many) - 1} tests were to run in 3 slices"),
+                ("other tests at each start", head + rows(many) + "setattr(T, f'test_{os.getpid()}', lambda self: None)\n", rf"RED 1/\d+", "not the same ones each time")):
+            with self.subTest(name):
+                shutil.rmtree(ran, ignore_errors=True), ran.mkdir()
+                self.put(tick / "test_a.py", text)
+                done = self.kit(self.lane, "selftest", "tick")
+                self.assertRegex(done.stdout, rf"^TESTS {line} \d+s\n$", done.stderr)
+                self.assertIn(says, done.stderr)
+                if "a mark" not in name:
+                    self.assertEqual(sorted(x.name.split("-")[1] for x in ran.glob("did-*")), sorted(many + single * (only in text)))
+        self.put(tick / "test_a.py", head + rows(many) + only)
+        for names, line in (["test_03", "test_zz"], "ok 2"), (["test_zz"], "ok 1"), ([f"test_{x}" for x in many], f"ok {len(many)}"):
+            with self.subTest(names):
+                self.assertRegex((done := self.kit(self.lane, "selftest", "tick", *names)).stdout, rf"^TESTS {line} \d+s\n$", done.stderr)
+
     def test_selftest_in_a_project_runs_the_kit_and_no_deployed_copy(self):
         """With its manifest the copy was a deployed one: `kit deploy` found no kit there, and v3.0.0 was red on itself in each project."""
         home = self.main.with_name("his app") / ".vibecode"
@@ -287,3 +313,6 @@ class T(unittest.TestCase):
         self.assertRegex(done.stderr, r"(?m)^== .*test_a\.py: stopped, it stood still for 5 s, 2 tests had finished, test_a\.T\.test_c was running$")
         self.assertIn("its own words", done.stderr)
         self.assertNotIn("KIT-", done.stderr)
+        self.put(self.lane / "tools/kit/tick/tests/test_b.py", head + " def test_a(self): 1 / 0\n")  # beside one that hangs
+        done = self.kit(self.lane, "selftest", "tick")
+        self.assertEqual((done.returncode, re.findall(r"RED 2/4", done.stdout), "ZeroDivisionError" in done.stderr, "test_c was running" in done.stderr), (1, ["RED 2/4"], True, True), done.stderr)
