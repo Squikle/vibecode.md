@@ -11,7 +11,7 @@ from find.chats import Unread, pieces as cut
 from find.mask import mask
 
 TEXT = (".md", ".txt", ".rst")
-BIG = 1_000_000  # bytes: past this it is a log, and is named in the answer
+BIG = 1_000_000  # bytes: past this a note in `.work/` is a log, and is named in the answer; a doc is read at any size
 DEEP = 4  # folders below `.work/`
 COPIES = {".git", ".obsidian"}  # a folder with one of these inside is a clone or a generated vault
 SKIP = {"node_modules", "kit", "ci"}
@@ -41,9 +41,10 @@ def _tops():
 
 
 class Found:
-    """The files of one source, and those that stay out, by reason."""
+    """The files of one source, and those that stay out, by reason. `is_doc(path)`: it is no log, however big it is."""
 
-    def __init__(self):
+    def __init__(self, is_doc):
+        self.is_doc = is_doc
         self.ours, self.items, self.out, self.unread = {common.home(), common.main_tree(common.place())}, {}, {}, []
 
     def real(self, path):
@@ -64,7 +65,7 @@ class Found:
                 self.leave(OUTSIDE, rel)
             elif PRIVATE.search(rel) or PRIVATE.search(real) or mask(rel) != rel:  # a key in the name of a file
                 self.leave(PRIVATE_NAME, rel)
-            elif st.st_size > BIG:
+            elif st.st_size > BIG and not self.is_doc(path):
                 self.leave(f"over {BIG // 1_000_000} MB", rel)
             else:
                 self.items[rel] = {"mark": f"{st.st_size}:{st.st_mtime_ns}", "name": "", "role": None, "path": str(path),
@@ -88,7 +89,7 @@ def docs():
         names = {top: common.git("ls-files", "-z", "--", *common.settings()["docs"], cwd=top).split("\0") for top in _tops()}
     except common.Refused as e:
         raise Unread(e.why)
-    found, folders = Found(), {}
+    found, folders = Found(is_doc=lambda path: True), {}
     for top, rel in ((top, rel) for top in names for rel in names[top] if rel.lower().endswith(TEXT)):
         folder, _, name = (top / rel).as_posix().rpartition("/")
         if folder not in folders:  # a tracked folder may be a link by now
@@ -99,8 +100,17 @@ def docs():
     return found.all()
 
 
+def _docs_folder():
+    """The project's docs, which may stand in `.work/`; None when the setting names no folder that docs may stand in."""
+    try:
+        return common.docs()
+    except common.Refused:  # the search goes on without it
+        return None
+
+
 def reports():
-    work, found = common.work(), Found()
+    work, docs_folder = common.work(), _docs_folder()
+    found = Found(is_doc=lambda path: docs_folder is not None and Path(path).is_relative_to(docs_folder))
     vault = common.home() / str(common.settings()["vault"])
 
     def walk(folder, rel, real, depth):

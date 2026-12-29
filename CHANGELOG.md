@@ -1412,9 +1412,19 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.6
+
+3.1.0.5 and one thing more, in the new kit, `core/`.
+
+- **`kit find` and `kit relate` read a doc to its end, however long it is.** Until now a doc over 1 MB was left out of the search, and `kit relate` read none
+  of its text. That holds for docs that git tracks and for a `docs_folder` in `.work/`. Any other note in `.work/` over 1 MB still stays out and is named in the
+  answer, and `kit relate` still does not read a file of code over 1 MB.
+- **The price:** the first search after a long doc changed reads all of it again, about 0.6 seconds for each MB. The first search after the update builds
+  the index anew.
+
 ## core v3.1.0.5
 
-3.1.0.4 and one thing more, in the new kit, `core/`.
+3.1.0.3 and one thing more, in the new kit, `core/`.
 
 - **A list of what the owner approved or asked for and does not have yet: `kit owe`.** Each thing is a box, with the message it comes from, who has it
   and what proves it. No agent can tick one: a program does when it sees the proof (the wordings stand in the version in use, the job is in and its
@@ -1425,6 +1435,7 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
 - **A project can have the coordinator's long answers checked by an agent of its own,** which starts by itself when ten of them wait: with the file
   `.kit/answers-check.md`, the order for that agent. Without the file nothing starts and nothing is counted.
 - **Nothing to do after the update,** and nothing changes until the coordinator writes the first box. The look costs no tokens.
+
 ## core v3.1.0.3
 
 3.1.0.2 and one thing more, in the new kit, `core/`.

@@ -389,6 +389,21 @@ class Changes(Own):
         with self.assertRaisesRegex(common.Refused, "unable to open"):  # a folder is no store
             store.Kept(self.root)
 
+    def test_a_doc_is_read_to_its_end_however_long_it_grows(self):
+        path, code = "docs/BACKLOG.md", "web/src/ui/bundle.ts"
+        row = "| 9 | `filler-{}` A row that only takes room | Later | ready | nothing | |\n"
+        long = FILES[path] + "".join(row.format(i) for i in range(store.BIG // len(row) + 1))
+        self.assertGreater(len(long.encode()), store.BIG)
+        for how, name in (("as git has it", "okapi-one"), ("changed since", "okapi-two")):
+            with self.subTest(how):
+                put(self.root, {path: long + f"| 10 | `{name}` The last wish | Later | ready | `minimap-shift` | |\n",
+                                code: "import './split';\n" + "// made by a program\n" * (store.BIG // 20)})
+                if how == "as git has it":
+                    commit(self.root, "a long backlog")
+                self.assertIn(f"spec {name} ", self.run_("near", name))
+                self.assertIn("spec minimap-shift ", self.run_(name))
+                self.assertNotIn((f"file:{code}", "imports", SPLIT), self.graph().edges)  # big code is not read, as before
+
     def test_a_damaged_store_is_made_anew(self):
         want = self.run_("model")
         for harm in (lambda b: b"no database" * 999, lambda b: b[:len(b) // 2]):

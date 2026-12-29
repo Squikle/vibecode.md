@@ -167,6 +167,26 @@ class Sources(World):
         self.assertEqual(sorted(self.ids("okapi")), [".work/lamp/report.md:3", "docs/look.md:7"])
         self.assertEqual(self.ids("okapi", "--in", "reports"), [".work/lamp/report.md:3"])
 
+    def test_a_doc_is_found_however_long_it_grows_and_a_big_log_is_named(self):
+        def ends_with_okapi(name, size):
+            end = f"\n\nthe okapi wish of {name}\n"
+            return ("a line of filler\n\n" * (size // 18 + 1))[:size - len(end)] + end
+        self.put(self.main / "docs/plan.md", ends_with_okapi("git", files.BIG + 1))
+        git(self.main, "add", "-A")
+        git(self.main, "commit", "-q", "-m", "x")
+        for name, size in (("docs/plan.md", files.BIG + 1), ("lamp/edge.md", files.BIG), ("lamp/log.md", files.BIG + 1)):
+            self.put(self.main / ".work" / name, ends_with_okapi(name, size))
+        found = lambda: {hit.rpartition(":")[0] for hit in self.ids("okapi", "-n", "20")}
+        self.assertEqual(found(), {"docs/plan.md", ".work/lamp/edge.md"})
+        self.assertIn("left out, over 1 MB: .work/docs/plan.md, .work/lamp/log.md\n", self.find("okapi"))
+        self.put(self.main / ".kit/kit.json", json.dumps({"docs_folder": ".work/docs/"}))  # docs that git never sees
+        self.assertEqual(found(), {"docs/plan.md", ".work/docs/plan.md", ".work/lamp/edge.md"})
+        self.assertIn("left out, over 1 MB: .work/lamp/log.md\n", self.find("okapi"))
+        for unfit in ("", ".", ".work/", ".work/kit", "../other", 7):  # no folder that docs may stand in: it makes no doc of a log
+            with self.subTest(docs_folder=unfit):
+                self.put(self.main / ".kit/kit.json", json.dumps({"docs_folder": unfit}))
+                self.assertEqual(found(), {"docs/plan.md", ".work/lamp/edge.md"})
+
     def test_since_and_count(self):
         self.session("ses_a")
         new, old = self.say("ses_a", "user", "the ibex", 2), self.say("ses_a", "user", "an ibex", 100)

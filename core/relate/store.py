@@ -18,7 +18,7 @@ from relate.graph import Graph
 HERE = Path(__file__).resolve().parent
 MAPS = 8  # graphs kept
 STATUS = ("--no-optional-locks", "status", "--porcelain=v2", "--branch", "-uall", "--no-renames", "-z")
-BIG = 1_000_000  # bytes: a bigger file is a node, its text is not read
+BIG = 1_000_000  # bytes: a bigger file of code is a node, its text is not read; a doc is read at any size
 
 
 def git_at(root):
@@ -122,19 +122,19 @@ class Tree:
             about = data.readline().split()
             if len(about) != 3:  # "<hash> missing": git ends with 0 all the same
                 common.refuse(f"git has no text of {p} ({self.blobs[p][:8]})", "git fsck; a clone without all files needs its server")
-            self.held[p] = clean(data.read(int(about[2])))
+            self.held[p] = clean(p, data.read(int(about[2])))
             data.read(1)
 
     def text(self, path):
         if path in self.own and path not in self.held:
-            self.held[path] = clean(lines.at(self.root, path).read_bytes()) if self.own[path] else ""
+            self.held[path] = clean(path, lines.at(self.root, path).read_bytes()) if self.own[path] else ""
         elif path in self.blobs:
             self.fetch([path])
         return self.held.get(path, "")
 
 
-def clean(data):
-    return data.decode("utf-8-sig", "replace").replace("\r\n", "\n") if len(data) <= BIG else ""
+def clean(path, data):
+    return "" if past.is_code(path) and len(data) > BIG else data.decode("utf-8-sig", "replace").replace("\r\n", "\n")
 
 
 def build(tree, kept, docs="docs/", found=()):

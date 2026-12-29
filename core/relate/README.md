@@ -42,6 +42,7 @@
 - **Docs in the hidden folder, or under `.work/`, are read as they are today,** also for an old merge: these two and `export --rev` say so in their last line. A file named in them since makes the number too good.
 
 **Traps**
+- **A file of code over 1 MB** is in the map, but its text is not read, so what it imports is missing. A doc is read at any size.
 - **A changed file here means a new graph** at the next call, 3 to 5 seconds in a repository of 2,400 commits. The key holds this folder's code, the commit and each file that differs from it.
 - **All worktrees share one store:** nothing in it is named by its place.
 - **Lines of a function are found by how far they stand in.** Text at the left edge inside a function ends it too early.
