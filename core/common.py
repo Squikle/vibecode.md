@@ -46,7 +46,7 @@ STATE = ".work/kit"  # what the owner said and what the kit wrote down, on this 
 CONTEXT = 350_000  # tokens of a role's chat until the owner's `context` is there: there the coding tool shortens a big Claude model too (`roles/models.json`)
 SECRETS = "*.env", "*.env.*", ".credentials.json", "auth.json", ".netrc", "_netrc", ".git-credentials"  # names of files that `kit send` does not send; which no agent reads: `roles/login_files.json`
 DEFAULTS = {"engine": "opencode", "vault": ".work/vault", "builders": 4, "ship": "hand", "links": [], "gate": None,
-            "docs": ["docs/", "*.md"], "docs_folder": "docs/", "fixed": [], "models": {}, "roles": {}, "let_in": [],
+            "docs": ["docs/", "*.md"], "docs_folder": "docs/", "fixed": [], "models": {}, "roles": {}, "let_in": [], "keep_out": [],
             "stop_at": 95, "pace": "off", "context": CONTEXT, "warm": "on", "notice": "on", "mails": "any"}
 
 

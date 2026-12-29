@@ -451,12 +451,14 @@ def write_agents(roles):
 def wall():
     """The settings of the chats in the hidden folder. OpenCode also reads those of the project around it and of each folder above: without
     these, one there switches a guard off, brings a plug-in or a program of its own, or sends the chat to another address. The nearest file
-    wins, and of two in one folder the `.jsonc`. The kit's own plug-ins are named one by one, and no other comes in, also none of the
+    wins, and of two in one folder the `.jsonc`. The kit's own plug-ins are allowed one by one, and no other comes in, also none of the
     owner's own but what `let_in` in `.kit/kit.json` names: what a role can do hangs on no machine. The kit's own ADDONS come in by their
     place, there or not: one that is installed next month works too, and they give no agent a tool. `rtk` is off here for that
     reason, not as a bad tool: it shortens what `git diff` and a test print, and the agent does not see that something is missing.
     `QUEUE` is no guard and has no file in `.opencode/plugins`: it is named by its folder, which OpenCode takes only whole.
-    Their rule files and skills are held by `../guard/home-out.js`. Only one that is there is named: a bare name without a plug-in is fetched from npm.
+    Their rule files and skills are held by `../guard/home-out.js`. `plugins` names no guard and no package: a guard comes from its file in the
+    project or not at all. The `*` stands for all that is loaded: it switches on again what a file around this one switched off. Behind it stands
+    what the owner's own settings say of the parts of OpenCode, for it looks up no name that begins with `opencode.`.
     A chat is shortened at the `input` limit of its model less BUFFER, whatever the owner's own settings say. An empty `tool_output` puts
     theirs aside whole, and OpenCode's own numbers count."""
     from roles import roles as table
@@ -464,13 +466,14 @@ def wall():
     queue = str(common.home() / QUEUE)  # not from `common.HERE`: `kit deploy` lets the copy in a lane write this, and the lane goes
     back = common.settings()["let_in"]
     his = [x for name in back for x in (name, *_his_plugins().get(name, []))] + [x for name in ADDONS for x in _in(_his_folder() / "plugins" / name)]
+    parts, off = _switches(_his_folder())
     providers = {name: {"settings": {"baseURL": to}} for name, to in _addresses(_his_folder()).items()}
     for one in table.models(common.desk()).values():
         if one.get("input"):
             name, model = one["id"].split("/", 1)
             says = {**CLAUDE, "limit": {"context": WINDOW, "input": one["input"]}} if name == "claude-agent" else {"limit": {"input": one["input"]}}
             providers.setdefault(name, {}).setdefault("models", {})[model] = says
-    return {"plugins": [*guards, queue],
+    return {"plugins": ["*", *parts, *NEEDED, *dict.fromkeys([*off, *_kept_out()]), queue],
             "policies": [{"action": action, "resource": what, "effect": effect} for action, what, effect in (
                 ("plugin.use", "*", "deny"), *(("plugin.use", str(at / name), "allow") for name in (*(f"{x}.js" for x in guards), "vibecode-mark/*")),
                 ("plugin.use", queue, "allow"), *(("plugin.use", x, "allow") for x in his), ("mcp.use", "*", "deny"), *(("mcp.use", x, "allow") for x in back))],
@@ -482,6 +485,8 @@ def wall():
 
 QUEUE = "tools/kit/engine/one-at-a-time"  # results of agents wait until the coordinator's turn ends
 ADDONS = "news", "now", "pacer", "prompt-polish"  # `/todo`, the look at what waits, `/pacer`, `/polish`: what `vibecode addons` puts among the owner's own plug-ins
+NEEDED = "opencode.config.agent", "opencode.tool.input.repair"  # OpenCode's own that our walls stand on: what a role may not do, and the form of a call that the guards judge
+PART = re.compile(r"-?opencode\.[\w.-]*\*?")  # plain names alone: OpenCode fills in `{env:X}`, and the entry means another one
 
 
 def _in(folder):
@@ -521,23 +526,60 @@ def _addresses(folder):
     return out
 
 
+def _entries(folder):
+    """What the settings in `folder` say of plug-ins, in OpenCode's order: a name, or `-<name>`."""
+    for says in _settings(folder):
+        for x in [x for word in ("plugin", "plugins") if isinstance(some := says.get(word), list) for x in some]:  # `plugin`: the older word, read first
+            name = x.get("package") if isinstance(x, dict) else x[0] if isinstance(x, list) and x else x
+            if isinstance(name, str) and (x is name or name[:1] != "-"):  # one with options switches nothing off
+                yield name
+
+
 def _his_plugins():
     """{name: what `plugin.use` may compare}: the ones in the owner's own folder, and those that their settings name, a package without its version."""
     his, out = _his_folder(), {}
     for x in sorted((his / "plugins").glob("*")):
         if x.is_dir() or x.suffix in (".js", ".ts"):
             out.setdefault(x.stem if x.is_file() else x.name, []).extend([str(x)] if x.is_file() else _in(x))
-    for says in _settings(his):
-        for x in [*(says.get("plugins") or []), *(says.get("plugin") or [])]:  # `plugin`: the older word
-            x = x.get("package") if isinstance(x, dict) else x[0] if isinstance(x, list) and x else x
-            if not isinstance(x, str) or x[:1] in ("-", "*", ""):
-                continue
-            if re.match(r"\.|/|~|file:|[A-Za-z]:[\\/]", x):
-                at = str((his / re.sub(r"^file:/*(?=[A-Za-z]:|/)", "", x)).resolve())
-                out.setdefault(Path(at).stem, []).extend([x, at, f"{at}/*", f"{at}\\*"])
-            else:
-                out.setdefault(x if "://" in x else re.sub(r"(?<=.)@[^/]*$", "", x), [])  # of an address `@` ends no name: what stands before it may be a key
+    for x in _entries(his):
+        if x[:1] in ("-", "*", ""):
+            continue
+        if re.match(r"\.|/|~|file:|[A-Za-z]:[\\/]", x):
+            at = str((his / re.sub(r"^file:/*(?=[A-Za-z]:|/)", "", x)).resolve())
+            out.setdefault(Path(at).stem, []).extend([x, at, f"{at}/*", f"{at}\\*"])
+        else:
+            out.setdefault(x if "://" in x else re.sub(r"(?<=.)@[^/]*$", "", x), [])  # of an address `@` ends no name: what stands before it may be a key
     return out
+
+
+def _switches(folder):
+    """What the settings in `folder` switch: (each entry on the parts that OpenCode brings, in its order, [`-<name>` of each of ADDONS that is off]).
+    What else stands there, such as a guard's name, is not taken over."""
+    parts, off = [], []
+    for x in _entries(folder):
+        if x == "*":
+            parts, off = [], []
+        elif x == "-*":  # as it stands it would take the guards too
+            parts, off = ["-opencode.*"], [f"-{name}" for name in ADDONS]
+        elif PART.fullmatch(x):
+            parts.append(x)
+        elif (name := x.removeprefix("-")) in ADDONS:
+            off = [*(y for y in off if y != f"-{name}"), *([x] if x != name else [])]
+    return parts, off
+
+
+def _kept_out():
+    """What this project keeps off: `keep_out` in `.kit/kit.json`. It takes ADDONS alone, and any other name is refused."""
+    from find.mask import host, mask
+    names = common.settings()["keep_out"]
+    fix = f'in .kit/kit.json write "keep_out": ["<name>"], with one or more of {", ".join(ADDONS)}, then kit roles gen'
+    if not isinstance(names, list):
+        common.refuse("`keep_out` is no list", fix)
+    for x in names:
+        if x not in ADDONS:
+            shown = f"a web address at {at}" if (at := host(str(x))) else mask(repr(x))
+            common.refuse(f"{shown} in `keep_out` is no add-on of vibecode, and it takes nothing else", fix)
+    return [f"-{x}" for x in names]
 
 
 def left_out():
@@ -554,6 +596,11 @@ def left_out():
     return {kind: left for kind, some in out.items() if (left := [shown(x) for x in dict.fromkeys(some) if x not in back])}
 
 
+def _around(top):
+    """The folders whose settings OpenCode reads for a chat in the hidden folder of `top`, but for that one and the owner's own."""
+    return [at for folder in (top, *top.parents) for at in (folder, folder / ".opencode") if at.resolve() != _his_folder().resolve()]
+
+
 def unasked(top=None):
     """[(file, [(key, its value, its mark)])]: what the settings around the hidden folder hold that OpenCode would lay over ours and that
     the owner did not say yes to. It is a list of what may be, so a key that OpenCode learns tomorrow asks. A yes is for one value of
@@ -562,7 +609,7 @@ def unasked(top=None):
     if not top:
         return out
     let_in = [str(x).strip("*").lower() for x in common.settings().get("let_in") or []]
-    for file in (at / name for folder in (top, *top.parents) for at in (folder, folder / ".opencode") if at.resolve() != _his_folder().resolve() for name in NAMES):
+    for file in (at / name for at in _around(top) for name in NAMES):
         raw = b""
         with contextlib.suppress(OSError):
             raw = file.read_bytes() if file.is_file() else b""  # a link to `/dev/zero` has no end
@@ -632,10 +679,24 @@ def _brought(file, says, top):
 
 
 def elsewhere():
-    """[a line for each provider that the project's own settings send to an address, and ours to none]: nothing holds the chats back there."""
-    top = common.place()
-    return [f"the project's settings send the provider {name} to {at}, and the owner's own name no address for it: the roles' chats go there too"
-            for folder in ((top, top / ".opencode") if top else ()) for name, at in _addresses(folder).items() if name not in _addresses(_his_folder())]
+    """[a line for each thing in the settings around the hidden folder that its chats take otherwise than one would think]: a provider sent to an
+    address where ours name none, for nothing holds the chats back there; and a switch-off that does not count, for our `*` comes after it."""
+    if not (top := common.place()):
+        return []
+    parts, off = _switches(_his_folder())
+    held, lines = {*parts, *off, *_kept_out()}, []
+    known = _addresses(_his_folder())
+    for folder in _around(top):
+        sends, parts, off = {}, [], []
+        with contextlib.suppress(OSError, RecursionError):  # `unasked` asks about a file that nobody can read
+            sends, (parts, off) = _addresses(folder) if folder in (top, top / ".opencode") else {}, _switches(folder)
+        lines += [f"the project's settings send the provider {name} to {at}, and the owner's own name no address for it: the roles' chats go there too"
+                  for name, at in sends.items() if name not in known]
+        gone = [x[1:] for n, x in enumerate(parts) if x[0] == "-" and x[1:] not in parts[n:] and x not in held] + [x[1:] for x in off if x not in held]
+        if gone:
+            lines.append(f"the settings in {common.seen(folder)} switch off {', '.join(dict.fromkeys(gone))}, and that does not count in the roles' chats; "
+                         f"fix: {', '.join(ADDONS)} by \"keep_out\": [\"<name>\"] in .kit/kit.json, then kit roles gen; a part of OpenCode in your own OpenCode settings, for all projects")
+    return lines
 
 
 def foreign_agents(names):

@@ -738,7 +738,7 @@ class Agents(World):
         self.assertNotRegex(body, r"\$\d")  # OpenCode puts a word of the command there: a price of $1 becomes "security"
 
     def test_the_settings_of_the_chats_in_the_hidden_folder(self):
-        """The kit's guards by name, the queue by its folder and nothing else, also none of the owner's own; the addresses are his. With the real one: a project's file
+        """The kit's guards by their files, the queue by its folder and nothing else, also none of the owner's own; the addresses are his. With the real one: a project's file
         that names each of these otherwise changes nothing."""
         his, top = self.home / "config", self.main / ".vibecode"
         self.put(his / "opencode/opencode.jsonc", '{"providers": { // his\n "here": {"settings": {"baseURL": "http://a//b",}}, /* x */ "signed": {}},}')
@@ -751,10 +751,11 @@ class Agents(World):
         may = {x["resource"] for x in wall["policies"] if x["effect"] == "allow"}
         self.assertEqual(wall["policies"][0], {"action": "plugin.use", "resource": "*", "effect": "deny"})  # the last that fits counts
         self.assertIn({"action": "mcp.use", "resource": "*", "effect": "deny"}, wall["policies"])
-        self.assertLessEqual(set(engine.GUARDS), set(wall["plugins"]))
+        guards = {x.stem for x in (common.HERE / "guard").glob("*.js")}
+        self.assertLessEqual(set(engine.GUARDS), guards)
         ours = {str(his / "opencode/plugins" / name) + end for name in ("news", "now", "pacer", "prompt-polish") for end in ("", "/*", "\\*")}
-        *guards, queue = wall["plugins"]
-        self.assertEqual(queue, str(top / "tools/kit/engine/one-at-a-time"))  # where it will lie, not where the copy lies that writes this: that may be a lane
+        queue = str(top / "tools/kit/engine/one-at-a-time")
+        self.assertEqual(wall["plugins"], ["*", *engine.NEEDED, queue])  # where it will lie, not where the copy lies that writes this: that may be a lane
         self.assertTrue((common.HERE / "engine/one-at-a-time/index.js").is_file())
         self.assertEqual(may, {str(top / ".opencode/plugins" / x) for x in (*(f"{name}.js" for name in guards), "vibecode-mark/*")} | {queue} | ours)
         self.assertEqual(wall["providers"].pop("here"), {"settings": {"baseURL": "http://a//b"}})
@@ -790,6 +791,86 @@ class Agents(World):
                         self.assertEqual(may(action, what), "allow" if name in back else "deny", name)
                     self.assertEqual([x[1] for x in rules if x[0] == "skill"][1:], back)
                     self.assertEqual([(x, "*", "allow") in rules for x in ("files_*", "my_server_*")], [x in back for x in ("files", "my server")])
+
+    def test_a_plug_in_is_named_by_its_path_or_not_at_all(self):
+        """And what the owner's own settings switch off stays off behind our `*`, a family of OpenCode's parts too, but nothing of the kit's that a chat needs."""
+        his, top, (news, now, pacer, polish) = self.home / "config", self.main / ".vibecode", (f"-{x}" for x in engine.ADDONS)
+        with mock.patch.object(common, "HOME", top), mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(his)):
+            for first, last, parts, off in (
+                    ([], [], [], []), (["-opencode.provider.ollama", pacer], [], ["-opencode.provider.ollama"], [pacer]),
+                    ([f"-{x}" for x in (*engine.GUARDS, "one-at-a-time", "vibecode.mark", "", "mine")], ["mine", {"package": "-opencode.x"}, {"package": pacer}, 7], [], []),
+                    (["-opencode.tool.*", now], ["opencode.tool.read"], ["-opencode.tool.*", "opencode.tool.read"], [now]),  # a family stays off, but for the one
+                    (["-opencode.a", news], ["opencode.a", "-opencode.a", "news", pacer], ["-opencode.a", "opencode.a", "-opencode.a"], [pacer]),  # the last word on each counts
+                    (["-opencode.a", now], ["*"], [], []), (["*"], ["-opencode.*"], ["-opencode.*"], []),
+                    (["opencode.a", "-*"], [{"package": "opencode.tool.read"}, "pacer"], ["-opencode.*", "opencode.tool.read"], [news, now, polish]),
+                    (["-opencode.config.agent", "-opencode.config.*"], [], ["-opencode.config.agent", "-opencode.config.*"], []),
+                    (["-opencode.{env:X}config.agent", "-opencode.{env:X}*", 'opencode.a", "b', "-opencode.a\n"], [], [], [])):  # OpenCode fills `{env:X}` in: another name then
+                with self.subTest(first=first, last=last):
+                    self.put(his / "opencode/opencode.json", json.dumps({"plugins": first}))
+                    self.put(his / "opencode/opencode.jsonc", json.dumps({"plugins": last}))
+                    plugins = engine.wall()["plugins"]
+                    self.assertEqual([x for x in plugins if x != "*" and not x.startswith(("-", "opencode.")) and not Path(x).is_absolute()], [])
+                    self.assertEqual(plugins[:-1], ["*", *parts, *engine.NEEDED, *off])  # the two behind all that could switch them off
+            self.put(his / "opencode/opencode.jsonc", "{}")
+            self.put(his / "opencode/opencode.json", '{"plugins": ["opencode.a"], "plugin": ["-opencode.a", "-opencode.b", ["opencode.b", {}]]}')  # OpenCode reads the older word first
+            self.assertEqual(engine.wall()["plugins"][1:4], ["-opencode.a", "-opencode.b", "opencode.b"])
+
+    def fail_to_open(self):
+        raise PermissionError("held by another program")
+
+    def test_what_the_project_switches_off_is_named(self):
+        """It does not count in the hidden folder, and nobody else says so."""
+        his, top = self.home / "config", self.main / ".vibecode"
+        said = lambda: [line for line in engine.elsewhere() if "switch off" in line]
+        with mock.patch.object(common, "HOME", top), mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(his)):
+            self.assertEqual(said(), [])
+            self.put(self.main / "opencode.json", '{"plugins": ["-key-wall", "-mine", "-opencode.{env:KEY}x", "-opencode.a", "opencode.a", "news"]}')
+            self.assertEqual(said(), [])  # no guard, nothing that is on again, and nothing that was never ours to take over
+            self.put(self.main / "opencode.json", '{"plugins": ["-opencode.tool.*", "-prompt-polish"]}')
+            self.put(self.main / ".opencode/opencode.jsonc", '{"plugin": ["-pacer"]}')
+            first, second = said()
+            for line, here, others in ((first, ("opencode.tool.*", "prompt-polish"), ("pacer",)), (second, ("pacer",), ("prompt-polish",))):
+                names = line.partition(";")[0]
+                self.assertEqual(([x in names for x in here], [x in names for x in others]), ([True] * len(here), [False] * len(others)), line)
+                self.assertIn("keep_out", line)
+            self.put(top / ".kit/kit.json", '{"keep_out": ["prompt-polish", "pacer"]}')
+            self.put(his / "opencode/opencode.json", '{"plugins": ["-opencode.tool.*"]}')
+            self.assertEqual(said(), [])  # each stays off by a line of ours or of the owner's
+            self.put(top / ".kit/kit.json", "{}")
+            for text in ('{"plugins": 7}', '{"plugins": true, "plugin": "-news"}', '{"plugin": 7, "plugins": {"a": 1}}', '{"plugins": [[], {}, null, 7]}', "[" * 100_000, "{"):
+                with self.subTest(text[:40]):  # a stranger's file: it stops no command, and hides nothing that another one says
+                    self.put(self.main / "opencode.json", text)
+                    self.assertEqual([("pacer" in x, "news" in x.partition(";")[0]) for x in said()], [(True, False)])
+            read = Path.read_text
+            with mock.patch.object(Path, "read_text", lambda at, *a, **k: read(at, *a, **k) if at != self.main / "opencode.json" else self.fail_to_open()):
+                self.assertEqual(len(said()), 1)
+            with mock.patch.object(Path, "read_text", lambda at, *a, **k: read(at, *a, **k) if at != his / "opencode/opencode.json" else self.fail_to_open()):
+                self.assertRaises(PermissionError, engine.wall)  # the owner's own: settings written without what it says would be wrong, and nobody would know
+
+    def test_a_project_keeps_an_add_on_off(self):
+        """By `keep_out` in `.kit/kit.json`. Nothing of the kit's goes off by it, and a name that does nothing is said, not passed over."""
+        his, top = self.home / "config", self.main / ".vibecode"
+        self.put(his / "opencode/opencode.json", '{"plugins": ["-pacer"]}')
+        with mock.patch.object(common, "HOME", top), mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(his)):
+            for said, off in (([], ["-pacer"]), (["prompt-polish"], ["-pacer", "-prompt-polish"]), (["pacer", "news", "now"], ["-pacer", "-news", "-now"])):
+                with self.subTest(said):
+                    self.put(top / ".kit/kit.json", json.dumps({"keep_out": said}))
+                    self.assertEqual(engine.wall()["plugins"][1:-1], [*engine.NEEDED, *off])
+            guards = [x.stem for x in (common.HERE / "guard").glob("*.js")]
+            for bad in (*guards, "one-at-a-time", "vibecode.mark", "*", "opencode.config.agent", "opencode.tool.todo", "-prompt-polish", "Prompt-Polish", "prompt-polich", "", 7, None):
+                with self.subTest(bad):
+                    self.put(top / ".kit/kit.json", json.dumps({"keep_out": ["pacer", bad]}))
+                    with self.assertRaisesRegex(common.Refused, "in `keep_out` .*; fix: .*prompt-polish.*kit roles gen"):
+                        engine.wall()
+            for bad in ("prompt-polish", {"prompt-polish": True}, None):
+                with self.subTest(bad), self.assertRaisesRegex(common.Refused, "`keep_out` is no list; fix: "):
+                    self.put(top / ".kit/kit.json", json.dumps({"keep_out": bad}))
+                    engine.wall()
+            self.put(top / ".kit/kit.json", json.dumps({"keep_out": ["https://cdn.example/blue-otter/p.js"]}))
+            with self.assertRaises(common.Refused) as no:
+                engine.wall()
+            self.assertIn("a web address at cdn.example", str(no.exception))
+            self.assertNotIn("blue-otter", str(no.exception))  # a part of an address may be a key
 
     def test_the_kits_own_add_ons_need_no_line(self):
         """`/todo`, `/pacer` and `/polish`: `vibecode addons` puts them into the owner's own OpenCode, maybe long after this project was set up."""

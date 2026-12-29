@@ -1412,6 +1412,16 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.3
+
+3.1.0.2 and one thing more, in the new kit, `core/`.
+
+- **The guards load only from the project's own files.** What your own OpenCode settings switch off stays off in the hidden folder, but for two parts
+  of OpenCode that the limits of the roles need (`opencode.config.agent`, `opencode.tool.input.repair`). What the settings of the project itself switch
+  off by `-<name>` does not stay off there; `kit roles gen` and `kit roles check` name it.
+- **A project keeps an add-on off by one line:** `"keep_out": ["prompt-polish"]` in `.kit/kit.json`, then `kit roles gen`. It takes vibecode's own
+  add-ons (`news`, `now`, `pacer`, `prompt-polish`) and refuses any other name.
+
 ## core v3.1.0.2
 
 3.1.0.1 with the text of every role and the core values written anew, and the code they lean on, in the new kit, `core/`. For the owner in plain

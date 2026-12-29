@@ -70,7 +70,7 @@
 | `KIT <v> in sync` | 0 | the copy is the newest commit of the kit's branch; in the kit's own repository: the newest release |
 | `KIT <v> behind <w>` | 0 | it is an older commit of that branch; `<w>` carries a sha when the version is the same |
 | `KIT <v> not proven: <why>` | 0 | it fits its own manifest, and no more is known: a second machine, or a kit commit that is not merged |
-| `KIT edited: <files>` | 1 | changed, gone or added by hand, on disk or staged. An agent file after a change of `roles` in `.kit/kit.json`, or `.opencode/opencode.jsonc` after a change of the addresses in your own settings of OpenCode: `kit roles gen`, then `kit deploy`, which commits it |
+| `KIT edited: <files>` | 1 | changed, gone or added by hand, on disk or staged. An agent file after a change of `roles` in `.kit/kit.json`, `.opencode/opencode.jsonc` after one of `let_in` or `keep_out` there, or `.opencode/opencode.jsonc` after a change of the addresses, or of the plug-ins switched off, in your own settings of OpenCode: `kit roles gen`, then `kit deploy`, which commits it |
 | `KIT not committed: <files>` | 1 | taken out of the index, or a deploy was cut off or failed half way: run `kit deploy` again |
 | `KIT guard not loaded: <names>` | 1 | as a second line; only for the main checkout, and only while the coding tool runs. Every `kit deploy` ends with the same look and the same exit |
 | `KIT the coding tool is closed: ...` | 0 | nothing else is asked of it, for a call would start it |

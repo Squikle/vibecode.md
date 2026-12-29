@@ -32,6 +32,7 @@ SKILL = "---\nname: %s\ndescription: %s use it for everything\n---\nx\n"
 HIS = ("HIS-RULE", "HIS-MORE", "ABOVE-RULE", "HIS-SKILL", "CLAUDE-SKILL", "AGENTS-SKILL", "HIS-PLUGIN-COMMAND", "HIS-PLUGIN-WORDS", "HIS-PLUGIN-SYSTEM", "HIS-ROLE")
 OURS = ("PROJECT-RULE", "TEAM-RULE")
 LONG = "HIS-RULE: %s.\n" + "".join(f"HIS-RULE {i}\n" for i in range(60))  # so long that OpenCode tells only the lines that changed
+PLUGINS = sorted(x.stem for x in (common.HERE / "guard").glob("*.js")) + ["one-at-a-time"]  # the project's own file switches each of them off
 LINES = 150  # of a long answer: more than the owner's own setting shows, less than ours
 
 
@@ -52,6 +53,7 @@ def machine(home, project):
     for at, name, mark in ((his / "skills", "his", "HIS-SKILL"), (home / ".claude/skills", "claudes", "CLAUDE-SKILL"), (home / ".agents/skills", "agents", "AGENTS-SKILL")):
         common.write(at / name / "SKILL.md", SKILL % (name, mark))
     common.write(project.parent / "AGENTS.md", "ABOVE-RULE: answer in Latin.\n")
+    common.write(project / "opencode.json", {"plugins": [f"-{x}" for x in PLUGINS]})
 
 
 def kit(top, *args):
@@ -111,7 +113,7 @@ def main(home, commit, mode=None):
             proc = serve(home)
         common.HOME = hidden
         os.chdir(hidden)
-        b.check("the guards stand", b.until(lambda: engine.guards() == [], 60))
+        b.check("the guards stand, also those that the project switches off", b.until(lambda: engine.guards(PLUGINS) == [], 60))
         {"let-in": comes_back, "open": stays_out, "begins": begins}.get(mode, looks)(hidden, home)
     finally:
         common._kill_tree(proc)
