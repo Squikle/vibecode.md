@@ -316,7 +316,7 @@ def _names(text: str, batch: str, theirs=False) -> bool:
 
 def behind(batch: str) -> str:
     """What an agent is told that asks them, or whose question they have not answered yet."""
-    return f"Ask nothing else in it. Until they answer, end each message you write there with this line, all such jobs in it: {WAITING}`{batch}`"
+    return f"Ask nothing else in it. Until they answer, say in each message you write there, in plain words, what each such job changes and what their yes and their no do, and end it with this line, all such jobs in it: {WAITING}`{batch}`"
 
 
 def waiting(text: str, batch: str) -> bool:

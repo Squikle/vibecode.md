@@ -51,7 +51,7 @@ def _parser(command):
     where.add_argument("--drop", action="store_true")
     p.add_argument("--needs", default="", help='hold it for somebody: "<role>: <what>"')
     p.add_argument("--status", default="", help='its new status; `--status ready` lifts a hold')
-    p.add_argument("--by", choices=("owner", "coordinator"), default="owner", help="coordinator: its own move, refused against the owner's word")
+    p.add_argument("--by", choices=("owner", "coordinator"), default="owner", help="coordinator: its own move, refused against the owner's word and for a row on hold for their yes")
     p.add_argument("--dry-run", action="store_true", help="show it, write nothing")
     verb("next", "the first row that may start, and why those before it may not")
     verb("done", "the row leaves the table, its spec goes to specs/done/").add_argument("id")
@@ -122,7 +122,7 @@ def _word(a):
     if a.drop and (a.needs or a.status) or a.status and (a.hold or a.needs):
         common.refuse("--drop takes no --needs or --status, and --status lifts a hold", "leave one of them out", 2)
     ids = _split(a.rows)
-    found = yes.need(a.words) if a.by == "owner" and a.words.strip() else None
+    found = yes.need(a.words, word.way(ids)) if a.by == "owner" and a.words.strip() else None
     changes, line, said = word.word(a.words, ids, move, anchor, status=a.status, needs=a.needs, found=found, dry=a.dry_run)
     for old, new in changes:
         print(f"- {old}" + (f"\n+ {new}" if new else ""))

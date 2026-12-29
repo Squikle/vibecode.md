@@ -10,6 +10,30 @@ answers: What did the last update bring, what is different from the older kit, a
 
 A long chat is still shortened by itself. The coordinator then gets back the messages of yours that are still open, word for word, as many as fit into 40,000 characters. All of them, however old (counted from a week before the kit first ran with this update), stand in one file that it is told of: `.work/kit/open-words.md` in `.vibecode`. A message leaves that file only when it was answered by a job's report or by your own yes, or when two agents looked and say why it is done; `kit words --closed` lists those.
 
+## What is new in 3.1.0.2
+
+The text that each agent works by was written anew. In 3.1.0.1 only one thing was new: what your agents hand in waits until the coordinator has ended its turn.
+
+**What you will notice:**
+- **Small faults are shown to you before they are mended.** An agent that sees one beside its job writes down what is wrong and how sure it is. You get them as one list and say yes to it, or strike what you do not want. What is broken right now is mended at once.
+- **A plan or a look waits for your yes.** Until now it was built if you said nothing.
+- **A wish on hold for your yes stays on hold** until you say so. The coordinator cannot lift it by itself.
+- **What nobody has reviewed is sent to your server only after your clear yes** to a message that names it.
+- **What is simple and not blocked comes before big new features,** and nearly finished work before both. A big wish is still planned whole.
+- **What you praise is not made a rule by itself.** You are asked whether to keep it.
+- **An icon or a drawing that the designer made goes into your app as it is,** not drawn a second time.
+- **Security looks at the whole project first,** then at the change, and also when a job lets in text from a new source.
+
+**Stricter:**
+- **The reviewer mends nothing itself.** A small mistake can stay in until you have said yes to the list. Why: nobody read those mends.
+- **The researcher keeps its notes in one folder** and may not edit the orders of other agents. Why: it reads foreign pages. Its command line is still open, so this is a rule there and no wall.
+- **Your plans stay private:** no full plan and nothing of a coming one goes public, unless you allow that text.
+
+**Dearer or slower:**
+- **You are asked more often,** also about things that you would not notice but that can matter to you. Work can stand still until you answer.
+- **The librarian runs on Opus,** at about twice the price.
+- **Agents read more before they start,** the coordinator about a fifth more.
+
 ## What is better in 3.1.0
 
 - **Your open messages come back whole** when a long chat was shortened, up to 40,000 characters; the rest stands in a file it is told of. In 3.0.0 only a part did: 8,000 characters in all, 400 of each message.
@@ -53,7 +77,7 @@ The whole list, for whoever updates and for the agent that asks them. It comes a
 **Different:**
 - **The license is no longer MIT,** but PolyForm Shield 1.0.0 with one more permission. Free to use, also at work, to change for yourself, and to build your own software with and sell that. Nobody may offer a product that competes with vibecode, made out of it or with it, not even for free. Software that has vibecode's code in it, or needs it while running for its main functions, may not compete with the other products that vibecode's maker offers and makes with it. You do not want that? Stay on 3.0.0, which stays under MIT.
 - **A change of vibecode's own files or rules in your project waits for your yes.** It counts for the jobs that were named when you gave it. Why: a changed rule changes every agent.
-- **A core value of your own no longer beats one of vibecode's by itself.** In 3.0.0 what stood under `## Core values` in the project's goal page won. Now it adds to vibecode's ten. What you say in the chat still wins. Why: agents can write to that page.
+- **A core value of your own no longer beats one of vibecode's by itself.** In 3.0.0 what stood under `## Core values` in the project's goal page won. Now it adds to vibecode's own. What you say in the chat still wins. Why: agents can write to that page.
 - **Where your finished work goes out by merge requests, the coordinator's pull refuses a commit that touches `.vibecode`,** also one of yours from another computer. Elsewhere a pull is a plain `git pull`, which refuses none. Why: it could change or delete your plans.
 - **Publishing stops at a key in a line and at a file named like a secret,** also when it goes by itself. A new or changed `.env.example` stops it too: if its values are made up, you push it yourself; the coordinator tells you how. Why: git keeps it for good.
 - **`vibecode` asks once** before it opens a project whose `opencode.json` sets more than a few harmless things. Why: such a setting can start programs.

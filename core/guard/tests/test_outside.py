@@ -349,7 +349,7 @@ MORE = [
         ("coordinator", ("tell b1 hi", "restart --words y", "restart --dry", "restart --off", "pulls", "pulls look 3", "pulls take 3 --words=y", "jobs add x --words y", "rounds done x", "watch quiet x", "owner role a b --words y",
                          "profile machine a", "plan word x", "plan split x", "roles depth", "command seen", "night", "decide 'never npm publish'", "plan --help")),
         ("product", ("plan word x --by coordinator", "plan add x", "decide x")), ("architect", ("decide x", "plan split x", "plan answer x", "plan freeze x", "plan checked p --architect")),
-        ("architect-deep", ("plan split x",)), ("plan-review", ("plan checked p 'PLAN OK'",)), ("reviewer", ("mend x",)), ("builder", ("pulls", "jobs", "rounds", "watch", "command seen"))) for c in cs],
+        ("architect-deep", ("plan split x",)), ("plan-review", ("plan checked p 'PLAN OK'",)), ("builder", ("pulls", "jobs", "rounds", "watch", "command seen"))) for c in cs],
     *[(want, {"agent": a, "command": f"kit {c}"}) for want, a, c in (
         ("is for `plan-review` alone", "coordinator", "plan checked p"), ("is for `plan-review` alone", "product", "plan checked p"), ("is for `plan-review` alone", "architect", "plan checked p"),
         ("is for `architect` alone", "plan-review", "plan checked p --architect"), ("or for `architect`", "product", "plan split x"), ("or for `product`", "architect", "plan word x"),
@@ -357,7 +357,7 @@ MORE = [
         # an option before the second word hid the command
         *[(f"an option before `{c.split()[-2]}`", a, c) for a, c in (("builder", 'pulls --words "x" take 4'), ("product", "plan --verdict x checked p1"),
                                                                     ("architect", "roles --x start y"), ("coordinator", "gate --why ship x"))],
-        ("is the reviewer's", "builder", "mend x"), ("is the guard's own", "coordinator", "roles start"))],
+        *[("no mend goes in unread", x, "mend x") for x in ("reviewer", "builder")], ("is the guard's own", "coordinator", "roles start"))],
     ("publishes", {"agent": "coordinator", "command": "npm publish"}), ("is the reviewer's", {"agent": "coordinator", "command": "kit review x"}),
     (PASS, {"agent": "reviewer", "command": "kit review x"}), ("is the coordinator's", {"agent": "reviewer", "command": "kit drop x"}),
     ("publishes", {"agent": "general", "command": "npm publish"}), ("is the coordinator's", {"agent": "", "command": "kit drop x"}),

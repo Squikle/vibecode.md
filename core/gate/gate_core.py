@@ -298,7 +298,7 @@ COMMITS_OWN = ("parts", "docs_only", "precheck", "precheck_minutes", "setup", "s
 
 
 NO_PARTS = ('it names no test command, so nothing would be tested. The test commands are a setting of vibecode and land before the code: tell the coordinator, '
-            'who puts them in with `kit own` (a project that has no tests yet: any check as `cmd`, a lint for example, and `"no_tests": true` beside it); '
+            'who puts them in with `kit own` (a project that has no tests yet: a check that can fail as `cmd`, a lint for example, and `"no_tests": true` beside it); '
             'the shortest .kit/ci.json: {"parts": [{"name": "tests", "cmd": "<the command that runs the tests>"}]}')
 
 

@@ -91,23 +91,33 @@ def after(sid):
     takes too long, the first comes."""
     def look():
         one = next((s for s in common.engine().sessions() if s["id"] == sid), None)
-        return one and (_own(one) or TOP)
-    text, why = _within(WAIT, look)
-    if not text and not why:
+        return one and (_own(one) or TOP, _values(one["role"]))
+    got, why = _within(WAIT, look)
+    if not got and not why:
         return ""
+    text, only = got or ("", None)
     if not text:
         text = f"{TOP} NOT READ: what you were told to do, or what the owner said and is still open ({why}). Before the next step run `{common.typed('kit words --open')}`: it waits as long as it takes."
         for name, whom in ((f"open-words-{_short(sid)}.md", "in this chat"), ("open-words.md", "to the coordinator")):
             if at := _file(path := common.work() / "kit" / name)[1]:
                 text += f" If that fails too: {path}, what they said {whom} as it stood on {at[:16].replace('T', ' ')}; nothing newer is in it."
                 break
-    return goal.head(then="\n---\n") + text
+    return goal.head(then="\n---\n", only=only) + text
 
 
 def first(agent):
     """What stands above the first message of a chat that the owner opened: the goal and the core values, which every other chat has in its
     order. "": the agent is no role of the kit, but one of the owner's own."""
-    return goal.head(then="") if (roles.table(common.home()).get(agent) or {}).get("model") else ""
+    entry = roles.table(common.home()).get(agent) or {}
+    return goal.head(then="", only=entry.get("values")) if entry.get("model") else ""
+
+
+def _values(role):
+    """The lines of the core values that a small reader gets (`only` of `goal.head`), or None: all of them."""
+    try:
+        return (roles.table(common.home()).get(role) or {}).get("values")
+    except common.Refused:  # a broken table keeps no chat from its goal
+        return None
 
 
 def _within(seconds, get):

@@ -11,6 +11,7 @@ from plan.table import TICK
 
 STAMP = re.compile(r"\s*\((\w+) \d{4}-\d\d-\d\d\)\s*$")
 OURS = "coord"  # the stamp of the coordinator's own move
+FOR_THEM = re.compile(r"\W*held\b.*\bowner\b", re.I | re.S)  # `held: the owner's yes`, `held, needs owner: ...`
 TIER = re.compile(r"^\s*[-*]\s+\*\*((?:Tier\s+\d+|After)\b[^*]*)\*\*")
 
 
@@ -18,6 +19,23 @@ def _unstamped(status, mine):
     """Without the stamp of a move. Any other `(<word> <date>)` at its end is somebody's text."""
     m = STAMP.search(status)
     return status[:m.start()] if m and m[1] in (mine, OURS, "owner") else status
+
+
+def for_them(status, mine):
+    """Is the row on hold until the owner says yes? The date of a move behind it names them too, and is none."""
+    return bool(FOR_THEM.match(_unstamped(status, mine)))
+
+
+def shut(ids, top=None):
+    """Those of these rows that are on hold for the owner: that opens on their words alone."""
+    book = Backlog(common.desk(top))
+    mine = stamp(book, log.newest(book.top))
+    return [x.id for x in book.rows if x.id in ids and for_them(x.get("status"), mine)]
+
+
+def way(ids, top=None):
+    """What a refusal offers beside asking the owner: nothing where such a row is among them."""
+    return "" if shut(ids, top) else yes.OWN
 
 
 def stamp(book, said):
@@ -98,20 +116,23 @@ def word(why, rows, move, anchor=None, *, status="", needs="", found=None, dry=F
             anchor = book.one(anchor)
         full = f"{move}:{anchor.id}" if anchor else move
         theirs = log.newest(top)
+        marks = stamp(book, theirs)
         for row in picked if found else ():
-            yes.check(found, row, book, move, yes.OWN)
+            yes.check(found, row, book, move, "" if for_them(row.get("status"), marks) else yes.OWN)
         if not found and move == "drop" and (placed := [x for x in rows if x in theirs]):
             common.refuse(f"the owner has spoken about `{placed[0]}` ({theirs[placed[0]]}), so only they drop it", "ask the owner; their next word counts")
-        marks = stamp(book, theirs)
         was = [_unstamped(x.get("status"), marks) for x in picked]
         today = f" ({marks if found else OURS} {time.strftime('%Y-%m-%d')})"
         goal = None if move in ("hold", "drop", "status") else anchor.col if anchor else book.table.heads[0][2]
+        says = [status(old) if callable(status) else status or (f"held, needs {needs}" if needs else old if move != "hold" or old.lower().startswith("held") else "held") for old in was]
+        if not found and (closed := [x for x, old, now in zip(rows, was, says) if for_them(old, marks) and (move == "drop" or not for_them(now, marks))]):
+            common.refuse(f"`{closed[0]}` is on hold for the owner's yes, and that opens on their words alone; nothing changed",
+                          f"ask them and name it; then kit plan word \"<their words>\" --rows {','.join(rows)} and the same move, without --by coordinator")
         new = []
-        for row, old in zip(picked, was):
-            says = status(old) if callable(status) else status or (f"held, needs {needs}" if needs else old if move != "hold" or old.lower().startswith("held") else "held")
+        for row, old, now in zip(picked, was, says):
             there = STAMP.search(row.get("status"))
             keeps = not found and move == "status" and there and there[1] == marks  # the owner's stamp is about its place, which stays
-            line = row.put("status", _unstamped(says, marks) + (there[0] if keeps else today))
+            line = row.put("status", _unstamped(now, marks) + (there[0] if keeps else today))
             new.append(row.fit(line, goal, WAITS) if goal else line)
         text = _moved(book, picked, new, move, anchor)
         if not found and (broken := new_faults(book, text)):

@@ -4,6 +4,7 @@ A refusal is one line. `kit spawn` asks the same of its own starts, as far as it
 begin: the owner's word it rests on, then the goal (`goal.py`), both for the guard to put into the order.
 
 A start that owes a file is written down in `.work/kit/started/`: the rule `planning` of the tick looks whether the file came."""
+import fnmatch
 import hashlib
 import json
 import os
@@ -28,14 +29,14 @@ WALLS = "tools/kit", ".opencode", ".kit", "opencode.json", "opencode.jsonc", "AG
 
 
 def main():
-    text = _judge()
-    if above := goal.head(text):
+    text, entry = _judge()
+    if above := goal.head(text, only=entry.get("values")):
         print(goal.MARK + above)
     return 0
 
 
 def _judge():
-    """The text of the call, when it may begin."""
+    """The text of the call, when it may begin, and the role's entry."""
     try:
         call = json.loads(sys.stdin.buffer.read().decode("utf-8"))
         by, name, text, resumes = call["by"], call["role"], call.get("text") or "", call.get("resumes")
@@ -49,7 +50,7 @@ def _judge():
             common.refuse(f"this session runs as `{old['agent']}`", "name that one, or leave `sessionID` out: a new session begins")
     _known(table, by, name)
     if name not in table:  # an agent of the owner's own, in a chat of the owner's own
-        return text
+        return text, {}
     entry = table[name]
     allowed(name, entry)
     agent_file(name, common.desk())
@@ -60,21 +61,21 @@ def _judge():
         mine = [x for x in started() if (x["by"], x["role"], x["title"]) == (whose, name, title)]
         if _line(text, "Result") is None:  # a word on the job it has
             _again([x for x in mine if x.get("ended") != "handed in"])
-            return text
+            return text, entry
     else:
         sort = kind(name, table, text)
     result = _result(name, entry, text)
     if same := [x for x in mine if x["result"] == result]:
         _rounds(name, entry, result)
         _again(same)
-        return text
+        return text, entry
     asked, about, found = _asked(table, by, name, text, result)
     _rounds(name, entry, result)
     if result:
         row = {"at": _now(), "role": name, "by": whose, "by_role": by, "title": title, "result": result,
                "asked": asked, "row": about, "said": found, "kind": sort}
         _keep(row | ({"began": mine[0].get("began", mine[0]["at"])} if mine else {}))
-    return text
+    return text, entry
 
 
 def _known(table, by, name):
@@ -202,6 +203,8 @@ def _result(name, entry, text):
     if not re.fullmatch(r"\.work/[^<>|*?\":]+", said) or ".." in said.split("/"):
         common.refuse(f"`{name}` hands in a file, and this start does not say which: nobody would see that it never came",
                       f"add a line `Result: .work/<the file>`; it hands in {entry['gives']}")
+    if (may := entry.get("edit")) and not any(fnmatch.fnmatchcase(said, x) for x in may):
+        common.refuse(f"`{name}` may not write {said}, so it would never come", f"a `Result:` in {' or '.join(f'`{x}`' for x in may)}; it hands in {entry['gives']}")
     return said
 
 

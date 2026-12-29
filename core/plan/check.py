@@ -8,7 +8,7 @@ from plan import decisions, docs, names, word
 from plan.book import RAW, WAITS, Backlog
 from plan.table import TICK, Tables
 
-DAYS = 7  # a wish without a plan for a week: somebody plans it, joins it to another one, or drops it
+DAYS = 7  # a wish without a plan for a week: somebody plans it, joins it to another one, or offers the owner to drop it
 
 
 def check(top, days=DAYS, now=None):
@@ -22,7 +22,7 @@ def check(top, days=DAYS, now=None):
     wrong += [f"`{x.id}`: its spec {docs.short(at, top)} is not there" for x in book.rows if (at := book.spec(x)) and not at.is_file()]
     wrong += names.faults([(x.number, x.id) for x in book.rows])
     wrong += decisions.twice(top) + decisions.by_hand(top)
-    look = [f"`{name}` has no plan since {since} or longer: plan it, join it to another row, or drop it" for since, name in unplanned(book, days, now)]
+    look = [f"`{name}` has no plan since {since} or longer: plan it, join it to another row, or offer the owner to drop it" for since, name in unplanned(book, days, now)]
     look += [f"`{x.id}` waits for `{other}`, which is built: take it out of that cell"
              for x in book.rows if not x.get(*WAITS).lower().startswith("nothing")
              for other in TICK.findall(x.get(*WAITS))

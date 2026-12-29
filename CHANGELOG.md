@@ -1412,6 +1412,28 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.2
+
+3.1.0.1 with the text of every role and the core values written anew, and the code they lean on, in the new kit, `core/`. For the owner in plain
+words: [What changed](core/guide/what-changed.md).
+
+- **No mend goes in unread.** `kit mend` is shut, for the reviewer too: a job whose only mistakes are small goes in with them, and they are listed.
+- **Small faults beside a job are named, not mended.** The `architect` gathers them in one row that waits for the owner's yes. A red `main`, something
+  that just broke and a fault that came in with a merged job are mended at once.
+- **What waits for the owner opens on their words alone.** A row with the status `held: the owner's yes` cannot be lifted, dropped or marked done by the
+  coordinator's own move, and a plan that was shown is no longer built when they say nothing.
+- **`kit send --told` sends unread work only on a clear yes** to a message that names the newest commit by its first 7 letters.
+- **The `researcher` writes only in `.work/research/`** with its editing tools, checks its quotes by a program and runs nothing that it fetched. No role
+  is started any more for a `Result:` that lies where it may not write.
+- **The `helper` gets four lines of the core values and no goal** above its order (`values` in `roles.json`), and says where else to read. Whoever sent it
+  searches once more before they build on "not found".
+- **The `librarian` runs on Opus,** at about twice the price.
+- **`security` looks at the whole first,** and also when a job opens a new way in for foreign text. **`auditor` reads texts and pages** that are no code.
+- **An eleventh core value:** what a thing costs to keep counts as much as what it costs to make, never at the price of quality.
+- **Longer texts:** each role but the `helper` reads more at its start, the `coordinator` about 2,600 tokens, the `security` role about 2,400, the core
+  values counted in. `brief_tokens` went up with them.
+- **To go back:** `git revert -m 1 <the merge commit of the update>`. No file of a project is saved in another form.
+
 ## core v3.1.0.1
 
 3.1.0 and one thing more, in the new kit, `core/`.

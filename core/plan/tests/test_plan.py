@@ -325,6 +325,36 @@ class Word(Project):
         self.his("drop a", "a", "--drop")
         self.assertEqual(rows.stops("a"), "the owner dropped it")
 
+    def test_a_hold_for_the_owner_opens_on_his_words_alone(self):
+        """Also behind a stamp that names him, with the move that is in the way of nobody else's hold."""
+        hold = ("plan", "word", "it waits for their yes", "--by", "coordinator", "--rows")
+        for held, move, opens in [("held: the owner's yes", ["--status", "ready"], False), ("held, needs owner: the colour", ["--status", "ready; light"], False),
+                                  ("held: the owner's yes", ["--needs", "product: the colour"], False), ("held: the owner's yes", ["--drop"], False), ("Held, needs OWNER: x", ["--status", "held"], False),
+                                  ("held: the owner's yes", ["--top"], True), ("held: the owner's yes", ["--status", "held, needs owner: the size"], True), ("held, needs product: the colour", ["--status", "ready"], True),
+                                  ("held", ["--status", "ready"], True), ("ready, the owner looked", ["--drop"], True)]:
+            with self.subTest(held=held, move=move):
+                self.git("reset", "-q", "--hard"), self.git("clean", "-qfd", "docs")
+                self.backlog()
+                self.kit(*hold, "b", "--status", held)
+                before = self.text("docs/BACKLOG.md")
+                out = self.kit(*hold, "a,b", *move, code=0 if opens else 1)
+                self.assertEqual(("`b` is on hold for the owner's yes" in out, self.text("docs/BACKLOG.md") == before), (not opens, not opens), out)
+        self.git("reset", "-q", "--hard")
+        self.backlog()
+        self.kit(*hold, "b", "--status", "held: the owner's yes")
+        self.assertIn("on hold for the owner's yes", self.kit("plan", "done", "b", code=1))
+        self.assertIn("| held: the owner's yes", self.text("docs/BACKLOG.md"))
+        self.he_writes("yes, build it", asked=["May the plan be built?"])
+        for said in "yes, build it", "yes, all of it":  # it names no row; it was never written
+            self.assertNotIn("--by coordinator", self.kit("plan", "word", said, "--rows", "b", "--status", "ready", code=1))
+        self.assertIn("--by coordinator", self.kit("plan", "word", "yes, build it", "--rows", "c", "--status", "ready", code=1))
+        self.his("yes, build it", "b", "--status", "ready")
+        self.assertEqual(rows.stops("b"), "")
+        for status in "held, needs product: the size", "ready; light":  # his stamp stays behind both, and holds nothing
+            self.kit(*hold, "b", "--status", status)
+            self.assertRegex(self.text("docs/BACKLOG.md"), re.escape(status) + r" \(owner ")
+            self.assertIn("--by coordinator", self.kit("plan", "word", "yes, all of it", "--rows", "b", "--status", "ready", code=1))
+
     def test_it_says_when_a_row_on_top_still_does_not_start(self):
         self.backlog()
         self.assertIn("`b` does not start yet: its status: needs grooming", self.his("b first", "b", "--top"))

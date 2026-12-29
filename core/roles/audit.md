@@ -11,9 +11,9 @@ The owner typed `/audit $ARGUMENTS`. Only `security` is built. Another word, or 
    letters of `from` in `tools/kit/manifest.json`. Line 1: `holds: the free table`, or `stop: <what broke>`. Below it the day
    and the table's lines. While its verdict is not `holds`, `Now.md` says so.
    Never write in `Now.md` yourself.
-3. **Tell the owner** what came out, in one line. Then ask, with the tool `question` if you have it: "Shall `security` look
+3. **Tell the owner** what came out, in one line. Then ask: "Shall `security` look
    closer? <its model>, 10 minutes or more, about 1 dollar", `Run it (Recommended)` or `Not now`. The model is the line `model:` of
    `.vibecode/.opencode/agents/security.md`; time and price are an estimate. No answer is a no.
-4. **Only on their yes:** you are `security`: look yourself. You are not: start it with the tool `subagent`, the page's path, both
+4. **Only on their yes:** the role `security` looks itself; any other starts it with the tool `subagent`, the page's path, both
    versions and `Result: <that page>`. It writes its verdict over line 1 and keeps the table's lines. After a `stop` of the
    table line 1 stays `stop`.

@@ -1,6 +1,7 @@
 """`kit mend`: the small mistakes that a reviewer found and could put right go into the lane as one commit. This code makes
 it; the reviewer's own right to edit stays `.work/**`. Only on top of its own verdict "ready", at the very commit it judged,
-only in files that the job changed, never in a test or a guard, and one mend for one review. The gate runs again."""
+only in files that the job changed, never in a test or a guard, and one mend for one review. The gate runs again.
+Shut: nobody would read such a mend, so `mend` refuses at its first line, and nothing below that is reached."""
 import os
 import tempfile
 from pathlib import Path
@@ -8,11 +9,13 @@ from pathlib import Path
 import common
 from branch import check, core_change, ready, records, shared
 
+SHUT = "no mend goes in unread", "name it in the review"
 LINES = 20  # changed ones: each taken out and each put in counts
 BACK = "or leave it to the builder: kit review {} --verdict changes"
 
 
 def mend(batch: str, patch: str) -> int:
+    common.refuse(*SHUT)
     file, me = Path(patch).resolve(), os.environ.get("OPENCODE_SESSION_ID")
     if not me or me != common.engine().session_id("reviewer", batch):
         common.refuse(f"kit mend is for the reviewer of {batch}", "its builder commits in the lane")

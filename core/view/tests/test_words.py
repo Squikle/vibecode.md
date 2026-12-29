@@ -13,6 +13,7 @@ from shop import Shop, ago, said, session
 import common
 from engine import fake
 from roles import goal as goals
+from roles import roles
 from view import cli, words
 
 SHOWN = "## What changed\n\n## Asked\n- 1: done, `a.txt`\n"
@@ -141,6 +142,10 @@ class Words(Shop):
                 self.world(session("ses_kid", "helper", parent="ses_c"), messages={"ses_kid": texts})
                 self.assertEqual(self.words("--after", "ses_kid").partition("\n---\n")[2],
                                  f"Your chat was shortened. What you were told to do, word for word, the newest last:\n\n{want}\n")
+        self.put(".work/goal.md", "The kettle is light.")
+        few = goals.head(then="", only=roles.table(self.top)["helper"]["values"]).strip()
+        self.assertEqual([x in few for x in ("The kettle", "\n9. ", "\n1. ")], [False, True, False])
+        self.assertEqual((self.words("--first", "helper").strip(), self.words("--after", "ses_kid").partition("\n---\n")[0].strip()), (few, few), "a small reader, also after a cut")
 
     def test_what_a_shortened_chat_is_told(self):
         work, values = self.top / ".work/kettle", goals.VALUES.read_text(encoding="utf-8").strip()
@@ -151,7 +156,9 @@ class Words(Shop):
             for goal in "", "The kettle is light.", "The kettle is red.":  # as the file has it at that moment
                 with self.subTest(want[:60], sid=sid, goal=goal):
                     self.put(".work/goal.md", goal)
-                    told = "" if sid == "ses_gone" else (f"The goal that all work here serves:\n\n{goal}\n\n" if goal else "") + f"{values}\n\n---\n" + (want or "Your chat was shortened.\n")
+                    top = goals.head(then="\n---\n", only=roles.table(self.top)["helper"]["values"]) if sid == "ses_o" else (  # a helper's
+                        f"The goal that all work here serves:\n\n{goal}\n\n" if goal else "") + f"{values}\n\n---\n"
+                    told = "" if sid == "ses_gone" else top + (want or "Your chat was shortened.\n")
                     self.assertEqual(re.sub(r"(?m)^- \d\d-\d\d \d\d:\d\d", "- TIME", self.words("--after", sid)), told)
         self.assertTrue(self.words("--after", "ses_c").startswith("The goal that all work here serves:\n\nThe kettle is red.\n\n" + values + "\n\n---\nYour chat was shortened. What the owner said"))
         self.put(".work/goal.md", "x" * 40000)

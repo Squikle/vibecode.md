@@ -559,7 +559,7 @@ function kitCommand(args, agent, role) {
   const late = String(b).startsWith("-") && args.slice(2).find((w) => SECOND.has(`${a} ${w}`))
   if (late) return gate(`an option before \`${late}\` hides what \`kit ${a}\` does`, `\`kit ${a} ${late} ...\`, the options after it`)
   if (a === "review" && !role.reviews) return gate(`\`kit review\` is the reviewer's`, "`kit ready <id>`: the review starts by itself")
-  if (a === "mend" && !role.reviews) return gate("`kit mend` is the reviewer's", "say in your report what to mend")
+  if (a === "mend") return gate("no mend goes in unread", role.reviews ? "name it in the review" : "say in your report what to mend")
   if (a === "roles" && b === "start") return gate("`kit roles start` is the guard's own", "the tool `subagent`: the guard asks by itself")
   if (a === "plan" && b === "checked") {  // a plan is checked by a fresh reader, never by whoever wrote it
     const who = flagged(args, "--architect") ? "architect" : "plan-review"

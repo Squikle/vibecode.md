@@ -33,7 +33,7 @@ def branch() -> str:
     return "kit-work-" + (re.sub(r"[^a-z0-9]+", "-", who.lower()).strip("-") or "main")
 
 
-def send(told: bool = False) -> int:
+def send(told: bool = False, words: str | None = None) -> int:
     common.refuse_planted()
     if not server.on():
         common.refuse("`ship` is not request, so nothing goes out by a merge request", "kit owner set ship request --words \"<the owner's words>\"", 2)
@@ -68,8 +68,8 @@ def send(told: bool = False) -> int:
         if keys := _keys([sha, "--not", there] + [before] * bool(before), there):
             common.refuse(f"a key stands in the lines of {shared.names(keys)}, and git keeps it for good", "tell the owner. One that opens something is made new "
                           f"where it comes from. It is theirs to take it out of the commits, or, if it opens nothing, to send it: {by_owner}")
-        if not told and (his := _by_hand(new, ":(exclude)docs")):
-            common.refuse(f"these did not come through kit merge, so no review of them is on record here: {shared.names(his)}", "tell the owner in one line, then kit send --told", 3)
+        if his := _past(new, ":(exclude)docs"):
+            _their_yes(his, words if told else None)
         done = shared.git("push", "--porcelain", "--no-follow-tags", "--no-recurse-submodules", "origin", f"{sha}:refs/heads/{name}", wait=PUSH_S, env=env)
         if done.returncode:
             _refused(name, done)
@@ -131,11 +131,33 @@ def _came(new: list[str]) -> list[dict]:
     return [b for b in state.batches() if b["merged"] and b["merged"]["merge"] in some]
 
 
+def _their_yes(his: list[tuple[str, str]], words: str | None) -> None:
+    """Work with no review on record leaves this computer only on a clear yes of the owner's to a message that names the newest of these
+    commits: with it all the others below it are fixed, whatever date they bear. A yes in other words is asked for once more."""
+    from roles import owner
+    names, newest = shared.names([title for _, title in his]), his[0][0][:7]
+    ask = (f'ask the owner in one message that names these and `{newest}`, the newest of them, and that they answer with yes or no; '
+           'only on their yes: kit send --told --words "<their words>"')
+    if not (words or "").strip():
+        common.refuse(f"these did not come through kit merge, so no review of them is on record here: {names}", ask, 3)
+    found = owner._said(words)
+    before, after = owner.around(found)
+    if newest not in owner.asked(found, before)["text"]:
+        common.refuse(f"the owner's words of {found['at']} answer no message that names `{newest}`, so nothing says that they are about these: {names}", ask, 3)
+    if not owner.agrees(found["text"]) or any(m["who"] != "agent" and owner.NO.search(m["text"]) for m in after):
+        common.refuse(f"the owner's words of {found['at']} are no clear yes, or what they wrote after them may take it back", ask, 3)
+    print(owner._whole(found).strip())
+
+
 def _by_hand(new: list[str], *but: str) -> list[str]:
-    """What went into `main` past `kit merge` and `kit pull`: the first line of each."""
+    return [title for _, title in _past(new, *but)]
+
+
+def _past(new: list[str], *but: str) -> list[tuple[str, str]]:
+    """What went into `main` past `kit merge` and `kit pull`: the commit and the first line of each, the newest first."""
     rows = (x.partition(" ") for x in shared.told("log", "-z", "--first-parent", "--format=%H %B", *new, "--", ".", *but).split("\0") if x)
     known = {b["merged"]["merge"] for b in _came(new)}
-    return [text.strip().splitlines()[0] if text.strip() else at[:7] for at, _, text in rows
+    return [(at, text.strip().splitlines()[0] if text.strip() else at[:7]) for at, _, text in rows
             if at not in known and not re.search(r"\ATake in the server's main$", text)]
 
 

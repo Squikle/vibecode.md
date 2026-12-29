@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 NONE = type(None)
 KEYS = {"model": str, "effort": str, "color": str, "on": (str, NONE), "unless_level": [str], "reviews": bool, "may_spawn": [str],
         "edit": [str], "agent": dict, "deny": list, "brief_tokens": int, "default": bool, "chat": bool, "kit": [str],
-        "when": str, "gives": str, "with": [str], "shared": [str], "starts": str, "kinds": dict, "skills": [str], "his": str}
+        "when": str, "gives": str, "with": [str], "shared": [str], "values": [str], "starts": str, "kinds": dict, "skills": [str], "his": str}
 KIND = {"model": str, "effort": str, "his": str}
 AGENT = {"git_argv": [str], "delete_guard": bool, "main_commit": [str], "main_merge_ff_only": bool, "own_lane": bool,
          "owner_chat": bool, "outward_allow": [str]}  # what the guards read
@@ -21,7 +21,8 @@ MODEL = {"id": str, "rank": (int, float), "input": (int, NONE), "price": (dict, 
 SETS = {"discard", "delete", "hooks", "history", "push", "lose"}  # of `guard/git_argv.mjs`
 OPEN = {"model", "effort", "color", "deny", "may_spawn", "his", "kinds"}  # what a project may say of a role
 OWN = {"edit", "when", "gives"}  # and of its own ones
-PLACES = {".work/**", "docs/**"}  # where a child, a chat and a project's own role may edit; `docs/` is `common.docs()`
+PLACES = {".work/**", ".work/research/**", "docs/**"}  # where a child, a chat and a project's own role may edit; `docs/` is `common.docs()`
+SAID = ", ".join(f'"{x}"' for x in sorted(PLACES))
 STRICT = {"git_argv": ["discard", "delete", "hooks", "history", "push"], "delete_guard": True, "main_commit": [],
           "main_merge_ff_only": True}  # what the guards hold for it
 TOOLS = {"browser", "edit", "glob", "grep", "question", "read", "shell", "webfetch", "websearch"}  # a ban on these was seen to work
@@ -260,7 +261,7 @@ def _opens(name, over, kit, known):
                 for who, says in named if "his" not in says and rank(says.get("model")) > rank(kit["model"])]
     bad = [] if re.fullmatch(r"[a-z][a-z0-9-]{0,39}", name) and name not in TAKEN else [
         "a role's name is small letters, digits and `-`, and none of the coding tool's own"]
-    return bad + ['"edit" of a project\'s own role is a list: ".work/**", "docs/**", both or none'] * (
+    return bad + [f'"edit" of a project\'s own role is a list, of {SAID} or empty'] * (
         not isinstance(over.get("edit"), list) or not set(over["edit"]) <= PLACES)
 
 
@@ -293,8 +294,8 @@ def _role(role, roles, known):
     named = [role["model"], *(kind["model"] for kind in role.get("kinds", {}).values())]
     bad += [f"no model {name}" for name in named if name not in known]
     bad += ['a kind of the owner\'s first session does nothing'] * bool(role.get("default") and role.get("kinds"))
-    bad += ['"chat" needs an "edit" of ".work/**", "docs/**", both or none'] * (role.get("chat", False) and not _writes_no_code(role))
-    return bad + [f'"may_spawn" names {x}: a child edits ".work/**", "docs/**", both or nothing, and is no session that the flow starts'
+    bad += [f'"chat" needs an "edit", of {SAID} or empty'] * (role.get("chat", False) and not _writes_no_code(role))
+    return bad + [f'"may_spawn" names {x}: a child edits {SAID} or nothing, and is no session that the flow starts'
                   for x in role.get("may_spawn", []) if not _writes_no_code(roles.get(x, {})) or roles[x].get("reviews") or roles[x].get("default")]
 
 

@@ -171,6 +171,7 @@ class Start(Project):
                 ("add a line `Result", "auditor", ("Result: .work/audit/<job>.md",), "coordinator"),
                 ("add a line `Result", "auditor", ("Result: .work/../src/a.md",), "coordinator"),
                 ("add a line `Result", "auditor", ("Result: docs/a.md",), "coordinator"),
+                ("may not write .work/roof/x.md", "researcher", ("Result: .work/roof/x.md", ASKED), "coordinator"), ("", "researcher", ("Result: .work/research/x.md", ASKED), "coordinator"),
                 ("", "auditor", ("**Result:** `.work/audit/a b.md`",), "coordinator"), ("", "hand", ("Result: .work/lists/",), "coordinator"),
                 ("", "vibecode-expert", (), "coordinator"),
                 # only on the owner's ask, where the coordinator starts it
@@ -206,13 +207,20 @@ class Start(Project):
 
     def test_the_goal_comes_last_and_the_order_is_judged_without_it(self):
         self.put(".work/goal.md", "Result: .work/goal/x.md\n")
-        above = "The goal that all work here serves:\n\nResult: .work/goal/x.md\n\n" + goals.VALUES.read_text(encoding="utf-8").strip() + "\n\n---\nYour order:"
+        values = goals.VALUES.read_text(encoding="utf-8").strip()
+        above = f"The goal that all work here serves:\n\nResult: .work/goal/x.md\n\n{values}\n\n---\nYour order:"
+        some = roles.table(self.main)["helper"]["values"]
+        few = [x for x in values.splitlines() if x.startswith(tuple(some))]
+        self.assertEqual((len(few), len(some)), (len(some), 4), "each names one line")
         for role, lines, by, resumes in (("helper", (), "builder", None), ("mine", (), "build", None), ("hand", (), "coordinator", "child"),
                                          ("architect", (PLAN, 'Asked: "Yes"', "Row: new-roof"), "coordinator", None)):
             with self.subTest(role=role):
                 self.assertEqual(self.ask(role, *lines, by=by, resumes=resumes), "")
                 rests, mark, goal = self.shown.replace("\r\n", "\n").rpartition(goals.MARK.lstrip())
-                self.assertEqual((mark, goal, "Yes" in rests), (goals.MARK.lstrip(), above, role == "architect"))
+                self.assertEqual((mark, goal, "Yes" in rests), (goals.MARK.lstrip(), "\n\n".join(few) + "\n\n---\nYour order:" if role == "helper" else above, role == "architect"))
+        self.put(".work/goal.md", "The kettle.\n\n## Core values\n\n- Quiet.\n")
+        self.assertEqual([x in goals.head(only=some) for x in ("The kettle.", "- Quiet.", few[-1])], [False, True, True], "the owner's own values reach everyone")
+        self.assertIn(values, goals.head(only=[*some, "99. "]), "one that is gone: all of them")
         self.assertIn("add a line `Result", self.ask("auditor"))
         self.assertIn(f"\nconst GOAL = {json.dumps(goals.MARK)}\n", (CORE / "guard/starts.mjs").read_text(encoding="utf-8"))  # the guard cuts at the same words
 

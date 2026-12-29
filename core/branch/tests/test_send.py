@@ -1,11 +1,14 @@
 """`kit send`: what is tested together goes to a branch of its own on the server, and its merge request is opened. Off unless the
 owner said yes in a chat (`send`), and never what a review did not pass. The server's `main` moves only by people there."""
 import contextlib
+import os
 import unittest
+from datetime import datetime
 from unittest import mock
 
 import common
 from branch import send, shared, state
+from engine import fake
 from test_server import Served, git
 
 
@@ -35,6 +38,15 @@ class Sending(Served):
 
     def owner(self, **more):
         self.put("kit/owner.json", {"set": {key: {"value": value} for key, value in {"ship": "request", "send": "yes", **more}.items()}})
+
+    def yes(self, text="Yes, send these too", asked="These had no review here, the newest is `{}`. Shall I send them?", then=()) -> list:
+        """The owner writes it when they were asked that, and `then` more; the options that go with it. `{}`: the newest commit of `main`."""
+        at = datetime.now().isoformat(timespec="seconds")
+        says = [("agent", asked.format(self.tip()[:7])), ("owner", text), *(("owner", x) for x in then)]
+        chat = {"id": "ses_o", "role": "coordinator", "title": "x", "parent": None, "ours": False, "updated": at, "closed": False}
+        world = fake._load()
+        self.put("kit/fake.json", {**world, "sessions": [*(x for x in world["sessions"] if x["id"] != "ses_o"), chat], "messages": {**world["messages"], "ses_o": [{"at": at, "who": who, "text": x} for who, x in says]}})
+        return ["--told", "--words", text]
 
     def tested(self, verdict="GREEN"):
         tip, base = self.tip(), git("rev-parse", "origin/main")
@@ -160,11 +172,25 @@ class Sending(Served):
         self.tested(), self.calls.clear()
         stop = self.stays("no review of them is on record here", "Merge lane-1: 12.", "his own fix", "--told")
         self.assertNotIn("only a note", stop)
-        said = self.sent("--told")
+        for what, says, change, why in (("no words", {}, lambda x: x[:1], "only on their yes"), ("empty ones", {}, lambda x: [*x[:2], " "], "only on their yes"),
+                                        ("nobody wrote them", {}, lambda x: [*x[:2], "Yes, send it all"], "the owner did not write"), ("words alone", {}, lambda x: x[1:], "only on their yes"),
+                                        ("a no", {"text": "No, do not send these"}, list, "no clear yes"), ("something else", {"text": "What is the weather like over there"}, list, "no clear yes"),
+                                        ("taken back", {"then": ["wait, not yet"]}, list, "no clear yes"),
+                                        ("a yes to something else", {"asked": "The roof is done. Shall I send it?"}, list, "answer no message that names"),
+                                        ("a yes from before the newest", {"asked": f"Shall I send `{git('rev-parse', 'main~1', cwd=self.main)[:7]}`?"}, list, "answer no message that names")):
+            with self.subTest(what):
+                self.stays(why, argv=change(self.yes(**says)))
+        said = self.sent(*self.yes())
+        self.assertIn("> Yes, send these too", said)
         self.assertIn("No review on record here: Merge lane-1: 12.; his own fix", said)
-        self.assertTrue(said.splitlines()[0].endswith(": only what did not come through kit merge"), said)
+        self.assertIn(": only what did not come through kit merge\n", said)
         for word in "by hand", "nobody", "ot reviewed":  # that merge is one of the older kit, which had it reviewed
             self.assertNotIn(word, stop + said + str(self.calls))
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2020-01-01T10:00:00"}):
+            sha = self.commit("an old one", {"web/old.py": "x"}, cwd=self.main)
+        self.tested(), self.calls.clear()
+        self.stays(sha[:7], "answer no message", argv=["--told", "--words", "Yes, send these too"])  # that yes was to those before
+        self.sent(*self.yes())
         said = self.sent()  # it went out: said once
         self.assertEqual(("--told" in said, "nothing new, it was there" in said), (False, True), said)
 
@@ -189,14 +215,14 @@ class Sending(Served):
                 git("reset", "-q", "--hard", tip, cwd=self.main)
         self.commit("by hand", {"web/a.js": f"  key = '{old}'\n", "s.css": ".sk" + "-fading-circle-container {}\n", "r.md": "A file begins with `-----BEGIN " + "PRIVATE KEY-----`.\n"}, cwd=self.main)
         self.tested()
-        self.sent("--told")  # the server has that key there already; the others are none
+        self.sent(*self.yes())  # the server has that key there already; the others are none
         sha = self.commit("by hand", {"web/b.js": new}, cwd=self.main)
         self.tested()
         self.assertIn(f"git push origin {sha[:12]}:refs/heads/{send.branch()}", self.stays("a key stands", argv=["--told"]))
         git("push", "-q", "origin", f"{sha}:refs/heads/{send.branch()}")  # the owner did
         self.commit("by hand", {"c.txt": "c"}, cwd=self.main)
         self.tested()
-        self.sent("--told")
+        self.sent(*self.yes())
 
     def test_a_secret_stays_here(self):
         self.commit("theirs, as an example", {"web/.env.example": "KEY="}, cwd=self.there)
@@ -220,7 +246,7 @@ class Sending(Served):
         git("push", "-q", "origin", f"{sha}:refs/heads/{send.branch()}")  # the owner did
         self.commit("more", {"web/more.txt": "x"}, cwd=self.main)
         self.tested()
-        self.sent("--told")
+        self.sent(*self.yes())
 
     def test_a_yes_that_git_tracks_is_nobodys(self):
         git("worktree", "remove", "--force", self.main)  # the usual layout: the project's folder has `main` checked out

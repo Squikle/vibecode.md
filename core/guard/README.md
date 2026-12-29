@@ -141,7 +141,7 @@
 
 ## Before the first cut
 
-Each order has the goal and the core values on top (`roles/goal.py`). A chat that the owner opens has no order, so `after-cut.js` puts
+Each order but those to `helper` has the goal and the core values on top (`roles/goal.py`). A chat that the owner opens has no order, so `after-cut.js` puts
 what `kit words --first <agent>` prints above its first message, in every request and always the same, so that it is paid for once.
 
 - **Who:** each role of the kit. An agent of the owner's own, as `build`, gets nothing.

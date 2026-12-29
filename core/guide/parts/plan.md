@@ -31,7 +31,7 @@ Where you read it: `docs/BACKLOG.md` has the list, `docs/log/order.md` your word
 | A wish does not start | `kit plan next` names the reason: it waits for another wish, for its plan, or for a review |
 | `needs grooming` | it is only a title so far. Ask for a plan, or say that it may start as it is |
 | "neither their message nor what it answers names ..." | the question before your "yes" did not name the wish. The agent asks once more, by its title |
-| "these words of the owner were not found" | you wrote them in another program, or not at all. The coordinator may still move the wish, as its own move and not as your word |
+| "these words of the owner were not found" | you wrote them in another program, or not at all. The coordinator may still move the wish, as its own move and not as your word, unless the wish is on hold for your yes |
 | `look: ...` | the wish is ready, but its status has a remark that no code can judge. The coordinator reads it and clears it |
 | `WRONG` in `kit plan check` | a wish stands against your word, or its spec is missing. Tell the coordinator |
 | `not committed` | you had open edits in that file. They are still there: read them, then run the printed command |

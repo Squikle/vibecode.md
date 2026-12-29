@@ -8,7 +8,7 @@ Links: <type> `<id>` · <type> `<id>` (why), or "none". Types: depends-on, appli
 
 ## Preview
 
-At most 15 plain lines, for a row the owner sees (else delete this section): what they will see and do; stills or mocks of a look; their open calls with defaults. Builds as is unless you say otherwise.
+At most 15 plain lines, what they will see and do, stills or mocks of a look, or one line on what it changes. Below these lines, what they answer: each rule that is ours, each difference from their words, anything in the feature that will need work again and again, and about how often, the open calls with our pick. Nothing of this is built before you say yes.
 
 ## What it is for
 
@@ -23,7 +23,9 @@ At most 15 plain lines, for a row the owner sees (else delete this section): wha
 1. **<Rule in one bold line>.** Then the detail a builder needs: values, words on screen, edge cases.
 2. ...
 
-**Edges:** each answered in a rule above or marked `not this batch`, before the spec is `ready`: a narrow window, no room, mid-flight (an action while one runs), a split or second view, a reload, a panel open by default, and for a docs rule, who reads it. Each rule here needs a test that fails before the change; one no test can hold says why.
+**Ours, until they approve:** none, or the rest of the rules; the numbers run on.
+
+**Edges:** each one this wish can realistically meet is answered in a rule above or, only where it does no harm or the owner said that it may wait, marked `not this batch`, before the spec is `ready`. Kinds to look for, as examples and no list to fill in: on a screen a narrow window, no room, mid-flight (an action while one runs), a split or second view, a reload, a panel open by default; in the data none of it, very much of it, old or half-written data, how long it is kept; around it the same thing twice at once, somebody else's change in between, a stop halfway, no connection; for a docs rule, who reads it. Each rule here needs a test that fails before the change, and one test may hold several; a rule that no test can hold says why.
 
 ## In the running app
 

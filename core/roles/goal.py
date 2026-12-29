@@ -1,8 +1,9 @@
 """What stands on top of every order, of a chat that the owner opens, and of what a shortened one is told (both: `view/words.py`): the goal of all the work, then the core
 values. The goal is `.work/goal.md`, which the first session writes and the coordinator keeps true; a heading `## Core values` in it
 holds the owner's own, which no update of the kit touches. The kit's are `values.md` beside this file, the one copy. Each is read at
-that moment. `kit spawn` and `kit pulls look` put it there, and for the tool `subagent` the guard does (`guard/starts.mjs`), with what
-`kit roles start` prints behind `MARK`."""
+that moment. A small reader gets no goal and only some lines of the kit's (`values` in roles.json, `only` here). `kit spawn` and
+`kit pulls look` put it there, and for the tool `subagent` the guard does (`guard/starts.mjs`), with what `kit roles start` prints
+behind `MARK`."""
 import json
 import re
 import sys
@@ -25,16 +26,17 @@ def text():
     return OWN.sub("", _file()).strip()
 
 
-def head(order="", line=False, then=ORDER):
-    """What goes above this order. `line`: the whole is sent as one argument of a command. `then`: what stands under it. The goal
-    gives way first. Values of the owner's own that no command can carry even without it are named with their file, else no order would go out."""
+def head(order="", line=False, then=ORDER, only=None):
+    """What goes above this order. `line`: the whole is sent as one argument of a command. `then`: what stands under it. `only`: how
+    each line of the kit's values begins that this role gets, and then it gets no goal. The goal gives way first. Values of the owner's own
+    that no command can carry even without it are named with their file, else no order would go out."""
     file = _file()
-    whole, below = OWN.sub("", file).strip(), f"{_values(file)}\n{then}"
+    whole, below = "" if only else OWN.sub("", file).strip(), f"{_values(file, only)}\n{then}"
     for what, text in ("the goal", whole), ("your own values", _own(file)):
         if len(text) > MOST:
             print(f"kit: {common.work() / 'goal.md'}: {what}: {len(text)} characters; each chat reads them at its start and after each shortening", file=sys.stderr)
     if line and _own(file) and _size(_above("", whole) + below + order) > LINE:
-        below = f"{_values('')}\n\n(The owner's own values are too long for this message. Read them first, whole: `## Core values` in {common.work() / 'goal.md'}. {RANK}.)\n{then}"
+        below = f"{_values('', only)}\n\n(The owner's own values are too long for this message. Read them first, whole: `## Core values` in {common.work() / 'goal.md'}. {RANK}.)\n{then}"
     goal = "" if whole in order else whole[:LINE]
     while goal and line and _size(_above(goal, whole) + below + order) > LINE:
         goal = goal[:len(goal) * 9 // 10]
@@ -63,12 +65,15 @@ def _own(file):
     return "\n".join(x["own"].strip("\r\n") for x in OWN.finditer(file)).strip()
 
 
-def _values(file):
+def _values(file, only=None):
     try:
         kits = (common.read(VALUES) or "").strip()
     except (common.Refused, OSError, ValueError):
         kits = ""
     kits = kits or f"(The core values that hold for every task cannot be read: {VALUES}. Say so to the owner.)"
+    some = [next((x for x in kits.splitlines() if x.startswith(start)), "") for start in only or ()]
+    if some and all(some):  # else a text that changed would take a line away in silence
+        kits = "\n\n".join(some)
     own = _own(file)
     return kits + (f"\n\nThe owner's own values. {RANK}:\n\n{own}" if own else "")
 

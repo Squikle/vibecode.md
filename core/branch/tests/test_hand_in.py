@@ -1,11 +1,10 @@
 """What stands around a hand-in: how far a job is, a skipped test, what runs beside the gate, a reviewer's mend, a word to all."""
 import os
-import subprocess
 import unittest
 from unittest import mock
 
 import common
-from branch import core_change, ready, shared
+from branch import ready, shared
 from plan import rows
 from scratch import REPORT, Working
 
@@ -23,98 +22,23 @@ class Reviewed(Working):
 
 
 class Mend(Reviewed):
-    def setUp(self):
-        super().setUp()
-        self.commit("before", {"core/x.py": "a = 1\n", "tests/test_x.py": "def test_x():\n    assert 1\n", ".kit/profile.py": "", "other.txt": "o\n"}, cwd=self.main)
-        self.head = self.built(files={"a/x.txt": "".join(f"line {n}\n" for n in range(40)), "a/b.bin": "a\0b", "tests/test_x.py": "def test_x():\n    assert 2\n",
-                                      ".kit/profile.py": "x = 1\n"})
+    def test_no_mend_goes_in_unread(self):
+        """Both ways in are shut for the reviewer too, before anything is written; its plain verdict counts as ever."""
+        head = self.built(files={"a/x.txt": "one\ntwo\n"})
         self.assertEqual(self.kit("ready", "a")[0], 0)
         self.put("a/r.md", "Good.\nLooked at: all\nNot looked at: nothing\n")
-
-    def patch(self, files, raw=None) -> str:
-        """As the reviewer makes one: in a clone at the head."""
-        clone = self.tree.parent / f"clone{len(list(self.tree.parent.glob('clone*')))}"
-        common.git("clone", "-q", "-s", "-n", self.tree, clone)
-        common.git("switch", "-q", "--detach", self.head, cwd=clone)
-        for name, text in files.items():
-            (clone / name).parent.mkdir(parents=True, exist_ok=True)
-            (clone / name).write_bytes(text.encode("utf-8"))
-        common.git("add", "-A", cwd=clone)
-        text = common.run(["git", "diff", "--cached", "--binary", "HEAD"], 60, cwd=clone).stdout
-        (path := self.work / "a/mend.patch").write_bytes((raw or (lambda x: x.encode("utf-8")))(text))
-        return str(path)
-
-    def judge(self, verdict="ready", *more):
-        return self.kit("review", "a", "--head", self.head, "--verdict", verdict, "--file", str(self.work / "a/r.md"), *more)
-
-    def small(self, n=1, word="mended") -> dict:
-        return {"a/x.txt": "".join(f"{word if x < n else 'line'} {x}\n" for x in range(40))}
-
-    def test_a_small_one(self):
-        """Whatever a shell makes of the file: with CRLF, in UTF-16."""
-        for name, raw in ("as git writes it", None), ("CRLF", lambda x: x.replace("\n", "\r\n").encode()), ("UTF-16", lambda x: x.replace("\n", "\r\n").encode("utf-16")):
-            with self.subTest(name):
-                self.setUp()
-                path = self.patch(self.small(10), raw)
-                with self.session("reviewer"):
-                    code, text = self.judge("ready", "--mend", path)
-                    new = self.at()
-                    self.assertEqual((code, f"MENDED a head={new[:12]}" in text), (0, True), text)
-                    rec, there = self.record("a/review-2.json"), self.record("a/ready.json")
-                    self.assertEqual((rec["head"], rec["verdict"], rec["mend"]), (new, "ready", {"of": self.head, "files": ["a/x.txt"]}))
-                    self.assertTrue(rec["base"])  # without it `kit merge` cannot tell since when a change of the core is known
-                    self.assertEqual((there["head"], there["round"], self.record("a/level.json")["head"]), (new, 1, new))
-                    self.assertIn("+mended 0", self.record("a/review-2.md"))
-                    kept = subprocess.run(["git", "cat-file", "blob", f"{new}:a/x.txt"], cwd=self.tree, capture_output=True, check=True).stdout
-                    self.assertEqual(kept, self.small(10)["a/x.txt"].encode())  # git may check it out with CRLF
-                    self.assertEqual((shared.dirty(self.wt / "a"), (self.wt / "a/a/x.txt").read_bytes().splitlines()[0]), ([], b"mended 0"))
-                    self.assertEqual(common.git("rev-parse", "HEAD~1", cwd=self.wt / "a"), self.head)
-                    self.assertIn("was mended once", self.kit("mend", "a", path)[1])
-                self.until(lambda: (self.record("a/gate.json") or {}).get("head") == new and self.record("a/gate.json")["exit"] == 0, 90)
-                self.assertEqual(self.state(), "mergeable")
-
-    def test_what_is_refused(self):
-        """Nothing in the lane or the records has moved after it."""
-        good = self.patch(self.small())
-
-        def said(path, verdict="ready", who="reviewer"):
-            with self.session(who):
-                if verdict:
-                    self.judge(verdict)
-                files = sorted((self.work / "a").glob("review-*"))
-                code, text = self.kit("mend", "a", path)
-                self.assertEqual((code != 0, self.at(), sorted((self.work / "a").glob("review-*")), shared.dirty(self.wt / "a")),
-                                 (True, self.head, files, []), text)
-            return text
-        self.assertIn("no verdict of yours", said(good, None))
-        self.assertIn("asks for changes", said(good, "changes"))
-        with self.session("builder"):
-            self.judge()  # by somebody else
-        self.assertIn("no verdict of yours", said(good, None))
-        self.assertIn("for the reviewer of a", said(good, None, "builder"))
-        for name, files, word in [
-                ("too much", self.small(11), "changes 22 lines, a mend at most 20"),
-                ("a test", {"tests/test_x.py": "def test_x():\n    assert 3\n"}, "a test or a guard: tests/test_x.py"),
-                ("a guard", {".kit/profile.py": "x = 2\n"}, "a test or a guard"),
-                ("a file of others", {"other.txt": "p\n"}, "a does not change other.txt"),
-                ("a new file", {"a/new.txt": "p\n"}, "lines of text files that are there"),
-                ("no text", {"a/b.bin": "a\0c"}, "lines of text files that are there")]:
-            with self.subTest(name):
-                self.assertIn(word, said(self.patch(files)))
-        # where vibecode itself is built nobody would read it: a line in `core/` can answer for the lock on the core
-        for name in "core/view/now.py", "skills/x/SKILL.md", "UPDATE.md":
-            with self.subTest(name):
-                self.head = self.commit("theirs", {name: "one\ntwo\n"}, cwd=self.wt / "a")
-                self.assertEqual(self.kit("ready", "a")[0], 0)
-                with self.session("reviewer"):
-                    self.assertEqual(self.judge()[0], 0)
-                with mock.patch.object(core_change, "on_vibecode", return_value=True):
-                    self.assertIn(f"on vibecode itself its builder makes the change: {name}", said(self.patch({name: "one\nthree\n"}), None))
-        (path := self.work / "a/odd.patch").write_text("--- a/a/x.txt\n+++ b/a/x.txt\n@@ -1 +1 @@\n-never there\n+x\n", encoding="utf-8")
-        self.assertIn("does not fit", said(str(path)))
-        (self.wt / "a/a/x.txt").write_text("the builder goes on", encoding="utf-8")
+        self.put("a/mend.patch", "--- a/a/x.txt\n+++ b/a/x.txt\n@@ -1,2 +1,2 @@\n-one\n+mended\n two\n")
+        verdict, patch = ["review", "a", "--head", head, "--verdict", "ready", "--file", str(self.work / "a/r.md")], str(self.work / "a/mend.patch")
+        there = lambda: (self.at(), sorted(x.name for x in (self.work / "a").glob("review-*")), shared.dirty(self.wt / "a"))
+        before = there()
         with self.session("reviewer"):
-            self.assertIn("not committed", self.kit("mend", "a", good)[1])
+            self.assertEqual(self.kit(*verdict, "--mend", patch), (1, "gate: no mend goes in unread; fix: name it in the review"))
+            self.assertEqual(there(), before)
+            self.assertEqual(self.kit(*verdict)[0], 0)
+            judged = there()
+            self.assertNotEqual(judged, before)
+            self.assertEqual(self.kit("mend", "a", patch), (1, "gate: no mend goes in unread; fix: name it in the review"))
+        self.assertEqual(there(), judged)
 
 
 class HandIn(Reviewed):

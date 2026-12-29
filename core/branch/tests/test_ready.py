@@ -474,8 +474,7 @@ class Review(Working):
         self.assertIn('no line "Not looked at:"', say()[1])
         brief = (common.HERE / "roles/briefs/reviewer.md").read_text(encoding="utf-8")
         self.assertTrue("`Looked at:" in brief and "`Not looked at:" in brief)
-        self.assertRegex(" ".join(brief.split()), r"`core/guard/`, or `wall\(\)` in the engine:\*\* [^|]*start `security` first [^|]*"
-                                                  r"Its `stop`, or no report [^|.]*, is a must fix of yours\.")  # nothing else holds a hole that was found
+        self.assertRegex(" ".join(brief.split()), r"`security` .*`core/guard/`, or `wall\(\)` .*`Result: \.work/<batch>/security\.md`.* `stop`,[^.]* must fix")  # nothing else holds a hole that was found
         self.assertEqual(self.record("a/review-1.json"), None)
         one = "one\n- **Looked at:** `a/x.txt`; its\n  test\n- **Not looked at:** the page: no browser here; password: hunter2x9;gnu77\n- a finding"
         common.write(file, one)

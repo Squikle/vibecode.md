@@ -675,7 +675,7 @@ class Agents(World):
     def test_what_each_role_may_do(self):
         roles = {"builder": {"may_spawn": ["reader", "expert"], "deny": ["question", {"shell": "npm ci", "why": "x"}], "text": "Build."},
                  "reviewer": {"edit": [".work/**"], "color": "#ff6b6b"}, "reader": {"edit": []},
-                 "expert": {"edit": [".work/**"], "chat": True}}
+                 "expert": {"edit": [".work/**"], "chat": True}, "seeker": {"edit": [".work/research/**"], "deny": ["shell"]}}
         os.chdir(self.lane)
         self.assertEqual(engine.write_agents(roles), [f".opencode/agents/{name}.md" for name in roles])
         rules = {}
@@ -703,7 +703,9 @@ class Agents(World):
                 ("reviewer", "subagent", "reader", "deny"), ("builder", "edit", "/p/x/.vibecode/jobs/b1", "deny"),
                 ("builder", "edit", "/p/x/.vibecode/jobs/b1/a.py", "allow"), ("reviewer", "edit", "/p/x/.vibecode/jobs/b1", "deny"),
                 ("reviewer", "edit", ".work/b1/r.md", "allow"), ("reviewer", "edit", "/p/x/.work/b1/r.md", "allow"),
-                ("reviewer", "edit", "a.py", "deny"), ("reader", "edit", ".work/a", "deny")):
+                ("reviewer", "edit", "a.py", "deny"), ("reader", "edit", ".work/a", "deny"),
+                ("seeker", "edit", ".work/research/x.md", "allow"), ("seeker", "edit", "/p/x/.vibecode/.work/research/x.md", "allow"), ("seeker", "shell", "git status", "deny"),
+                *(("seeker", "edit", x, "deny") for x in (".work/goal.md", "/p/x/.vibecode/.work/goal.md", ".work/b1/brief.md", "/p/x/.work/b1/brief.md", "research/x.md", "docs/x.md"))):
             with self.subTest(role=role, action=action, resource=resource):
                 fits = [r["effect"] for r in rules[role] if fnmatch.fnmatchcase(action, r["action"])
                         and fnmatch.fnmatchcase(resource, r["resource"])]

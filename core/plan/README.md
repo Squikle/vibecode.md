@@ -25,9 +25,9 @@
 | `kit plan list [--ready] [--all]` | the rows in order, each `READY` or with the reason why not; the first 40 without `--all` |
 | `kit plan add <id> "<title>" [--spec] [--words "<theirs>"] [--pass <pass>] [--status <s>] [--waits "<ids>"] [--same "<ids>"] [--top / --after / --before] [--set <column>=<text>]` | a new row, at the end unless you say where. `--spec` makes its file, with their words in it |
 | `kit plan word "<words>" --rows <ids> --top / --after <id> / --before <id> / --hold / --drop` | moves, holds or drops rows by the owner's word and keeps their message. Also `--needs "<role>: <what>"` (held for somebody), `--status "<text>"` (`--status ready` lifts a hold), `--dry-run` |
-| `kit plan word "<why>" --by coordinator ...` | the coordinator's own move. Refused when it would stand against the owner's word |
+| `kit plan word "<why>" --by coordinator ...` | the coordinator's own move. Refused when it would stand against the owner's word, and when it would open or drop a row whose status begins with `held` and names the owner: that takes their words |
 | `kit plan next` | the first row that may start, and why each one before it may not |
-| `kit plan done <id>` | the row leaves the table, its spec goes to `specs/done/`. A merge does the same by `rows.landed` |
+| `kit plan done <id>` | the row leaves the table, its spec goes to `specs/done/`. A merge does the same by `rows.landed`. Refused for a row on hold for the owner, as a drop is |
 | `kit plan check [--days <n>]` | `WRONG`: exit 1. `LOOK`: worth a look |
 | `kit plan pass <pass> --rows <ids>` | puts rows that are there into a planning pass; in the status of one that still needs grooming these two words become `ready`, and the rest of it stays |
 | `kit plan pass <pass> --more "<why>"` | one more review of it than the usual two; the reason stays in its `pass.md` |

@@ -12,6 +12,8 @@ from view import ask
 
 
 def review(a) -> int:
+    if a.mend:  # before the review is written
+        common.refuse(*mend.SHUT)
     b = shared.need(a.id)
     if b["below"] in ("queued", "merged", "closed"):
         common.refuse(f"{a.id} is {b['below']}", f"kit batch {a.id}")

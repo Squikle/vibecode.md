@@ -58,7 +58,7 @@ def wrong_calls(span):
             if not known and not (CORE / part / f"{words[0]}.md").is_file():
                 yield f"kit {name} {words[0]}"
         for flag in re.findall(r"(?<![\w-])--[a-z][\w-]*", rest):
-            if flag not in code:
+            if flag not in code and not (flag == "--help" and "argparse.ArgumentParser" in code):  # it answers that one itself
                 yield f"kit {name} {flag}"
 
 
@@ -96,7 +96,7 @@ class Names(unittest.TestCase):
 
     def test_a_name_that_is_not_there_is_seen(self):
         at = CORE / "guide/x.md"
-        for text, want in (("Say `kit wombat`.", ["kit wombat"]), ("`kit ask wombat 3`", ["kit ask wombat"]), ("`kit merge a --wombat`", ["kit merge --wombat"]),
+        for text, want in (("Say `kit wombat`.", ["kit wombat"]), ("`kit ask wombat 3`", ["kit ask wombat"]), ("`kit merge a --wombat`", ["kit merge --wombat"]), ("`kit start --help`", []),
                            ("```sh\ncd x; kit wombat\n```", ["kit wombat"]), ("one\n`wombat.mjs`", ["wombat.mjs"]), ("`core/wombat/x.md`", ["core/wombat/x.md"]),
                            ("`branch/wombat.json`", ["branch/wombat.json"]), ("`../wombat`", ["../wombat"]),
                            ("`kit spawn reviewer a`, `kit ask done 3 --words \"x\"`, `merge.py`, `docs/wombat.md`, `src/wombat.py/x`", [])):

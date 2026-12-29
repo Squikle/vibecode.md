@@ -219,7 +219,7 @@ class Owner(Project):
 
     def test_a_model_for_a_role(self):
         """Whatever the owner says of it, up or down, is what the next session of that role runs on; `--drop` ends it."""
-        self.world(models={m["id"]: {"input": m["input"], "efforts": ["low", "high", "default"] if m["rank"] > 1 else ["low", "default"]} for m in roles.models(self.main).values()})
+        self.world(models={m["id"]: {"input": m["input"], "efforts": ["low", "medium", "high", "default"] if m["rank"] > 1 else ["low", "default"]} for m in roles.models(self.main).values()})
         self.kit("roles", "gen")
         self.commit()
 

@@ -269,6 +269,9 @@ def done(name, top=None):
         common.refuse(f"a job left `{name}` out, and the owner has said neither yes nor no to it", f"{missing.HOW}. Built since: the report of the job that did it says Covers: {name}")
     top = common.desk(top)
     with docs.hold(top):
+        if word.shut([name], top):
+            common.refuse(f"`{name}` is on hold for the owner's yes, and that opens on their words alone; nothing changed",
+                          f"ask them and name it; then kit plan word \"<their words>\" --rows {name} --status ready, and this again")
         files, moves = _leaves(top, name)
         spec = docs.where("specs", "done", f"{name}.md", top=top)
         if files and not spec.is_file() and spec not in [new for _, new in moves] and name not in log.left(top):  # then only this line shows it
@@ -356,6 +359,6 @@ def _refuse_known(name, found, book):
 
 def _spec(name, title, found, status, waits, same):
     quote = (f"The owner, {found['at'][:10]}: \"{' '.join(found['text'].split())}\"" if found
-             else "The owner's words, quoted and dated. Why it matters to them.")
+             else "The owner's words and nothing else, quoted, each with its date and the number of its message.")
     fill = {"title": title, "id": name, "status": status, "waits": waits or "nothing that is open", "same": same or "none", "words": quote}
     return re.sub(r"\{(\w+)\}", lambda m: fill.get(m[1], m[0]), docs.form("spec.md"))

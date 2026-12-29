@@ -34,7 +34,7 @@ def main(argv: list[str]) -> int:
     if a.command == "backup":
         return backup.backup()
     if a.command == "send":
-        return send.send(a.told)
+        return send.send(a.told, a.words)
     return batch(a.id)
 
 
@@ -64,8 +64,8 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--head", required=True, metavar="SHA")
     p.add_argument("--verdict", required=True, choices=("ready", "changes"))
     p.add_argument("--file", required=True)
-    p.add_argument("--mend", metavar="PATCH", help="with ready: kit mend of this patch at once, before a merge takes the commit")
-    command("mend").add_argument("patch", help="the reviewer's own small corrections, as git diff prints them")
+    p.add_argument("--mend", metavar="PATCH", help="shut: no mend goes in unread; name it in the review")
+    command("mend").add_argument("patch", help="shut: no mend goes in unread; the reviewer names it in the review")
     p = sub.add_parser("say", allow_abbrev=False)
     p.add_argument("to", help="another agent: its role, its job or the id of its chat, as far as it names one")
     p.add_argument("text")
@@ -77,7 +77,8 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("pull", allow_abbrev=False)
     sub.add_parser("backup", allow_abbrev=False)
     p = sub.add_parser("send", allow_abbrev=False)
-    p.add_argument("--told", action="store_true", help="the owner knows which commits go along that have no review on record here")
+    p.add_argument("--told", action="store_true", help="the owner knows which commits go along that have no review on record here, and said yes to it: with --words")
+    p.add_argument("--words", metavar="THEIRS", help="with --told: that yes, letter by letter")
     p = command("drop", nargs="?")
     p.add_argument("--lock", nargs="+", metavar="NAME", help="no batch: lock files of git's that stand for good, as kit merge and kit pull name them")
     p.add_argument("--keep-branch", metavar="WHY", help="ends a batch that is not merged")

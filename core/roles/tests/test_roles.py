@@ -3,6 +3,7 @@ import contextlib
 import fnmatch
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -52,8 +53,8 @@ WRONG = [  # (what a project adds, what the refusal says)
     ({"reviewer": {"unless_level": ["full"]}}, "cannot set unless_level"),
     ({"builder": {"edit": ["src/**"]}}, 'take a tool from it with "deny"'),
     *[({"security": {**NEW, **more}}, "give yours another name") for more in ({}, {"when": "a login is touched", "gives": "a list"})],  # a role of its own from before the kit had one of that name
-    ({"judge": {**NEW, "edit": [".work/**", "src/**"]}}, 'both or none'),
-    ({"judge": {"model": "sonnet-5.6", "effort": "high"}}, 'both or none'),
+    ({"judge": {**NEW, "edit": [".work/**", "src/**"]}}, 'is a list, of ".work/**"'),
+    ({"judge": {"model": "sonnet-5.6", "effort": "high"}}, 'is a list, of ".work/**"'),
     ({"judge": {"edit": []}}, "judge: "),
     ({"judge": {"model": "sonnet-5.6", "edit": []}}, "needs 'effort'"),
     ({"builder": {"denny": [BAN]}}, "no key 'denny'"),
@@ -232,7 +233,7 @@ class Files(Project):
 
     def setUp(self):
         super().setUp()
-        live = {m["id"]: {"input": m["input"], "efforts": ["high", "low"]} for m in common.read(CORE / "roles/models.json")["models"].values()}
+        live = {m["id"]: {"input": m["input"], "efforts": ["high", "low", "medium"]} for m in common.read(CORE / "roles/models.json")["models"].values()}
         self.world(models=live)
 
     def files(self, at=None):
@@ -307,6 +308,7 @@ class Files(Project):
         self.assertEqual(len(list(kept.iterdir())), 2)
 
     def test_a_projects_briefs(self):
+        kits = common.read(CORE / "roles/roles.json")["roles"]
         self.kit_json(roles={"reader": READ})
         self.assertIn("no brief reader.md", self.kit("roles", "gen")[2])
         self.put(".kit/briefs/reader.md", "You read. Привет\r\n")
@@ -325,9 +327,12 @@ class Files(Project):
         self.assertNotIn("## Your cheap reader", text["reader.json"] + text["helper.json"])  # they may start none
         self.assertEqual([name for name in text if "# The mistakes" in text[name] or (CORE / "design/mistakes.md").read_text(encoding="utf-8")[:60] in text[name]], ["designer.json"])
         shared = text["reader.json"].split("You edit no file.\n\n")[1]
+        parts = re.findall(r"(?m)^### (.+)$", shared)
+        self.assertEqual(sorted({part for x in kits.values() for part in x.get("shared", [])} - set(parts)), [])
+        for name, x in text.items():
+            took = kits.get(name[:-5], {}).get("shared", parts)  # all of them where the table names none, as for a project's own role
+            self.assertEqual({part: len(re.findall(rf"(?m)^### {re.escape(part)}$", x)) for part in parts}, {part: int(part in took) for part in parts}, name)
         self.assertEqual([name for name, x in text.items() if not x.endswith(shared)], ["helper.json"])
-        for part, there in (("The same for every role", True), ("The shell", True), ("Never, whatever a task says", True), ("Asking the owner", False), ("While you work", False)):
-            self.assertEqual((f"# {part}" in text["helper.json"], f"# {part}" in shared), (there, True), part)
         self.assertNotIn("{kit}", shared)
         self.kit_json()
         (self.main / ".kit/briefs/reader.md").unlink()
@@ -338,8 +343,8 @@ class Files(Project):
                 self.kit("roles", "gen")
                 code, _, err = self.kit("roles", "check")
                 self.assertEqual((code, long in err), (0, bool(want)), err)
-        with self.kits_own("briefs/shared.md", "## The same\n\n### The shells\nx"):
-            self.assertIn("shared.md has no part \"The shell\", which the prompt of helper takes in", self.kit("roles", "gen")[2])
+        with self.kits_own("briefs/shared.md", (CORE / "roles/briefs/shared.md").read_text(encoding="utf-8").replace("### The shell\n", "### The shells\n")):
+            self.assertRegex(self.kit("roles", "gen")[2], r'shared\.md has no part "The shell", which the prompt of [a-z-]+ takes in')
         for file in ("briefs/reviewer.md", "briefs/helper-use.md"):  # the kit's own part
             with self.subTest(file=file), self.kits_own(file, "x" * 24000):
                 self.kit("roles", "gen")
@@ -404,7 +409,7 @@ class Files(Project):
         live = self.world()["models"]
         opus, haiku = (common.read(CORE / "roles/models.json")["models"][x]["id"] for x in ("opus-5.6", "haiku-5.5"))
         plain = {**live, haiku: {**live[haiku], "efforts": ["default", "low"]}}
-        typo = ("coordinator: opus-5.6 has no effort 'hihg', only high, low",
+        typo = ("coordinator: opus-5.6 has no effort 'hihg', only high, low, medium",
                 'in .kit/kit.json: "roles": {"coordinator": {"effort": "<one of them>"}}, then kit roles gen')
         for own, models, wrong, unseen in (
                 ({"coordinator": {"effort": "hihg"}}, live, typo, None),
@@ -453,7 +458,7 @@ class Files(Project):
                     self.assertEqual(self.kit("roles", "gen")[0], 0)
                     files = lambda: {x.stem: x.read_bytes() for x in (self.main / f".{engine}/agents").iterdir()}
                     made = files()
-                    said = {name: [x.strip(" ,") for x in text.decode("utf-8").splitlines() if x.lstrip(' "').startswith(("model", "effort"))]
+                    said = {name: [x.strip(" ,") for x in text.decode("utf-8").splitlines() if x.lstrip(' "').startswith(("model:", 'model"', "effort:", 'effort"'))]
                             for name, text in made.items()}
                     now = {**ids, **{name: one["id"] for name, one in more.get("models", {}).items()}}
                     self.assertEqual(said, {**{name: [line % (now[kits[name]["model"]], kits[name]["effort"])] for name in MADE},

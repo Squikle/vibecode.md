@@ -378,7 +378,7 @@ class Spawn(Project):
         self.put(".work/goal.md", "The lane's own.", self.lane)
         os.chdir(self.lane)  # called there, it is the project's goal all the same
         goal, above = "The kettle is light.\nAnyone can mend it.", "The goal that all work here serves:\n\n{}\n\n"
-        self.assertEqual(re.findall(r"(?m)^(\d+)\. \*\*.+?\*\* .+$", VALUES), [str(n) for n in range(1, 11)], "each of the values")
+        self.assertEqual(re.findall(r"(?m)^(\d+)\. \*\*.+?\*\* .+$", VALUES), [str(n) for n in range(1, 12)], "each of the values")
         for text, note in ((goal + "\n", "Begin"), (goal.replace("light", "red"), "Go on"), ("  \n", "No goal"), (goal, f"It says it: {goal}")):
             self.put(".work/goal.md", text)
             self.assertEqual(self.kit("spawn", "builder", "b1", "--note", note)[0], 0)

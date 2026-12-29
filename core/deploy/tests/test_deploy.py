@@ -83,7 +83,8 @@ class Links(unittest.TestCase):
     def test_every_link_leads_somewhere_in_a_projects_copy(self):  # the copy is `core/` without its tests
         dead = []
         for page in (p for p in CORE.rglob("*.md") if "tests" not in p.relative_to(CORE).parts):
-            for path, head in re.findall(r"\]\((?!https?:)([^)#\s]*)(?:#([^)\s]*))?\)", page.read_text(encoding="utf-8")):
+            text = re.sub(r"`[^`\n]*`", "", page.read_text(encoding="utf-8"))  # a link in code is an example
+            for path, head in re.findall(r"\]\((?!https?:)([^)#\s]*)(?:#([^)\s]*))?\)", text):
                 to = (page.parent / path).resolve() if path else page
                 there = to.is_relative_to(CORE) and to.exists() and "tests" not in to.relative_to(CORE).parts
                 heads = re.findall(r"^#+ (.+)$", to.read_text(encoding="utf-8"), re.M) if there and head else []
