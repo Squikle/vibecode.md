@@ -110,6 +110,8 @@ def _ours(top, dry, after):
     if dry and not look.hidden(top):
         box = Path(after.enter_context(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))).resolve() / top.name
         after.callback(os.chdir, top)
+        common.FOR = top
+        after.callback(setattr, common, "FOR", None)
         common.git("init", "-q", "-b", "main", box, cwd=top)
         return _made(box, top)
     if not dry:

@@ -631,6 +631,7 @@ def _provider(role):
 
 
 def _no_list():
+    common.engine().refuse_from_temp()
     common.refuse("OpenCode gives no list of its models, so nobody can say where the code of a role would go",
                   "open OpenCode in this folder, wait until /models shows them, then run this again")
 

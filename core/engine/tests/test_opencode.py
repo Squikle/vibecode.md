@@ -1,6 +1,7 @@
 """opencode.py over a small database and a stub `opencode`. What the real one does with it: by_hand.py."""
 import base64
 import contextlib
+import ctypes
 import fnmatch
 import http.server
 import inspect
@@ -10,6 +11,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -18,7 +20,9 @@ from urllib.parse import parse_qs, urlsplit
 
 import common
 import selftest
+from deploy import older
 from engine import fake, opencode as engine
+from restart import tool
 from roles import roles as table
 from scratch import Project, git
 
@@ -37,6 +41,7 @@ print(out if isinstance(out, str) else json.dumps(out))
 sys.exit(code)
 '''
 NOW = int(time.time()) * 1000
+TEMP_NAMES = "TMPDIR", "TEMP", "TMP"
 WAITS = engine.GUARDS_S  # as it is outside of a test
 MIN = 60_000
 
@@ -670,6 +675,92 @@ class Server(World):
         self.named(url=self.url.replace("127.0.0.1", "0.0.0.0"))  # it listens on every address of this one
         self.assertEqual((engine._api("GET", "/a"), len(self.got)), ({}, 1))
 
+    def temp_folder(self):
+        """One with a copy of a project in it; the home, and the server that it names, lie elsewhere."""
+        self.temp, self.other = self.home.with_name("the temp folder"), self.home.with_name("other")
+        for at in self.temp / "a copy", self.other / "a project":
+            self.repository(at)
+        patch = mock.patch.dict(os.environ, dict.fromkeys(TEMP_NAMES, str(self.other / "none")))
+        patch.start(), self.addCleanup(patch.stop)
+
+    def repository(self, at):
+        at.mkdir(parents=True)
+        git(at, "init", "-q", "-b", "main")
+
+    def named_otherwise(self):
+        """{how: the temp folder by another name}, those that this disk knows."""
+        link = self.home.with_name("link")
+        out = {"as it is": self.temp, "over a link": link, "in capitals": self.temp.with_name(self.temp.name.upper())}
+        if common.WIN:
+            import _winapi
+            _winapi.CreateJunction(str(self.temp), str(link))
+            short = ctypes.create_unicode_buffer(500)
+            ctypes.windll.kernel32.GetShortPathNameW(str(self.temp), short, 500)
+            out["by its short name"] = Path(short.value)
+        else:
+            link.symlink_to(self.temp)
+        return {how: at for how, at in out.items() if at.is_dir()}
+
+    def test_a_project_in_the_temp_folder_reaches_no_server_outside_it(self):
+        self.temp_folder()
+        names = self.named_otherwise()
+        rows = [(f"{name}, {how}", {name: str(at)}, self.temp / "a copy") for name in TEMP_NAMES for how, at in names.items()]
+        rows += [(f"the project, {how}", {"TEMP": str(self.temp)}, at / "a copy") for how, at in names.items()]
+        self.repository(self.temp / "hidden/.vibecode")
+        git(self.main, "worktree", "add", "-q", "--detach", str(self.temp / "worktree"))
+        (self.temp / "no repository").mkdir()
+        rows += [(name, {"TEMP": str(self.temp)}, self.temp / name) for name in ("hidden", "worktree", "no repository")]
+        if common.WIN:  # a child was given another `TEMP`
+            self.repository(self.other / "Temp/a copy")
+            rows.append(("the system's own", {"LOCALAPPDATA": str(self.other)}, self.other / "Temp/a copy"))
+        else:
+            systems = [at for at in ("/tmp", "/var/tmp") if Path(at).resolve() not in self.file.resolve().parents]  # the made-up home may lie in one of them
+            self.assertTrue(systems)
+            for at in systems:
+                box = Path(tempfile.mkdtemp(dir=at))
+                self.addCleanup(shutil.rmtree, box, ignore_errors=True)
+                self.repository(box / "a copy")
+                rows.append((f"the system's own, {at}", {}, box / "a copy"))
+        asks = {"a question": lambda: engine._api("GET", "/a"), "a message": lambda: engine._api("POST", "/a", {}), "does it run": engine.runs,
+                "its state": tool.server, "a start": tool.start, "a restart": tool.restart}
+        for runs in True, False:
+            self.named() if runs else self.file.unlink()
+            for name, env, project in rows:
+                os.chdir(project)
+                for ask, act in asks.items():
+                    with self.subTest(name, runs=runs, ask=ask), mock.patch.dict(os.environ, env), mock.patch.object(engine, "_exe", return_value=[sys.executable, "-c", ""]) as program:
+                        self.got.clear()
+                        said = "nothing refused it"
+                        try:
+                            act()
+                        except common.Refused as e:
+                            said = str(e)
+                        self.assertEqual((self.got, program.called), ([], False))
+                        if (ask, runs) != ("a start", True):  # `tool.start` starts none beside one that lives
+                            self.assertRegex(said, '^gate: .* lies in the temp folder.*; fix: .*"engine": "fake"')
+
+    def test_who_misses_the_list_of_models_there_says_the_true_reason(self):
+        self.temp_folder()
+        os.chdir(self.temp / "a copy")
+        reason = "gate: .* lies in the temp folder.*; fix: "
+        with mock.patch.dict(os.environ, {"TEMP": str(self.temp)}):
+            self.assertRegex(table.faults({"builder": {"model": "opus-5.6", "effort": "high"}}, table._kit("models"))[1][0], "^models not checked: " + reason)
+            self.assertRaisesRegex(common.Refused, "^" + reason, older._no_list)
+        self.answers(**{"GET /api/model": [1, "no server"]})
+        os.chdir(self.other / "a project")
+        self.assertRaisesRegex(common.Refused, "gives no list of its models", older._no_list)
+
+    def test_who_goes_on_reaching_it(self):
+        self.temp_folder()
+        for name, project, state, dry in (("a project elsewhere", self.other / "a project", self.home / "state", None), ("the home is made up too", self.temp / "a copy", self.temp / "state", None),
+                                          ("a dry run for a project elsewhere", self.temp / "a copy", self.home / "state", self.other / "a project")):
+            with self.subTest(name), mock.patch.dict(os.environ, {"TEMP": str(self.temp), "XDG_STATE_HOME": str(state)}), mock.patch.object(common, "FOR", dry):
+                self.got.clear()
+                self.file = state / "opencode/service.json"
+                self.named()
+                os.chdir(project)
+                self.assertEqual((engine._api("GET", "/a"), engine.runs(), len(self.got)), ({}, True, 1))
+
 
 class Agents(World):
     def test_what_each_role_may_do(self):
@@ -1037,7 +1128,7 @@ class Agents(World):
 
     def test_the_fake_offers_the_same_functions(self):
         for name in ("sessions", "messages", "waits", "session_id", "who", "start", "send", "close", "write_agents", "owner_said", "commands",
-                     "models", "depth", "deepen", "guards", "timer", "timer_off", "older_jobs", "timers", "timer_turn", "chat_times", "spend", "foreign_agents", "check", "unasked"):
+                     "models", "depth", "deepen", "guards", "timer", "timer_off", "older_jobs", "timers", "timer_turn", "chat_times", "spend", "foreign_agents", "check", "unasked", "refuse_from_temp"):
             with self.subTest(name=name):
                 self.assertEqual(inspect.signature(getattr(engine, name)), inspect.signature(getattr(fake, name)))
         self.assertEqual(engine.session_id("builder", "b1"), fake.session_id("builder", "b1"))

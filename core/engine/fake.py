@@ -174,6 +174,10 @@ def commands():
     return _load().get("commands", {})
 
 
+def refuse_from_temp():
+    """It has no server that the owner works in."""
+
+
 def models():
     """`lists`: what the first calls get, one each."""
     with common.lock("fake"):

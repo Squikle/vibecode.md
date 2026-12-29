@@ -454,13 +454,21 @@ def settled(fits):
     return live
 
 
+def _no_list():
+    try:
+        common.engine().refuse_from_temp()
+    except common.Refused as why:
+        return str(why)
+    return "the coding tool gives no list of them"
+
+
 def faults(roles, known, more=()):
     """What the coding tool's own list says against the models and efforts of these roles, and against the models `more`:
     ([(what, the fix, does a session with it fail)], [what could not be looked at])."""
     names = sorted({role["model"] for role in roles.values()} | {*more})
     live = settled(lambda live: not _against(roles, known, names, live))
     if live is None:
-        return [], ["models not checked: the coding tool gives no list of them"]
+        return [], [f"models not checked: {_no_list()}"]
     mute = [name for name in names if (one := live.get(known[name]["id"])) and one.get("efforts") is None]
     return _against(roles, known, names, live), [f"efforts of {', '.join(mute)} not checked: the coding tool does not list them"] * bool(mute)
 

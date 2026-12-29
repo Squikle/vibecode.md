@@ -93,6 +93,16 @@ class Links(unittest.TestCase):
         self.assertEqual(dead, [])
 
 
+def made_up(box):
+    """The environment of a computer of its own in `box`, however this test was started: a home, and beside it, not around it, the temp folder. No program there
+    finds the OpenCode that the user works in."""
+    for name in "home", "temp":
+        (box / name).mkdir()
+    put(box / "home/.gitconfig", "[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n")
+    return {**{k: v for k, v in os.environ.items() if not k.upper().startswith("XDG_")}, "HOME": str(box / "home"), "USERPROFILE": str(box / "home"),
+            **dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(box / "temp"))}
+
+
 # what the older kit's template wrote into each project: no update may stop at it, or ask
 OLD = '{"instructions": [".opencode/owner-profile.md"], "agent": {"general": {"permission": {"skill": {"*": "deny"}}}}, "experimental": {"subagent_depth": 2}}'
 
@@ -240,7 +250,9 @@ sys.exit(kit.main(["deploy", {str(self.main)!r}]))"""
 
     def test_what_the_coding_tool_hears_of_a_project_with_its_own_settings(self):
         """The whole kit and its real engine, with a stand-in for OpenCode: a call that names the project's folder starts what the project
-        brings, so none does before our own settings deny that, and none at all while the project's settings ask. Nobody is at a keyboard."""
+        brings, so none does before our own settings deny that, and none at all while the project's settings ask. Nobody is at a keyboard.
+        A dry run asks for the models too, though it works in the temp folder."""
+        env = made_up(self.kit.parent)
         for path in git(CORE, "ls-files", "--", ".").splitlines():
             if "/tests/" not in path:
                 put(self.kit / "core" / path, (CORE / path).read_bytes().decode("utf-8"))
@@ -259,13 +271,15 @@ sys.exit(kit.main(["deploy", {str(self.main)!r}]))"""
                 put(top / "opencode.json", json.dumps(says))
                 put(top / ".opencode/plugins/theirs.js", "")
                 commit(top)
-                log.unlink(missing_ok=True)
-                done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(self.kit / "core/kit.py"), "deploy", str(top)], cwd=self.kit.parent,
-                                      capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
-                heard = [line.split(" ", 1) for line in log.read_text(encoding="utf-8").splitlines()]
+                heard = []
+                for dry in [[]] if asks else [["--dry-run"], []]:
+                    log.unlink(missing_ok=True)
+                    done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(self.kit / "core/kit.py"), "deploy", str(top), *dry], cwd=self.kit.parent,
+                                          capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, env=env)
+                    self.assertTrue(log.is_file(), f"{dry}: the coding tool heard nothing. {done.stderr}")
+                    heard += [line.split(" ", 1) for line in log.read_text(encoding="utf-8").splitlines()]
                 inside = [ours for ours, at in heard if top in (Path(at), *Path(at).parents)]
                 self.assertEqual((done.returncode, (top / ".vibecode/tools/kit/manifest.json").is_file()), (0, True), done.stderr)
-                self.assertTrue(heard)
                 self.assertEqual(({*inside}, "types `vibecode` in" in done.stderr.splitlines()[-1]), (set() if asks else {"True"}, asks), done.stderr)
 
     def test_an_empty_repository_gets_its_first_commit(self):

@@ -226,17 +226,17 @@ ALLOWED = {
     "core/deploy/back.py": 2,  # Windows' limit for a command line, kept to everywhere; a format of git log that reads like `%NAME%`
     "core/deploy/deploy.py": 1,  # the Windows store's `python` that only opens the store
     "core/deploy/remove.py": 2,  # the way out of a stopped merge, as a line for PowerShell and one for sh; only Windows keeps a file that is open
-    "core/deploy/tests/test_deploy.py": 15,  # set-up and cases for one system, beside the others'; +1: a scratch home, `USERPROFILE` beside `HOME`
+    "core/deploy/tests/test_deploy.py": 16,  # set-up and cases for one system, beside the others'; +2: a scratch home, `USERPROFILE` beside `HOME`
     "core/deploy/tests/test_move.py": 9,  # the printed commands, typed into the shell of each system; `USERPROFILE` beside `HOME`; a file held open, which only Windows refuses to remove
-    "core/engine/README.md": 2,  # why the `.cmd` of OpenCode is passed by on Windows; a command to type
-    "core/engine/opencode.py": 8,  # Windows: the program itself instead of its `.cmd`, which breaks a message; +1: the timer's line where Python's path needs quotes, which PowerShell alone can start
+    "core/engine/README.md": 3,  # why the `.cmd` of OpenCode is passed by on Windows; a command to type; +1: the short names of folders there
+    "core/engine/opencode.py": 10,  # Windows: the program itself instead of its `.cmd`, which breaks a message; +1: the timer's line where Python's path needs quotes, which PowerShell alone can start; +2: where each system keeps its temp folder
     "core/engine/tests/by_hand.py": 1,  # set-up and cases for one system, beside the others'
     "core/engine/tests/by_hand_own.py": 2,  # the command to type; a home folder has another name on Windows
     "core/engine/tests/scratch.py": 3,  # the names a fetched program may see, and clean-up where a folder in use stays
     "core/engine/tests/update_check.py": 1,  # the command to type, in its own words
     "core/engine/tests/test_common.py": 8,  # set-up and cases for one system, beside the others'
     "core/engine/tests/test_kit.py": 10,  # the error box that only Windows shows; a `git.exe` in the project's folder; the Store's `python`
-    "core/engine/tests/test_opencode.py": 14,  # set-up and cases for one system, beside the others'
+    "core/engine/tests/test_opencode.py": 16,  # set-up and cases for one system, beside the others'; +2: the temp folder by a junction, a short name and the system's own setting
     "core/find/files.py": 1,  # a link, or a junction on Windows
     "core/find/index.py": 1,  # Windows holds an open database: the next search tries again
     "core/find/tests/test_safe.py": 4,  # set-up and cases for one system, beside the others'

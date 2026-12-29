@@ -67,11 +67,55 @@ def _exe():
     return [str(found)]
 
 
+def _service_file():
+    state = Path(os.environ.get("XDG_STATE_HOME") or "")
+    return (state if state.is_absolute() else Path.home() / ".local/state") / "opencode/service.json"
+
+
 def registered():
     """(where OpenCode writes down its background server, what stands there: `id`, `url`, `pid`, `password`). The file may outlive the server."""
-    state = Path(os.environ.get("XDG_STATE_HOME") or "")
-    file = (state if state.is_absolute() else Path.home() / ".local/state") / "opencode/service.json"
-    return file, common.read(file) or {}
+    return (file := _service_file()), common.read(file) or {}
+
+
+def _temp_folders():
+    """Those that a variable names, and the system's own beside them: a child may have been given another one, as by `kit prove`."""
+    windows = [Path(at) / below for at, below in ((os.environ.get("LOCALAPPDATA"), "Temp"), (Path.home(), "AppData/Local/Temp"), (os.environ.get("SYSTEMROOT"), "Temp")) if at]
+    named = [Path(at) for name in ("TMPDIR", "TEMP", "TMP") if (at := os.environ.get(name))]
+    return [at for at in (*named, *(windows if common.WIN else map(Path, ("/tmp", "/var/tmp", "/var/folders")))) if at.is_absolute() and at != Path(at.anchor)]  # the last: macOS
+
+
+def _on_disk(folders):
+    """The folders as the disk knows them: in another case, by a short name, over a link and as `/private/tmp` for `/tmp` one is the same."""
+    out = set()
+    for folder in folders:
+        with contextlib.suppress(OSError):  # it is not there
+            one = os.stat(folder)
+            out.add((one.st_dev, one.st_ino) if one.st_ino else os.path.normcase(os.path.realpath(folder)))  # some disks of a network number nothing
+    return out
+
+
+def _above(path):
+    """`path` and each folder above it, for `_on_disk`."""
+    return _on_disk(((at := Path(path).resolve()), *at.parents))
+
+
+def _projects():
+    """The folders this call is made for. A kit without a hidden folder may stand in a worktree, whose main checkout lies elsewhere: both count."""
+    if common.HOME or common.FOR:
+        return [common.FOR or common.HOME]
+    with contextlib.suppress(common.Refused):
+        return [common.home(), Path.cwd()]
+    return [Path.cwd()]
+
+
+def refuse_from_temp():
+    """A test or a throwaway copy lies in the temp folder, and the server that its home names is the one the owner works in: it is neither asked nor started
+    from there. One whose own home lies in the same temp folder is made up too."""
+    temps = _on_disk(_temp_folders()) - _above(_service_file())
+    for at in _projects():
+        if temps & _above(at):
+            common.refuse(f"{at} lies in the temp folder, and from there nothing reaches the OpenCode that the owner works in",
+                          'a copy to try things in: "engine": "fake" in its .kit/kit.json; tests: kit selftest <part>; a real project: move it out of the temp folder', 2)
 
 
 def lives():
@@ -104,6 +148,7 @@ def _ask(server, method, path, said):
 
 def _api(method, path, body=None):
     """`opencode api` only starts a closed OpenCode: one that does not answer it for 6 s it ends, with all that runs there, and starts another."""
+    refuse_from_temp()
     said, end = None if body is None else json.dumps(body), time.monotonic() + ANSWER_S
     while True:
         done = _ask(server, method, path, said) if (server := lives()) else common.run([*_exe(), "api", method, path, *([] if said is None else ["-d", said])], ANSWER_S)
@@ -900,6 +945,7 @@ def deepen(levels):
 
 def runs():
     """Is its server up, slow or not? Every other question starts a closed one; this one starts nothing."""
+    refuse_from_temp()
     if lives():
         return True
     done = common.run([*_exe(), "service", "status"], 30)

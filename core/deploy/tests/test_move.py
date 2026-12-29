@@ -534,7 +534,7 @@ class Move(unittest.TestCase):
         old = SimpleNamespace(top=top, registry=older.REGISTRY, record={}, answers={}, files=files, json=lambda path: json.loads(rows[-1]), base=lambda path: rows[0],
                               edit=lambda path: "git diff", text=lambda path: "")
         out = SimpleNamespace(lost=[], carried=[], goes=[], drop=set(), put={}, stays=[])
-        engine = SimpleNamespace(models=lambda: lists.pop(0) if lists[1:] else lists[0])
+        engine = SimpleNamespace(models=lambda: lists.pop(0) if lists[1:] else lists[0], refuse_from_temp=lambda: None)
         with mock.patch.object(common, "engine", lambda: engine), mock.patch.object(common, "work", lambda: top / ".work"), \
                 mock.patch.object(roles_table, "STILL_S", 0):
             try:

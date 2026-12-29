@@ -104,7 +104,7 @@ class T(unittest.TestCase):
         name that the kit asks the surroundings for is set here. Not those that every program needs, or that only the kit itself sets."""
         asks = re.compile(r"""(?:environ(?:\.get\(|\[|\.pop\()|getenv\()["'](\w+)["']|process\.env\.(\w+)""")
         code = [p for p in common.HERE.rglob("*") if p.suffix in (".py", ".mjs", ".js", ".ts") and "tests" not in p.parts]
-        names = {a or b for p in code for a, b in asks.findall(p.read_text(encoding="utf-8"))} - {"PATH", "HOME", "APPDATA", "KIT_TEST", "CI_LOCK_HELD", "KEY_WALL_REGISTRY", "NoDefaultCurrentDirectoryInExePath"}
+        names = {a or b for p in code for a, b in asks.findall(p.read_text(encoding="utf-8"))} - {"PATH", "HOME", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "KIT_TEST", "CI_LOCK_HELD", "KEY_WALL_REGISTRY", "NoDefaultCurrentDirectoryInExePath"}
         self.assertLess({"CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_DIR", "XDG_CONFIG_HOME", "OPENCODE_SESSION_ID"}, names)
         names |= {"FORCE_COLOR", "PYTHONWARNINGS"}  # what a test starts would write otherwise
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as box:

@@ -89,6 +89,7 @@ def model(name, wanted):
     if name not in known:
         common.refuse(f"no model {name!r}", f"one of {', '.join(known)}", 2)
     if wanted not in there:
+        common.engine().refuse_from_temp()
         common.refuse(f"OpenCode does not have {wanted!r}", f"one of {', '.join(sorted(there)) or 'those it shows in /models'}", 2)
     path = top / ".kit/kit.json"
     own = common.read(path) or {}

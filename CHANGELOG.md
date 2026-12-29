@@ -1412,6 +1412,15 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.8
+
+A project in the temp folder keeps to itself, in the new kit, `core/`.
+
+- **A test or a throwaway copy in the temp folder does not reach the OpenCode you work in:** the kit refuses there to ask, start or restart it, in one line that
+  says what to do. It does not ask the pacer from there either. A copy whose own home lies in the temp folder too works as before.
+- **A project that lies outside the temp folder notices nothing.** One that you keep in the temp folder can start no chats there: move it out.
+- **To try a copy there:** `"engine": "fake"` in its `.kit/kit.json`.
+
 ## core v3.1.0.7
 
 3.1.0.6 and two things more, in the new kit, `core/`.

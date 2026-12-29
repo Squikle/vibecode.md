@@ -15,6 +15,7 @@ LONG = 300  # characters of a command: which one it was often stands at its end
 
 
 def _service(what):
+    engine.refuse_from_temp()
     env = {k: v for k, v in os.environ.items() if k.upper() not in SHELL_MARKS}
     # After the limit its whole tree is ended, and a server that is still starting is in it: OpenCode itself waits up to 120 s for one.
     done = common.run([*engine._exe(), "service", what], 30 if what == "status" else 300, env=env)

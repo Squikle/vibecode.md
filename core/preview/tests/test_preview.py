@@ -196,7 +196,12 @@ class Opened(Project):
             time.sleep(0.3)
 
     def logs(self):
-        return "\n".join(f"{p.name}: {p.read_text(errors='replace')[-1500:]}" for p in (self.out / "logs").glob("*"))
+        def tail(path):
+            try:
+                return path.read_text(errors="replace")[-1500:]
+            except OSError as e:  # the keeper deletes the oldest one at any time, and a read in that moment may be refused
+                return f"not read: {e}"
+        return "\n".join(f"{p.name}: {tail(p)}" for p in (self.out / "logs").glob("*"))
 
     def ups(self):
         """The ports that a start was tried at."""

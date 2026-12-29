@@ -19,6 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 HIDDEN = ".vibecode"  # the folder in a project that holds all of ours: hidden, and a repository of its own
 HOME = HERE.parent.parent if HERE.parent.parent.name == HIDDEN else None  # None: the kit's own source, or a job's copy of it
+FOR = None  # in a dry run: the project itself, for which `HOME` is a stand-in in the temp folder
 OF = None  # whose job this process works on, as its record says: "vibecode", one on the hidden folder itself; None, the project's
 WIN = sys.platform == "win32"
 

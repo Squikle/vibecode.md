@@ -452,7 +452,7 @@ class Files(Project):
         for engine, line in (("opencode", 'model: "%s#%s"'), ("fake", '"model": "%s#%s"')):
             for more, want, builder in (({}, (ids["opus-5.6"], "high"), None), ({"roles": own}, (ids["sonnet-5.6"], "low"), (ids["haiku-5.5"], "high")),
                                         ({"models": {"opus-5.6": {"id": "other/opus"}}}, ("other/opus", "high"), None)):
-                with self.subTest(engine=engine, own=list(more)), mock.patch.multiple(opencode, models=lambda: None, depth=lambda: None):
+                with self.subTest(engine=engine, own=list(more)), mock.patch.multiple(opencode, models=lambda: None, depth=lambda: None, refuse_from_temp=lambda: None):
                     self.kit_json(engine=engine, **more)
                     self.put(".work/kit/owner.json", {})
                     self.assertEqual(self.kit("roles", "gen")[0], 0)
@@ -472,7 +472,7 @@ class Files(Project):
         """The real `write_agents`, which needs no server."""
         self.kit_json(engine="opencode", roles={"builder": {"deny": [BAN, "websearch"]}, "judge": {**NEW, "when": "a verdict is asked", "gives": "yes or no"}})
         self.put(".kit/briefs/judge.md", "You judge.")
-        asks = mock.patch.multiple(opencode, models=lambda: None, depth=lambda: None)
+        asks = mock.patch.multiple(opencode, models=lambda: None, depth=lambda: None, refuse_from_temp=lambda: None)
         asks.start()
         self.addCleanup(asks.stop)
         self.assertEqual(self.kit("roles", "gen"), (0, f"ROLES {len(MADE) + 1} written", f"kit: {UNSEEN}"))

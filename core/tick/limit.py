@@ -23,8 +23,12 @@ WRONG = "Is that number no longer true, delete .work/kit/limit.txt, and work goe
 
 
 def pacer():
-    """Where it stands, or None: another coding tool has none."""
+    """Where it stands, or None: another coding tool has none, and a copy in the temp folder leaves it alone, for it asks the owner's OpenCode."""
     if common.settings()["engine"] != "opencode":
+        return None
+    try:
+        common.engine().refuse_from_temp()
+    except common.Refused:
         return None
     own = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
     at = own / "plugins" / "pacer" / "pacer.py"

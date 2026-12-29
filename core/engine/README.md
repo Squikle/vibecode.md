@@ -48,6 +48,17 @@
 - `guards()` waits up to 20 s for plugins that are not there yet: just after a start of the server they load (12.6 s seen with the processor at 68 %), and a restart would begin that anew. So a guard that is really missing is named after 20 s.
 - `owner_said`, `messages` and `spend` work while OpenCode is closed. All else refuses, and `models()` gives `None`.
 
+**From the temp folder nothing reaches the owner's OpenCode** (`refuse_from_temp`)
+- A test or a throwaway copy lies there and has the owner's home, so the server that `service.json` names is the one they work in. A call for a project in the temp folder is
+  refused before it asks, starts or restarts one, by `_api`, `runs()`, `../restart/tool.py` and `../tick/limit.py`. A new way to a server asks `refuse_from_temp()` first.
+- `models()` gives `None` there, as when OpenCode is closed: who tells people that there is no list asks `refuse_from_temp()` for the reason. `fake.py` refuses nothing.
+- Open: when `service.json` lies in that temp folder too, for then the home is made up. On macOS and Linux the runner puts the temp folder inside the made-up home, so there it
+  does not: a test that uses the real engine is refused, unless its `XDG_STATE_HOME` lies beside its project, or it puts another `refuse_from_temp` in place.
+- "The temp folder" is each of `TMPDIR`, `TEMP` and `TMP`, and the system's own, compared by what the disk calls them: another case, a short Windows name, a link or
+  `/private/tmp` is no way round. The project is the one that the call is for, not the folder of `kit.py`: a clone in the temp folder can `kit deploy` a real project, and a
+  dry run says by `common.FOR` which project its stand-in is for.
+- To try a copy there: `"engine": "fake"` in its `.kit/kit.json`.
+
 **Traps in OpenCode (2.6.6)**
 - `opencode api`, `opencode service start` and OpenCode's own window END a server that gives no answer three times in 2 s each, and start another one: every chat and every command on it is cut (seen three times on 2026-12-25, on a busy machine). So `_api` asks the server itself, by the address and the password in OpenCode's `service.json`, for up to 60 s, and leaves a slow one alone. `lives()` tells a slow one from a closed one by its process; only when none lives does `opencode api` start one. An `opencode serve` is no service and stands in no such file.
 - No answer to a change is not "it was not done": the refusal says so. A message goes out under one key, so a second send of it is the same message.

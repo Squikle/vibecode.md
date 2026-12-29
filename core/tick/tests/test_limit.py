@@ -93,10 +93,12 @@ class Limit(World):
         config = self.work / "config"
         file = config / "opencode/plugins/pacer/pacer.py"
         common.write(file, PACER)
-        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(config)}):
+        with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(config), "XDG_STATE_HOME": str(config)}):
             self.assertFalse(limit.ask(time.time()))  # another coding tool
             self.settings({"engine": "opencode"})
             now = time.time()
+            with mock.patch.dict(os.environ, {"TEMP": str(common.home()), "XDG_STATE_HOME": str(common.home().with_name("the owner's"))}):
+                self.assertFalse(limit.ask(now))  # a copy in the temp folder: the pacer asks the owner's own OpenCode
             with mock.patch.object(common, "write", side_effect=common.Refused("it is held", "wait")):  # by one that hangs
                 self.assertFalse(limit.ask(now))
             self.assertEqual((limit.ask(now), limit.ask(now + 60)), (True, False))
