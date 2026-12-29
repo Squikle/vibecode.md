@@ -261,11 +261,11 @@ def _commits(batch: str, tree: Path) -> tuple[str, str]:
     """(merge base with main, head) of a lane that is ready to be judged."""
     shared.stands(batch, tree)
     if on := shared.git("branch", "--show-current", cwd=tree).stdout.strip():  # a push of all branches would take it along
-        common.refuse(f"the lane is on the branch {on}, and a job has none", f"in {tree}: git switch --detach, then git branch -D {on}")
+        common.refuse(f"the lane is on the branch {on}, and a job has none", f"in {tree}: git switch --detach")
     if files := shared.dirty(tree):
         stray = tree / ".work" / batch / "report.md"  # committed, it would stand in the project's own history
         shared.refuse_open(tree, files, "not committed", f"only {shared.folder(batch) / 'report.md'} is read: move {stray} there" if stray.is_file()
-                           else f"commit or remove them, then kit ready {batch}")
+                           else f"commit them, or delete those you made and do not need, then kit ready {batch}")
     head = shared.sha("HEAD", tree)
     if shared.in_main(head):
         common.refuse(f"{batch} has no commit of its own", "commit your work first")

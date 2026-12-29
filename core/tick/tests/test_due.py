@@ -85,7 +85,7 @@ class Due(World):
                     shut_now = lambda: [s["id"] for s in self.read("kit/fake.json")["sessions"] if s["closed"]]
                     self.assertEqual(shut_now(), [self.session(t)["id"] for t, how in chats.items() if how.get("closed")])
                     self.assertEqual(said, [f'to {want}: No answer to question 3 of "{asker}" by {facts.clock(one["until"], time.time())}, "May the pass start?": its pick holds, "no", and what follows is yours. '
-                                            'Did the owner answer it in this chat, their words hold: kit ask done 3 --words "<their words>"'] if told else [])
+                                            'Did the owner answer it in this chat, their words hold: the coordinator runs kit ask done 3 --words "<their words>"; another role sends it those words by `kit say coordinator`'] if told else [])
                     self.assertEqual((locked, bool(self.taken())), ([True] * told, told or "taken_at" in one))
 
     def test_the_owner_takes_the_limit_off_and_puts_it_back(self):

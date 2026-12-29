@@ -51,9 +51,9 @@ The text that each agent works by was written anew. In 3.1.0.1 only one thing wa
 - **There is a role for security.** It reads each change of a guard. `/audit security` lets you start it.
 - **More keys are hidden:** those you typed into OpenCode's own sign-in, those in your OpenCode settings, and logins that were renewed.
 - **The usual ways to fetch a program and run it at once are closed to agents:** `npx <tool>`, `uvx`, `npm create` and the like. One you have installed still runs. They write nothing that starts by itself either.
-- **`/todo`, `/pacer` and `/polish` work in a project's chats,** if you have these add-ons. New is `/whatsup`: what waits on you, who works, and the newest links. Get it with `vibecode addons install now`, then restart OpenCode.
+- **`/todo`, `/pacer` and `/polish` work in a project's chats,** if you have these add-ons. New is `/whatsup`: what waits on you, who works, and the newest links. Get it with `vibecode addons install now`, then say "restart OpenCode" in the chat.
 - **Git hooks stay out of a folder that all your projects share.** 3.0.0 wrote its own in there; they are taken out when a project with 3.1.0 is opened.
-- **You may change vibecode's own files in a project.** Such a job waits for your yes, and `kit status` lists what was changed. But a project with such a change cannot take an update until the change is taken back: [Known faults](known-faults.md), number 18.
+- **Vibecode's own files in a project can be changed, on your yes.** `kit status` lists what was changed. But a project with such a change cannot take an update until the change is taken back: [Known faults](known-faults.md), number 18.
 
 ### Gone, stricter or dearer since 3.0.0
 
@@ -67,8 +67,8 @@ The whole list, for whoever updates and for the agent that asks them. It comes a
 - **The tool `rtk`:** no text names it any more. Why: it shortens what a test prints and does not say so.
 
 **Agents may no longer:**
-- **Fetch a program and run it** by the usual short ways (`npx <tool>`, `uvx`, `npm create`). So none begins a project with `npm create` either. What the project has installed runs, and in your own chat all of it goes. Why: a wrong name can bring a stranger's program.
-- **Set up what starts by itself:** a start-up entry, a service, a scheduled task, a line in a shell profile. Only in your own chat. Why: it would run unseen, also when vibecode is gone.
+- **Fetch a program and run it** by the usual short ways (`npx <tool>`, `uvx`, `npm create`). So none begins a project with `npm create` either. What the project has installed runs, and in OpenCode's `build` chat, which is yours, all of it is allowed. Why: a wrong name can bring a stranger's program.
+- **Set up what starts by itself:** a start-up entry, a service, a scheduled task, a line in a shell profile. Only in OpenCode's `build` chat, which is yours, is it allowed. Why: it would run unseen, also when vibecode is gone.
 - **Open OpenCode's own settings file** (`~/.config/opencode/opencode.jsonc`). You change it yourself. Why: keys can stand in it.
 - **Let a job in unread for a reason of their own.** The coordinator needs your words for that job by its name. Why: no new job goes in that only one agent has seen, unless you say so.
 - **Change an `AGENTS.md` or `CLAUDE.md` in `.vibecode` straight away, like a page of docs.** It goes in by a job. Why: it is a rule for every agent.
@@ -93,7 +93,7 @@ The whole list, for whoever updates and for the agent that asks them. It comes a
 
 ## What is better in 3.0.0
 
-- **Everything of the kit lies in one hidden folder, `.vibecode`,** with a git of its own. Your project's files and history stay yours, and of the kit only one line in `.gitignore` goes to your project's GitHub.
+- **Everything of the kit lies in one hidden folder, `.vibecode`,** with a git of its own. Your project's files and history stay yours, and nothing of the kit goes to your project's GitHub; after a move from the older kit, one line in `.gitignore` does.
 - **Finished work goes in by itself,** once your tests passed on the job's own commit and a reviewer read it. If another job landed in between, the two are tested together only after the merge, before the kit publishes anything. You read afterwards what went in, and which old tests went and why.
 - **A job no longer stands still unseen.** An agent that ends its turn too early is reminded within minutes. If that does not help, the job stops and your chat is told, after about 10 minutes. It holds up only jobs on the same files.
 - **Your stop counts.** Press stop in an agent's chat and its job stays stopped, until you write in that chat or tell the coordinator to go on.
@@ -129,7 +129,7 @@ The whole list, for whoever updates and for the agent that asks them. It comes a
 | **Deleted tests** | it is enough that the report names them | code checks that the report names each one, and the chat tells you which went and why |
 | **Your message gets no reply** | it can go unseen | one reminder to the chat, then a line in `Now.md` |
 | **Something fails twice** | the third bad review goes to the coordinator | code stops the job and tells the coordinator |
-| **An update of the kit** | a script changes the files | it runs as a job: tested first, then merged |
+| **An update of the kit** | a script changes the files | it runs as a job: tested and reviewed first, then merged |
 
 ## What stays the same
 
@@ -147,7 +147,7 @@ The whole list, for whoever updates and for the agent that asks them. It comes a
 ## What to expect
 
 - **Small steps, fast.** One wish is one thing you can try.
-- **Refusals in the chat.** A line that starts with `gate:` is a guard at work. The agent reads the `fix:` in it and goes another way.
+- **Refusals in the chat.** A line that starts with `gate:` is a guard at work. The agent does what the `fix:` in it says.
 - **Rough edges.** It is new. Read [Known faults](known-faults.md) once.
 
 Next: [The parts](the-parts.md), or straight to [Daily use](daily-use.md).

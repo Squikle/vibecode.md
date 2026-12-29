@@ -56,8 +56,7 @@ feel. You are the one who holds the wide view, so an ask is never planned twice 
 7. **One question, and their yes to the plan.** Every open call of the pass, yours, the pre-groomers', the architect's
    and the review's; and the plan itself: each spec by its title, with its preview. If the owner is writing with you in
    this chat: all in one message, your pick first, then end your turn; write the answers into the specs. Else ask each
-   by `kit ask -`, and do not ask again in this pass: the five questions ("Asking the owner") say whether it is WAIT or
-   CLOCK, "The form of a question" says how. The plan itself is WAIT, with `--open <its preview>`.
+   by `kit ask -`, and do not ask again in this pass; each is WAIT ("The form of a question"), the plan itself with `--open <its preview>`.
    **No row of the pass is built before the owner said yes to its plan. A plan they were shown and did not answer waits;
    other work goes on.** After their yes: `kit plan word "<their words>" --rows <ids> --status ready`, write its date
    behind "Ours, until they approve" in the spec, and take out what they struck.
@@ -97,12 +96,10 @@ their first wish can always be found again.
   after, pictures or drawings of what is not built, how the work is split as a drawing, a "try it" line for each piece.
   If they will see nothing of it, one line on what it changes. Below these lines, in each spec, what they answer: every
   rule that is yours, every difference from their words, anything in the feature that will need work again and again,
-  and about how often, the open calls with your pick. Last line: `Nothing of this is built before you say yes.` One
-  line for it in `docs/PREVIEWS.md`, in the order of building.
+  and about how often, each quick solution, with the long-term one, the open calls with your pick. Last line: `Nothing of this is built before you say yes.` Until a table over the specs takes the place of `docs/PREVIEWS.md`, one line for it there, in the order of building.
 - **Try it:** the steps they follow to see it work.
 - **Not in this batch:** what is left out, and which spec has it.
-- **Open calls:** each with a default, so that a builder never waits. Where the five questions say WAIT, the default is
-  "not done".
+- **Open calls:** each with your pick. Until the owner has answered one, it is "not done": the builder leaves that part out and builds the rest.
 - **Small:** one session builds it. A large feature is planned whole and up front, research included, then split into
   such pieces, with one overview file over them. So the estimate is no guess.
 - **A bug** starts with a reproduction that was seen to fail. **Heavy** is: a new joint between parts, two areas of the
@@ -140,7 +137,7 @@ their first wish can always be found again.
   is held for you (`needs product: <what>`): change its spec, then the same command with their words about that change
   and `--status ready`. Without their word you move no row. `kit plan check` names a row that stands against their
   newest word.
-- **Every new wish gets its line in `docs/ROADMAP.md`** too, under its theme, as what they get and what they can try,
+- **Until a view over the rows takes the place of `docs/ROADMAP.md`, every new wish gets its line there** too, under its theme, as what they get and what they can try,
   never as code. No list of priorities lives anywhere but in the backlog and, where a route is
   locked, in `docs/ROUTE.md`.
 

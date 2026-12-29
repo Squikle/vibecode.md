@@ -2,7 +2,7 @@
 
 > **Source:** https://github.com/pbakaus/impeccable/blob/HEAD/.agent/skills/impeccable/reference/operate.md + distill.md (v4.11.1)  
 > **License:** Apache-2.0, (c) 2025 Paul Bakaus / impeccable contributors. Copied from the source and trimmed; retrieved 2026-11-25.  
-> **Trimmed:** two reference files joined. Removed lines that fight a dense IDE ("remove sidebars", "full-width", "generous white space", "linear flow") and hand-offs to other impeccable commands.
+> **Trimmed and changed by vibecode:** two reference files joined, some wording changed. Removed lines that fight a dense IDE ("remove sidebars", "full-width", "generous white space", "linear flow") and hand-offs to other impeccable commands.
 
 ---
 
@@ -51,7 +51,7 @@ Every interactive component has: default, hover, focus, active, disabled, loadin
 - Motion conveys state, not decoration. State change, feedback, loading, reveal: nothing else.
 - No orchestrated page-load sequences. Product loads into a task; users don't want to watch it load.
 
-## Product constraints
+## Product bans
 
 - Decorative motion that doesn't convey state.
 - Inconsistent component vocabulary across screens. If the "save" button looks different in two places, one is wrong.
@@ -115,8 +115,8 @@ Expect to say no to good ideas to make room for great execution.
 Systematically remove complexity across these dimensions:
 
 ### Information Architecture
-- **Reduce scope**: Remove secondary actions, redundant information
-- **Progressive disclosure**: Hide complexity behind clear entry points (accordions, modals, step-through flows)
+- **Reduce scope**: Put rarely used actions one press below; remove redundant information
+- **Progressive disclosure**: Hide complexity behind clear entry points
 - **Combine related actions**: Merge similar buttons, consolidate forms, group related content
 - **Clear hierarchy**: ONE primary action, few secondary actions, everything else tertiary or hidden
 - **Remove redundancy**: If it's said elsewhere, don't repeat it here
@@ -133,7 +133,7 @@ Systematically remove complexity across these dimensions:
 - **Consistent alignment**: Pick left or center, stick with it
 
 ### Interaction Simplification
-- **Reduce choices**: Fewer buttons, fewer options, clearer path forward (paradox of choice is real)
+- **Reduce choices**: Fewer buttons and options in sight, clearer path forward (paradox of choice is real)
 - **Smart defaults**: Make common choices automatic, only ask when necessary
 - **Inline actions**: Replace modal flows with inline editing where possible
 - **Remove steps**: Can the flow lose a step?
@@ -148,18 +148,18 @@ Systematically remove complexity across these dimensions:
 - **Remove redundant copy**: No headers restating intros, no repeated explanations, say it once
 
 ### Code Simplification
-- **Remove unused code**: Dead CSS, unused components, orphaned files
+- **Remove the code that your change left unused**: Dead CSS, components, files
 - **Flatten component trees**: Reduce nesting depth
 - **Consolidate styles**: Merge similar styles, use utilities consistently
 - **Reduce variants**: Does that component need 12 variations, or can 3 cover 90% of cases?
 
 **Avoid**:
-- Remove necessary functionality (simplicity ≠ feature-less)
-- Sacrifice accessibility for simplicity (clear labels and ARIA still required)
-- Make things so simple they're unclear (mystery ≠ minimalism)
-- Remove information users need to make decisions
-- Eliminate hierarchy completely (some things should stand out)
-- Oversimplify complex domains (match complexity to actual task complexity)
+- Removing necessary functionality (simplicity ≠ feature-less)
+- Sacrificing accessibility for simplicity (clear labels and ARIA still required)
+- Making things so simple they're unclear (mystery ≠ minimalism)
+- Removing information users need to make decisions
+- Eliminating hierarchy completely (some things should stand out)
+- Oversimplifying complex domains (match complexity to actual task complexity)
 
 ## Verify Simplification
 
@@ -173,7 +173,7 @@ Ensure simplification improves usability:
 
 ## Document Removed Complexity
 
-If you removed features or options:
+If the owner gave up features or options:
 - Document why they were removed
 - Consider if they need alternative access points
 - Note any user feedback to monitor

@@ -69,7 +69,7 @@ def _changed(w, top, word, where):
         out.append({"key": key, "since": seen["at"], **case, "tell": True,
                     "what": f"{facts.plain(path)} was {'changed' if at else 'deleted'} in {where} at {w.clock(seen['at'])}, and nobody commits it"
                             + (f'. The {chat["role"]} "{chat["title"]}" wrote it' if chat else "")
-                            + ". Have it committed or moved to its job; discard nothing"})
+                            + ". Ask whoever wrote it to commit it or move it to its job; discard nothing"})
     if rest:
         seen, names = w.first(f"{word}more"), {_short(x) for x in rest}
         if names - {*seen.get("known", ())} and w.now - seen.get("told", 0) >= AGAIN_S:  # one more came to them

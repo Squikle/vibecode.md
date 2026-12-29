@@ -92,7 +92,7 @@ class Note(Shop):
             self.assertIn(there, self.after("batch"))
             self.assertNotIn(gone, self.after("batch"))
             # the owner was handed "Answer with `kit ask done 1 ...`", which they do not have (smoke 2026-12-24)
-            self.assertEqual("If the owner answers it, you run: kit ask done 1" in self.after("batch"), "answer" not in more)
+            self.assertEqual("If the owner answers it, the coordinator runs (another role sends it those words by `kit say coordinator`): kit ask done 1" in self.after("batch"), "answer" not in more)
 
     def test_a_question_with_no_safe_choice_stands_still(self):
         self.put(".work/kit/asks.json", [{"n": 1, "batch": "both", "by": "ses_kit1", "ask": "Delete it?", "pick": "not done", "at": ago(minutes=3), "answer": None, "done": False}])

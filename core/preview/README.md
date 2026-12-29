@@ -1,6 +1,6 @@
 # preview: work that is not merged, in the browser
 
-The owner looks at open work before it is merged, on a second copy of the app. Their own app and its data stay as they are.
+The owner looks at open work before it is merged, on a second copy of the app. Their own app and its data stay as they are, but for what [walk](../walk/README.md) names under "What it cannot stop".
 
 | Command | Does |
 |---|---|
@@ -15,7 +15,7 @@ It needs `second` in `.kit/app.json`, as `kit walk` does: `core/app/README.md` h
 
 ## What it does
 
-- **Only commits count,** of every job that has a folder and is neither merged nor closed. Main is read as it is in git.
+- **Only commits count,** of every job that has a folder and is neither merged nor closed, but for jobs on vibecode itself. Main is read as it is in git.
 - **One preview at a time in a project.** Another one takes its place, but only once it answers: what is open stays until then, and also when the new one does not start.
 - **Opened again it is the same copy.** When a commit came since, `status` says `moved since`, and the next press takes it in. It never changes by itself: each start has an empty folder for its data and maybe another address, so an update by itself would take away what the owner is just trying.
 - **The jobs are merged in the order they were asked for.** One that clashes is left out: `it does not fit with <job>: <file>`. A clash only in files that never change the app (`idle` in `.kit/app.json`) leaves nobody out: what is there stays, and a note says so.

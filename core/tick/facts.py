@@ -247,7 +247,7 @@ def main_trouble(b):
         times = sum(g["head"] == m["red"] and g["verdict"] not in PASS for g in done)  # red once more is told once more
         why = f"main is red at {m['red'][:8]}: {some(tests) or 'see its gate line'}"
         out.append((f"red:{times}", m["red"], why,
-                    f"{why}. Merges wait. Start a fix batch from main; it merges by itself once green"))
+                    f"{why}. Merges wait. Start a fix batch from main; it merges by itself once reviewed and green"))
     if m["ship_error"] and not m["running"] and settled(b, f"ship:main:{m['covered']}:push"):
         why = f"it passed at {m['covered'][:8]}, but its ship did not finish, tried twice: {m['ship_error']}"
         out.append(("ship", m["covered"], why, f"main stopped: {why}. {ask}"))
@@ -286,7 +286,7 @@ def held(b):
         commit = not any(x in why for x in ("git is at work", "only line ends differ"))  # "Only": there are edits beside
         out["breaker:main:-:not-now"] = since, (
             f"main cannot take {len(merges)} batch{'es' * (len(merges) > 1)} since {clock(since, b.now)}: {why}. "
-            f"{'Have its session commit it; discard nothing. ' * commit}The merge then goes through by itself")
+            f"{'Uncommitted work: ask whoever wrote it to commit it. An open merge or conflict: whoever began it ends it, else the owner. Discard nothing. ' * commit}The merge then goes through by itself")
     return out
 
 

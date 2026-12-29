@@ -9,7 +9,7 @@ A second copy of the app starts, a real browser does the steps the owner would d
 | `kit walk main` | walks what is merged. `kit app` starts it after each restart that went well |
 | `kit walk show [<job> \| main \| <commit>]` | the last walks; one of them whole; the walk of `main` that holds a commit |
 
-**Exit code:** 0 all went well, or there is nothing to walk; 1 no pass: a step is broken or was not walked, nobody could judge it, or a time limit was reached; 2 wrong arguments; 3 not now, run it again.
+**Exit code:** 0 all went well, or nothing was walked; 1 no pass: a step is broken or was not walked, nobody could judge it, or a time limit was reached; 2 wrong arguments; 3 not now, run it again.
 
 | File | What |
 |---|---|
@@ -87,7 +87,7 @@ for copy in walk_copy.running(top):               # later, in any program; witho
 - **Another program's copy** cannot be ended while that one runs: `end()` raises `Wrong`.
 
 ## What it promises
-- **The owner's app is never touched.**
+- **The owner's app is not touched,** but for what stands under "What it cannot stop".
   - The copy never gets the port of `url`. One that sits down there all the same is stopped.
   - The browser gets to the copy's own ports and to no other one of this machine: `localhost`, `127.0.0.1`, `[::1]`, this machine's name and its address in the network. Whatever it wants there lands in a trap of the walk, whoever named the address: a step, a helper, the runner's settings, or the copy when it sends the browser on. The step is broken then, and the line names the port. This goes by the spelling: a name of its own in the `hosts` file gets through to every port but the one of `url`.
   - Refused are a `down` without `{port}` or `{work}`, `docker compose` in `up` or `down` without `-p <name with {port}>`, and any other `docker` there that could stop or replace something and has none of these words. A script that calls it finds a name of the copy's own in `COMPOSE_PROJECT_NAME`.

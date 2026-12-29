@@ -13,7 +13,7 @@ Usage: vibecode [--env opencode]   (the shims in bin/ run this file; Python 3.10
 - Its home is machine/command/, run by bin/start.py; what it needs of the older kit (where.OLD: `deploy.py`, the pi
   setup) it says is missing once that is gone.
 - A folder with no kit (no `tools/work/kit.json` or `roles.json`): the new core goes in (setup_new.py), then OpenCode opens
-  there. With `--env`, this kit: `deploy.py --install <folder>`, then that env's chat with `/vibecode` (the setup
+  there. With `--env`, the older kit: `deploy.py --install <folder>`, then that env's chat with `/vibecode` (the setup
   interview); when that chat ends with the kit deployed, the coordinator's chat opens.
 - A deployed folder: `deploy.py upgrade <folder> --apply` (files you edited are kept) when the record's kit version
   (`tools/work/kit.json` `version`) has the kit's major; another major, or none: the plan only, nothing written, and

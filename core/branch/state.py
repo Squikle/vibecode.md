@@ -365,7 +365,7 @@ def result(head: str, held: bool = False) -> dict | None:
 
 def moved(batch: str) -> tuple[str, str]:
     """(why, fix) when git names another merge base with `main` than the one all looked from, or two of them."""
-    return f"{batch}: its base moved, so its gate, level and review looked at something else", f"in its lane, git merge main, then kit ready {batch}"
+    return f"{batch}: its base moved, so its gate, level and review looked at something else", f"the builder of {batch} (you, if it is yours) runs git merge main in its lane, then kit ready {batch}"
 
 
 def based(ready: dict | None, head: str, of: str | None = None) -> str:

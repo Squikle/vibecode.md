@@ -130,7 +130,7 @@ def role(name, wanted, effort, kind, drop, words, since=None):
         now = {**(rows.get(key) or {})}
         runs = wanted or now.get("model") or (None if kind else table[name]["model"])
         if not runs:
-            common.refuse(f"{name} has no kind {kind!r}", f"name its model too: kit owner role {name} <model> --kind {kind}", 2)
+            common.refuse(f"{name} has no kind {kind!r}", f"name its model too: kit owner role {name} <model> --kind {kind} --words \"<their words>\"", 2)
         now |= {"model": runs} if wanted else {}
         now |= {"effort": x} if (x := _effort(known[runs]["id"], effort, now.get("effort", table[name]["effort"]))) else {}
         rows[key] = {**now, "his": found["at"][:10]}
@@ -179,7 +179,7 @@ def _about(found, since, name, called, wanted, effort, had, known, runs):
     if not theirs and not agrees(found["text"]):
         common.refuse(f"the owner's words of {found['at']} are no clear yes to that question", f"tell them that this changed nothing. Or they write, and nothing else: put the {called} {'back' if drop else 'on ' + (' at '.join(x for x in (wanted, effort) if x))}")
     if down and not theirs and flat(core_change.WARNING) not in flat(told):
-        common.refuse(f"{called} judges the work of others, and {what} is weaker than what it runs on: that they did not hear",
+        common.refuse(f"{called} judges the work of others, and {what} is weaker than what it runs on: the owner was not told that",
                       f"ask them in one message that names `{name}` and {what}, with this in it, word for word: \"{core_change.WARNING}\"")
     core_change.settled(after, since, "this")
     return core_change.WARNING if down else ""
@@ -259,17 +259,17 @@ def _value(key, value):
         if re.fullmatch(r"\d{1,7}", value, re.A) and low <= int(value) <= high:
             return int(value)
         can = [*words] + [f"a number from {low} to {high}"] * (high >= low)
-        common.refuse(f"{key} is {', '.join(can[:-1])}{' or ' * (len(can) > 1)}{can[-1]}, not {value!r}", f"kit owner set {key} {common.DEFAULTS[key]}", 2)
+        common.refuse(f"{key} is {', '.join(can[:-1])}{' or ' * (len(can) > 1)}{can[-1]}, not {value!r}", f"kit owner set {key} <what the owner said> --words \"<their words>\"", 2)
     if key == "top_model":
         known = roles.models(common.home())
         return value if value in known else common.refuse(f"no model {value!r}", f"one of {', '.join(known)}", 2)
     if key == "send":
-        return value if value in ("yes", "no") else common.refuse(f"send is yes or no, not {value!r}", "kit owner set send no", 2)
+        return value if value in ("yes", "no") else common.refuse(f"send is yes or no, not {value!r}", "kit owner set send <yes or no, as the owner said it> --words \"<their words>\"", 2)
     if key == "backup":
         from branch import backup
-        return value if backup.fits(value) else common.refuse(f"backup is yes, no, or besides the copy on this computer a private repository on GitHub or a bare one in a folder; not {value!r}", "kit owner set backup no", 2)
+        return value if backup.fits(value) else common.refuse(f"backup is yes, no, or besides the copy on this computer a private repository on GitHub or a bare one in a folder; not {value!r}", "kit owner set backup <yes, no or a place, as the owner said it> --words \"<their words>\"", 2)
     if key == "vault":
-        return value if value and value.isprintable() else common.refuse("vault is a folder", "kit owner set vault .work/vault", 2)
+        return value if value and value.isprintable() else common.refuse("vault is a folder", "kit owner set vault <the folder the owner named> --words \"<their words>\"", 2)
     common.refuse(f"no setting {key!r}", f"one of builders, top_model, vault, ship, send, backup, {', '.join(x for x in {**common.NUMBERS, **common.CHOICES} if x not in ('builders', 'ship'))}", 2)
 
 
@@ -295,7 +295,7 @@ def _said(words):
     return common.engine().owner_said(words) or common.refuse(
         f"the owner did not write {words!r} in a chat of this project in the last 7 days",
         'quote one message letter by letter, in its order: all of it, or pieces of three words or more with "..." between them '
-        "(a message of one or two words counts for a day), nor the text of a `/command`, which they did not type. Else ask them")
+        "(a message of one or two words counts for a day), but not the text of a `/command`, which they did not type. Else ask them")
 
 
 def around(found):
@@ -362,7 +362,7 @@ def opens(project):
     for file, rows in common.engine().unasked(None if top in there else top):
         if shut := [key for key, _, mark in rows if not mark]:
             common.refuse(f"{common.seen(file)} sets {common.seen(', '.join(shut))}, which can take away what keeps the project's programs out",
-                          "take it out of that file")
+                          "the owner takes it out of that file")
         said = (common.seen(f"  {key}: {json.dumps(says, ensure_ascii=False)}") for key, says, _ in rows)
         _ask("\n".join([f"{common.seen(file)} sets", *said]), "This can run programs or send your chats elsewhere, and what a program does can change later. Open anyway?", top,
              f"{common.seen(file)} sets {common.seen(', '.join(key for key, *_ in rows))}: that can run programs or send the chats elsewhere")

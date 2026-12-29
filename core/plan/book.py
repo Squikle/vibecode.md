@@ -37,7 +37,7 @@ class Backlog:
         """The row of that name. It must stand there exactly once: of two nobody knows which one is meant."""
         if (n := self.ids.count(name)) != 1:
             common.refuse(f"`{name}` stands {n} times in {docs.short(self.path, self.top)}, nothing changed",
-                          "take one of them out by hand" if n else "kit plan list has the names")
+                          "compare them, and make one row of the two by hand" if n else "kit plan list has the names")
         return self.rows[self.ids.index(name)]
 
     def spec(self, row):

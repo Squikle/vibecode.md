@@ -24,7 +24,7 @@ NOT_SERVER = ("opencode-pty",)  # a session's shell host: the server is above it
 SERVER_ENV = "OC_CLI_SERVER"  # names the server instead ("" for none): a test with its own `opencode` on PATH
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 TIMEOUT = 30  # seconds for a `--version` or the process list
-FIX = ("put the server's version first on PATH (a small wrapper that execs the server's binary), or remove the other"
+FIX = ("ask the owner, then put the server's version first on PATH (a small wrapper that execs the server's binary), or remove the other"
        " install")
 
 

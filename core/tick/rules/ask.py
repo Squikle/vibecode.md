@@ -35,7 +35,7 @@ def look(batches, engine, now):
             continue
         asker = (engine.who(a.get("by")) or {}).get("title") or "a chat that is gone"  # one text for both: a killed tick sends it again as it was
         text = f"No answer to question {a['n']} of \"{asker}\" by {facts.clock(a['until'], now)}, \"{a['ask']}\": its pick holds, \"{a['pick']}\", and what follows is yours. " \
-               f"Did the owner answer it in this chat, their words hold: kit ask done {a['n']} --words \"<their words>\""
+               f"Did the owner answer it in this chat, their words hold: the coordinator runs kit ask done {a['n']} --words \"<their words>\"; another role sends it those words by `kit say coordinator`"
         out.append({"key": f"{RULE}:-:{a['n']}-{re.sub(r'[^0-9]', '', a['until'])}", "what": text, "act": ("send", to, text) if to else ("tell", text),
                     "first": lambda held, n=a["n"], until=a["until"], to=to or facts.coordinator(batches): _take(held, batches, to, n, until)})
     return out

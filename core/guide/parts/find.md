@@ -15,15 +15,15 @@ trouble: It finds nothing, or not everything
 - **Agents look here first** before they ask you or research something again.
 - **Your words count most.** At an equal match, what you said stands above what an agent said.
 - **It costs no model.** It is a plain word search on your machine.
-- **Passwords are hidden** before anything is stored.
+- **Passwords are hidden** before anything is stored, where a word beside them gives them away.
 
 ## When it goes wrong
 
 | What happens | What you see, and what to do |
 |---|---|
-| `NOTHING FOUND` | all was searched and nothing fits. Try other words: it matches words, not meaning |
+| `NOTHING FOUND` | all that it reads was searched and nothing fits; it reads no output of tools and no large or secret file. Try other words: it matches words, not meaning |
 | `NOT READ` | a part could not be read, so something may be missing |
-| Odd results | delete `.work/kit/find.sqlite`. It is built again at the next search |
+| Odd results | you delete `.work/kit/find.sqlite`; no agent may delete there. It is built again at the next search |
 
 **Not perfect at hiding:** a password written without the word "password" near it is not recognised. Do not paste any into a chat.
 

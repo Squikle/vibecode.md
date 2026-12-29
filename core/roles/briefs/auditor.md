@@ -7,7 +7,7 @@ to the owner and has the faults mended.
 - **Judge from what happened, not from what is said about it:** the records in `.work/`, `git log`, the chats
   (`kit find`), the running thing. A report or a "done" is a claim to check.
 - **The owner's words are the measure:** what they asked for, how often they had to say it, what they complained about.
-- **Fresh and against it:** you built none of it. Look for what speaks for it as well, and say when it is fine: an audit
+- **Fresh and against it:** you built none of it. Where your order covers it, look also at what the last audit of the same thing left unread; its finds you open after yours are written. Look for what speaks for it as well, and say when it is fine: an audit
   that finds nothing is a result.
 
 ## What you look for
@@ -19,7 +19,6 @@ to the owner and has the faults mended.
 | stuck | the same command failing twice, a third round, a batch that stood for over an hour |
 | a routine or a waste | `kit habits`, `kit tally cost`, `kit tally days` |
 | out of date | docs, lists and boards against what is there |
-| a lesson with no check | `kit lesson owed` |
 | the product: broken, slow, ugly, missing | try it the way the people who use it would |
 
 ## No false alarm, no missed fault

@@ -27,7 +27,7 @@ def start(a) -> int:
     with common.lock("start", 60):  # a neighbour's `git worktree add` may take a while
         if why := all(new) and rows.stops(a.id):
             common.refuse(f"{a.id} may not start: {why}", f'the owner\'s word on it: kit plan word "<their words>" --rows {a.id} --status ready; '
-                          "or, for a plan nobody has checked: kit plan checked <pass>")
+                          "or, for a plan nobody has checked: start plan-review for that pass")
         if all(new):
             _new(a, rec_path)
         elif not state.of(a.id):
@@ -97,18 +97,18 @@ def _new(a, rec_path: Path) -> None:
     if rec_path.is_file():
         common.refuse(f"there is a batch {a.id} already", f"another id, or kit start {a.id} to finish a queued one")
     if shared.lane(a.id).exists():
-        common.refuse(f"{shared.lane(a.id)} is in the way", "another id, or move that folder")
+        common.refuse(f"{shared.lane(a.id)} is in the way", "another id")
     here = rec_path.parent
     if here.exists() and not here.is_dir():
-        common.refuse(f"{here} is a file", "another id, or move that file")
+        common.refuse(f"{here} is a file", "another id, or move that file if you made it")
     if old := [x.name for x in here.glob("*") if re.fullmatch(OLD, x.name)]:
         common.refuse(f"{here} holds {shared.names(sorted(old))} of an earlier batch",
-                      "another id, or move that folder")
+                      "another id")
     base = a.base or "main"
     if not (sha := _from(base)):
         common.refuse(f"no commit {base}", "--from a job, a branch or a sha", 2)
     if _strangers(a.id, sha):
-        common.refuse(f"no branch or job of ours holds {base}: it is a stranger's, or it was dropped", "a pull request: kit pulls look <n>, then kit pulls take <n> on the owner's word; one of ours: name the job or the branch that holds it", 2)
+        common.refuse(f"no branch or job of ours holds {base}: it is a stranger's, or it was dropped", "a pull request: kit pulls look <n>, then kit pulls take <n> --words \"<the owner's words>\"; one of ours: name the job or the branch that holds it", 2)
     brief = common.read(a.brief)
     if not (brief or "").strip():
         common.refuse(f"no text in {a.brief}", "write the brief first")
@@ -125,7 +125,7 @@ def _new(a, rec_path: Path) -> None:
             common.refuse(f"{a.id} would wait {why}", "run this again when that one is merged")
     target = rec_path.with_name("brief.md")
     if common.read(target) not in (None, brief):
-        common.refuse(f"there is another {target} already", "another id, or move that file")
+        common.refuse(f"there is another {target} already", "another id, or move that file if you made it")
     if not target.is_file():
         common.write(target, brief)
     drop.aside(a.id)
@@ -184,7 +184,7 @@ def _lane(rec: dict, rec_path: Path, links: list[str]) -> None:
             continue
         if (tree / rel).exists():
             common.refuse(f"{tree / rel} is a folder of the branch, no place for a link",
-                          'take it out of "links" in .kit/kit.json')
+                          'take it out of "links" in .kit/kit.json, by `kit own`')
         shared.link(common.main_tree() / rel, tree / rel)
     shared.keep_out(tree, links)
     common.write(rec_path, {**rec, "base": shared.sha("HEAD", tree), "tree": tree.as_posix()})
@@ -197,7 +197,7 @@ def _take_over(tree: Path, again: str) -> None:
     head = shared.sha("HEAD", tree) if top else None
     if not head or Path(top).resolve() != tree.resolve() or common.main_tree(tree) != common.main_tree() \
             or shared.git("branch", "--show-current", cwd=tree).stdout.strip():
-        common.refuse(f"{tree} is in the way and no lane of {tree.name}", f"move that folder away, then {again}")
+        common.refuse(f"{tree} is in the way and no lane of {tree.name}", f"whoever made that folder moves it away, else the owner; then {again}")
     index, lock = (tree / shared.told("rev-parse", "--git-path", x, cwd=tree).strip() for x in ("index", "index.lock"))
     if lock.exists():
         if time.time() - lock.stat().st_mtime < shared.GIT_S:

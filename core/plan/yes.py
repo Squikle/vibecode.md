@@ -14,7 +14,7 @@ from plan.book import Backlog
 from plan.table import TICK
 
 FOUND = "kit/words.json"  # under `.work/kit/`, where no role may write
-OWN = "; or make it your own move: --by coordinator, and say in the words where they wrote it"
+OWN = "; or, if it goes against no word of theirs, make it your own move: --by coordinator, and say in the words where they wrote it"
 
 
 def look(quote):

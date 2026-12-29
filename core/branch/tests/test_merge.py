@@ -111,7 +111,7 @@ class Merging(Working):
         there = f'git -C "{at.as_posix()}" switch'
         return f"{there} -c was-detached, then " * detached + f"{there} main"
 
-    UNLOCK = "kit drop --lock "
+    UNLOCK = "the coordinator runs kit drop --lock "
 
     def aged(self, stood_s: int) -> None:
         """The locks have been looked at for so long, and a while ago."""
@@ -122,7 +122,7 @@ class Merging(Working):
         """As the coordinator does it after 15 minutes: by the command he was told, word for word."""
         self.aged(600)
         names = said.split(self.UNLOCK)[1].splitlines()[0].split()
-        self.assertEqual("first ask whether a commit message is open" in said.split(self.UNLOCK)[0], "index.lock" in " ".join(names), said)
+        self.assertEqual("first ask the owner whether a commit message is open" in said.split(self.UNLOCK)[0], "index.lock" in " ".join(names), said)
         code, told = self.kit("drop", "--lock", *names)
         self.assertEqual((code, [x for x in names if f"removed {x}" not in told]), (0, []), told)
 
@@ -428,7 +428,7 @@ class Merge(Merging):
         self.judged(files={"web/page.txt": "one\n"})
         head = self.commit("main's", {"web/page.txt": "two\n"}, cwd=self.main)
         (self.main / "web/page.txt").write_bytes(b"his\n")  # he hears of the conflict all the same
-        self.stays(1, "a conflicts with main in web/page.txt; fix: in its lane, git merge main, then kit ready a")
+        self.stays(1, "a conflicts with main in web/page.txt; fix: its builder runs git merge main in its lane, then kit ready a")
         rec = self.record("a/conflict.json")
         self.assertEqual((rec["main"], rec["files"], self.state()), (head, ["web/page.txt"], "conflict"))
         common.git("checkout", "-q", "web/page.txt", cwd=self.main)
@@ -1563,7 +1563,7 @@ class Halves(Merging):
         (self.main / "note.txt").write_bytes(b"2\n")
         one = self.begun("commit", "-q", "-a")
         with mock.patch.object(gits, "living", lambda *_, **__: {}):
-            self.assertIn("first ask whether a commit message is open", self.stays(3, "git is at work in "))
+            self.assertIn("first ask the owner whether a commit message is open", self.stays(3, "git is at work in "))
             self.aged(600)
             code, said = self.kit("drop", "--lock", "worktrees/main/index.lock")
         self.assertEqual((code, self.locks()), (0, []), said)
@@ -1871,7 +1871,7 @@ def before_merge(batch, tree):
                 free = "was-detached-2" if "taken" in name else "was-detached"
                 there, to_main = f'git -C "{place.as_posix()}"', self.way(place, nameless).replace("was-detached", free)
                 way, lines = {"": (to_main, to_main.split(", then ")), "now": (f"main is checked out in {self.tree.as_posix()} now", []),
-                              "prune": (f"{there} worktree prune; {to_main}", [f"{there} worktree prune; {to_main}"])}.get(
+                              "prune": (f"tell the owner: the folder that had `main` is gone. In a terminal they run {there} worktree prune, which drops the staged work of every worktree whose folder is away just now; then {to_main}", [f"{there} worktree prune; {to_main}"])}.get(
                     what, (f"end the {what} ({there} {what} --continue, once it is resolved), then {to_main}", [f"{there} {what} --continue", *to_main.split(", then ")]))
                 goes_on = bool(lines) and "continue" in lines[0]
                 if goes_on:

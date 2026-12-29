@@ -83,7 +83,7 @@ WRONG = [  # (what a project adds, what the refusal says)
     ({"judge": {**NEW, "gives": " "}}, "judge: 'gives' holds a wrong value"),
     ({"designer": {"when": "always"}}, "cannot set when"),
     ({"product": {"gives": "nothing"}}, "cannot set gives"),
-    ({"auditor": {"model": "opus-5.6"}}, "stronger than the kit's sonnet-5.6: only the owner's word allows it, `kit owner role auditor opus-5.6 --words"),
+    ({"auditor": {"model": "opus-5.6"}}, "stronger than the kit's sonnet-5.6: only the owner's word allows it, and on it the coordinator runs `kit owner role auditor opus-5.6 --words"),
     ({"auditor": {"kinds": {"deep": {"model": "opus-5.6"}}}}, "`kit owner role auditor opus-5.6 --kind deep --words"),
     ({"designer": {"kinds": {"visuals": {"model": "sonnet-5.6", "edit": []}}}}, "kind visuals: no key 'edit'"),
     ({"designer": {"kinds": {"visuals": {"effort": "low"}}}}, "kind visuals: needs a 'model'"),
@@ -350,7 +350,7 @@ class Files(Project):
                 self.kit("roles", "gen")
                 code, _, err = self.kit("roles", "check")
                 self.assertEqual(code, 0)  # said, never refused
-                self.assertRegex(err, r"the brief of \w+ has \d+ tokens, more than \d+\. A warning, no wall: move `brief_tokens` .* never shorten a sentence for it")
+                self.assertRegex(err, r"the brief of \w+ has \d+ tokens, more than \d+\. A warning, no wall: `brief_tokens` in \S+ moves only on the owner's word; never shorten a sentence for it")
 
     def test_the_coordinator_reads_who_is_there(self):
         self.put(".kit/briefs/judge.md", "You judge.")
@@ -519,7 +519,7 @@ class Files(Project):
     def test_three_levels_of_children(self):
         self.kit("roles", "gen")
         self.commit()
-        for deep, want in ((3, ""), (2, "2 deep, and the pregroomer's helper is the 3rd; fix: kit roles depth"), (None, "")):
+        for deep, want in ((3, ""), (2, "2 deep, and the pregroomer's helper is the 3rd; fix: the coordinator runs kit roles depth"), (None, "")):
             self.world(depth=deep)
             for what in ("gen", "check"):
                 with self.subTest(deep=deep, what=what):

@@ -128,7 +128,7 @@ def up(place, says, sha=None, wt=None):
     copy, note = _record(place)
     if copy and copy.answers():
         if note.get("for") != str(place.top):
-            raise Wrong(f"a copy is up that {note.get('for', 'an earlier version of the kit')} asked for", "kit pictures down ends it, once nobody looks at it any more")
+            raise Wrong(f"a copy is up that {note.get('for', 'an earlier version of the kit')} asked for", "kit pictures down ends it at once: first ask who asked for it")
         if note["sha"] == want or not (sha or wt):
             return copy, note["sha"]
     down(place)

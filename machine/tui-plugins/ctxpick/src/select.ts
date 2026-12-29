@@ -29,7 +29,7 @@ export function parseSelection(items: Item[], args: string[]): Set<string> {
       continue
     }
     const exact = items.find((i) => i.key === arg)
-    if (!exact) throw new Error(`Unknown item "${arg}". Use numbers from --list, a group name, or summary:<Section>.`)
+    if (!exact) throw new Error(`Unknown item "${arg}". Use numbers from \`list\`, a group name, or summary:<Section>.`)
     keys.add(exact.key)
   }
   return keys

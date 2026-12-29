@@ -197,7 +197,7 @@ class Drop(Working):
                 (lane / ".venv/.gitignore").unlink()
                 common.write(lane / ".venv/plan.md", "his\n")
                 code, said = self.kit("drop", "a")
-                self.assertEqual((code, str(lane) in said, ": .venv/;" in said, "by hand" in said), (1, True, True, True), said)
+                self.assertEqual((code, str(lane) in said, ": .venv/;" in said, ("remove it by hand" if name == "killed" else "the owner deletes these files") in said), (1, True, True, True), said)
                 self.assertEqual((lane / ".venv/plan.md").read_text("utf-8"), "his\n")
                 shutil.move(lane / ".venv", self.wt / "saved")
                 code, said = self.kit("drop", "a")
@@ -251,9 +251,9 @@ class Drop(Working):
         self.assertEqual((self.kit("drop", "a")[0], (self.wt / "a").exists()), (0, False))
         self.assertEqual([(self.work / x / ".env").read_text("utf-8") for x in ("a/kept", "a/kept2")], ["of an earlier try", "his"])
         kept = (self.work / "a/kept").as_posix()
-        self.assertIn(f"kept in {kept} (.env) and {kept}2 (.env) and may", self.record("a/closed.json")["kept"])
+        self.assertIn(f"kept in {kept} (.env) and {kept}2 (.env): only the owner", self.record("a/closed.json")["kept"])
         (self.work / "a/kept/.env").unlink()
-        self.assertIn(f"kept in {kept}2 and may", self.kit("batch")[1])
+        self.assertIn(f"kept in {kept}2: only the owner", self.kit("batch")[1])
 
     def test_a_file_on_a_path_that_git_does_not_list_by_itself(self):
         """Over 259 signs on Windows, with `core.longpaths` off, as it is unless he turns it on."""

@@ -157,6 +157,10 @@ class Watched(Seen):  # one class: its scratch repository is made once
             with self.subTest(looked=minutes):
                 self.assertEqual("Nobody looks" in kit(), bool(said))
                 self.assertIn(said or "", kit())
+        os.utime(self.work / "kit/watch.json", (time.time() - 3600,) * 2)
+        for mode, way, other in (("live", "Run: kit tick once", "tell the owner"), ("off", "tell the owner", "Run: kit tick once")):
+            with self.subTest(mode=mode), mock.patch("tick.run.mode", lambda rule, mode=mode: mode if rule == "watch" else "off"):
+                self.assertEqual((way in kit(), other in kit()), (True, False), kit())
 
     # machine
     def test_a_stub_in_front_of_python(self):

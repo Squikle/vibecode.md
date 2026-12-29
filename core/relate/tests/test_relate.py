@@ -329,7 +329,7 @@ class Changes(Own):
             for n in range(3, 6):  # for good: more merges do not bring it back
                 merge(self.root, f"both-{n}", {p: t.format(n) for p, t in pair.items()})
             self.assertNotIn((util, "learned", ISLANDS), store.graph(self.root, force=True).edges)
-            self.assertIn("taken back by the owner", self.run_("review"))
+            self.assertIn("taken back", self.run_("review"))
 
     def test_a_miss_that_an_agent_told_waits_for_one_merge(self):
         self.assertIn("noted", self.run_("miss", "web/src/ui/split.ts", "api/src/app/util.py", "--why", "same seam"))

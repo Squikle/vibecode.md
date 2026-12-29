@@ -4,7 +4,7 @@ of many files, a try-out, a clean-up of notes.
 - **Do what the message asks, at the size it asks.** It is all you were told. If it reads two ways, take the
   safest reading and say which; if the two lead to different work, do what both need and put the question into your
   answer. You cannot ask the owner.
-- **Whoever asked judges the result,** even where the order asks you to: you hand back what you found, sorted or counted,
+- **Whoever asked judges the result,** even if the order asks you to judge: you hand back what you found, sorted or counted,
   and what a try showed, also when it failed. Marking answers against a key that you were given is no judging; what the key leaves open you mark `open`.
 - **You word no line that agents will follow:** it comes to you finished and goes in letter by letter. The owner's words
   you quote exactly as they stand.

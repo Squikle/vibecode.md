@@ -56,7 +56,7 @@ class Page:
                     self._cut(*cut)
                 cut = (line, raw) if cut == "empty" and raw.startswith("|") else None
             if raw.startswith("<<<<<<< "):
-                self.faults.append(Fault(line, f"marks {raw}", "a merge left its marks here: keep what is right and take the three marks out"))
+                self.faults.append(Fault(line, f"marks {raw}", "a merge left its marks here: keep what both sides wanted and take the three marks out"))
             if head := HEAD.match(raw):
                 self._head(head[1])
             elif last.strip() and re.fullmatch(r"\s{0,3}(=+|-+)\s*", raw):

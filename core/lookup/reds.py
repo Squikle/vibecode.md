@@ -52,7 +52,7 @@ def gate():
         import gate_part
         return gate_core, gate_part
     except ImportError as error:
-        texts.bad(f"the gate cannot be read, so no red can be judged: {error}", "renew the kit: kit deploy")
+        texts.bad(f"the gate cannot be read, so no red can be judged: {error}", "tell the coordinator: the kit here has to be renewed, kit deploy <the project's folder>")
     finally:
         sys.path.remove(folder)
 

@@ -232,7 +232,7 @@ class Start(Project):
                                          *({**ask, "n": n, "pick": "start it", "taken_at": NOW, "done": True, "answer": x} for n, x in ((4, "no, not now"), (5, "Start it"), (6, None), (8, "Ok"))),
                                          {**ask, "n": 7, "pick": "start it", "taken_at": NOW, "until": "2999-01-01T00:00:00"}])
         for line, want in (("Round: third-round", ""), ("Round: clean", "no round `clean` is due"), ("Ask: 1", ""), ("Ask: #1", ""),
-                           ("Ask: 2", "wait for the owner's answer"), ("Ask: 3", "only an ask whose time ran out"), ("Ask: 9", "opens nothing"),
+                           ("Ask: 2", "else wait for their answer"), ("Ask: 3", "only an ask whose time ran out"), ("Ask: 9", "opens nothing"),
                            ("Ask: 4", "the owner answered \"no, not now\""), ("Ask: 5", ""), ("Ask: 6", ""), ("Ask: 8", ""),  # the page says: type "ok"
                            ("Ask: 7", "opens nothing")):  # its asker went on before the time was over
             with self.subTest(line=line):

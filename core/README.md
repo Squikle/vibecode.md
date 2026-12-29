@@ -15,24 +15,24 @@ You tell one chat what you want. Its agent, the coordinator, turns each wish int
 
 **A project of the older kit** (`tools/work/kit.json` is there): not steps 1 to 3. Its own coordinator moves it, by a page: [move a project](guide/move.md).
 
-**See how it stands:** `python3 -I -X utf8 <kit>/core/kit.py status <project>`; `python3 -I -X utf8 tools/kit/kit.py view` in the project writes `Now.md` and prints its path.
+**See how it stands:** `python3 -I -X utf8 <kit>/core/kit.py status <project>`; `python3 -I -X utf8 tools/kit/kit.py view` in `<project>/.vibecode` writes `Now.md` and prints its path.
 
 **The license:** free to use, also at work, and to change for yourself; no product that competes with vibecode.md, neither out of it nor made with it. The terms: [LICENSE](LICENSE).
 
-**Take it out again:** `python3 -I -X utf8 <kit>/core/kit.py deploy <project> --remove` ends its timer in OpenCode. Then delete `<project>/.vibecode`. Your code and all that landed stay; the plans, records and open jobs go with the folder.
+**Take it out again:** `python3 -I -X utf8 <kit>/core/kit.py deploy <project> --remove` ends its timer in OpenCode. Your code and all that landed stay. The plans, records and open jobs lie in `<project>/.vibecode`: save what you want to keep, then delete it.
 
 **Your server takes no push to `main`** (a protected branch: every change is a merge request)? You push branches, the kit does the rest. **Let the server take each merge request as a merge commit or a squash, not as a rebase:** after that, later requests clash with the first ones. A server that allows nothing but a rebase is not supported.
 
-1. **The way in, once:** `git pull --ff-only`, then steps 2 to 4. Tell the coordinator that your server takes merge requests only: it sets `ship` to `request`. From the older kit, the move: what it changed in your project goes out by `git push origin main:add-kit` and a merge request; once that is in, `python3 -I -X utf8 tools/kit/kit.py pull`.
+1. **The way in, once:** `git pull --ff-only`, then steps 2 to 4 of "Try it". Tell the coordinator that your server takes merge requests only: it sets `ship` to `request`. From the older kit, the move: what it changed in your project goes out by `git push origin main:add-kit` in the project's own folder and a merge request; once that is in, `python3 -I -X utf8 tools/kit/kit.py pull`.
 2. **From then on:** finished work goes into your local `main` by itself and is tested there together. `Now.md` shows the line to push. Open the merge request, and once it is in, tell the coordinator. The kit takes the server's `main` in and keeps what was finished meanwhile.
    **Or let the coordinator send it:** say so in its chat, once for each project (`send`, off until then). It pushes what is tested and reviewed to a branch of its own, `kit-work-<your name>`, and opens the merge request with `gh` or `glab` where one is signed in, else it gives you the link. One request at a time: new work joins the open one, and its text says so. Never `main`, never by force, and merging stays with people.
-3. **Rather one merge request for each job?** `python3 -I -X utf8 tools/kit/kit.py tick mode merge off`. `Now.md` then shows a line for each finished job, which you push yourself, and nothing is merged on this machine.
-4. **Out again:** first `--remove --dry-run`. Does its line `undone with it` name a colleague's commit (it can where the tag `before-core` stands)? Then add `--back HEAD`, or that work goes too. `git push origin main:remove-kit`, a merge request, `git pull --no-rebase --no-edit`. After a squash one step more, or your next `git pull` fails: does `git diff origin/main` print nothing? Then `git reset --keep origin/main`.
-   **Is the older kit back?** Its git hooks refuse this pull and this reset unless `VIBECODE_MAIN` is `1`. In these lines it is, for that one command:
+3. **Rather one merge request for each job?** `python3 -I -X utf8 tools/kit/kit.py tick mode merge off`. `Now.md` then shows a line for each finished job, which the owner pushes, and nothing is merged on this machine.
+4. **Out again** (the push, the pull and the reset are the owner's to run): first `--remove --dry-run`. Does its line `undone with it` name a colleague's commit (it can where the tag `before-core` stands)? Then add `--back HEAD`, or that work goes too. `git push origin main:remove-kit`, a merge request, `git pull --no-rebase --no-edit`. After a squash one step more, or your next `git pull` fails: does `git diff origin/main` print nothing? Then `git reset --keep origin/main`.
+   **Did you bring the older kit back by a `git revert`?** Its git hooks refuse this pull and this reset unless `VIBECODE_MAIN` is `1`. The owner runs these lines; in them it is, for that one command:
    - macOS, Linux: `VIBECODE_MAIN=1 git pull --no-rebase --no-edit`; the step after a squash: `VIBECODE_MAIN=1 git reset --keep origin/main`
    - PowerShell: `$env:VIBECODE_MAIN='1'; git pull --no-rebase --no-edit; $env:VIBECODE_MAIN=$null`; the step after a squash: `$env:VIBECODE_MAIN='1'; git reset --keep origin/main; $env:VIBECODE_MAIN=$null`
 
-**Its tests:** `python3 -I -X utf8 <kit>/core/kit.py selftest`, 10 minutes or more; one part: `selftest find`, about 1 minute; single tests by their names: `selftest branch test_a test_b`. Three tests are one process, and as many of those run side by side as the computer has processors, less one of every 20 for you, but four at least.
+**Its tests:** `python3 -I -X utf8 <kit>/core/kit.py selftest`, 25 minutes or more; one part: `selftest find`, about 1 minute; single tests by their names: `selftest branch test_a test_b`. Three tests are one process, and as many of those run side by side as the computer has processors, less one of every 20 for you, but four at least.
 
 | Folder | Holds |
 |---|---|

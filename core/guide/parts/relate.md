@@ -25,7 +25,7 @@ trouble: It names the wrong things, or a check says FAULT
 | `nothing here is called ...` | no job, file or module has that name. Ask with another word |
 | `FAULT ...` from `kit relate check` | a plan names something that is gone. An agent can correct the line it names |
 | Two things are linked that have nothing to do with each other | `kit relate review` lists what it learned. `kit relate review --undo <pair>` takes one back for good |
-| Odd answers | delete `.work/kit/relate.sqlite`. It is built again at the next question |
+| Odd answers | you delete `.work/kit/relate.sqlite`; no agent may delete there. It is built again at the next question |
 
 **You can use it too:** `kit relate <a word>` in a terminal answers "what hangs on this?".
 

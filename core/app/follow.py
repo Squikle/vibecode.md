@@ -82,8 +82,7 @@ def restart(place, conf, head, was, note):
             return fail(f"`up` {'ended well' if code == 0 else 'stays'}, but in {ANSWER_S} s {why}")  # one that stays is not ended: it answers
         if over:
             stop(up.pid, when), gone()
-            return fail(f"`up` did not end in {LIMIT_S / 60:g} min, and " + (why if fresh else f"something answered at {conf['url']} before it already: the old version, or a program of yours. "
-                                                                             "If it is one, close it; if `up` stays, name the command that stops the old version as \"down\""))
+            return fail(f"`up` did not end in {LIMIT_S / 60:g} min, and " + (why if fresh else f"something answered at {conf['url']} before it already: the old version, or another program. If it is another program: end it if you started it, else tell the owner; if" " `up` stays, name the command that stops the old version as \"down\""))
         time.sleep(0.3)
 
 

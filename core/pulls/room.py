@@ -5,7 +5,7 @@ import os
 import common
 from branch import server, shared
 
-ANEW = "delete the folder `.work/kit/pulls.git`, it is only a copy; the next kit pulls makes it anew"
+ANEW = "tell the owner: the folder `.work/kit/pulls.git` is only a copy; once they delete it, the next kit pulls makes it anew"
 
 
 def _at():

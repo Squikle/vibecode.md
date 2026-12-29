@@ -143,8 +143,7 @@ def main(argv):
     pytest = "--pytest" in flags
     if pytest and subprocess.run([str(python), "-c", "import pytest"], cwd=run, capture_output=True, stdin=subprocess.DEVNULL,
                                  env=run_env(run, tree)).returncode:
-        texts.bad(f"no pytest in {python}", f"`{python} -m pip install pytest`, or name one that has it: --python <exe>; "
-                                            "or drop --pytest (unittest)")
+        texts.bad(f"no pytest in {python}", f"name one that has it: --python <exe>; or drop --pytest (unittest); to install it there, ask the owner first: `{python} -m pip install pytest`" "")
     rows, red, total, empty = [picks.ran(rest), *adds], bool(lost), 0, []
     planned = [("pytest " + " ".join(rest), rest, [])] if pytest else unit_calls(rest, run, tests)
     for n, (label, args, more) in enumerate(planned, 1):

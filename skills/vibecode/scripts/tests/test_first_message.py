@@ -38,7 +38,7 @@ class FirstMessage(unittest.TestCase):
         self.assertIn("\nmode: primary\n", head)  # in the agent list (Tab) of every folder
         self.assertEqual(list((self.tmp / "empty").iterdir()), [])  # the install wrote nothing into the folder
         start = text.split("## Start")[1].split("\n## ")[0]
-        for step in ("1. **Where you are", "`.vibecode/<part>/`", "2. **Nothing set up: set it up yourself",
+        for step in ("1. **Where you are", "`.vibecode/<part>/`", "2. **Nothing set up, and they want something built: set it up yourself;",
                      "the owner never runs init", "skill `vibecode`", "the first message as the idea",
                      "3. **Start reads, unasked", "4. **Act on the first message", 'never "ready'):
             self.assertIn(step, start)

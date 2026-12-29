@@ -414,7 +414,7 @@ class Copy:
         if not self.home.exists():
             return ""
         if not self.owned and not _take(self.held, self.home / "lock"):  # found by `running`: it may be another program's
-            raise Wrong(f"the copy at {self.url} belongs to a program that still runs", "end that one: its copy goes with it")
+            raise Wrong(f"the copy at {self.url} belongs to a program that still runs", "let it end, or end it if you started it: its copy goes with it")
         self.holds["ending"] = True
         self._note()
         self.left = clear(self.holds)

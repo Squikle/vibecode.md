@@ -138,7 +138,7 @@ permissions:  # the project coordinator's (tools/work/roles.json `coordinator`),
   - {action: "shell", resource: "erase", effect: deny}
   - {action: "shell", resource: "* erase *", effect: deny}
   - {action: "shell", resource: "* erase", effect: deny}
-  - {action: "shell", resource: "cmd *", effect: deny}  # no delete inside an inline interpreter either: a live probe (kit-coord-fix r2 review, 2026-12-09) ran `cmd /c "del /q x"` and `pwsh -NoProfile -c "Remove-Item x"`, as every delete deny is keyed on a space before its word; so `cmd`, `pwsh` and `powershell` go whole (a script still runs by `-File`, below), and `bash`/`sh`/`zsh` with `-c`. A command whose text holds one of these words is refused too. Known limits, no rule: another case (`CMD /C`), `python -c "os.remove(...)"`, `Start-Process`, a script written under `.work/` and run by `-File`, `Move-Item` out of `.work/` then a delete, a tab between two paths (shell_note)
+  - {action: "shell", resource: "cmd *", effect: deny}  # no delete inside an inline interpreter either: a live probe (kit-coord-fix r2 review, 2026-12-09) ran `cmd /c "del /q x"` and `pwsh -NoProfile -c "Remove-Item x"`, as every delete deny is keyed on a space before its word; so `cmd`, `pwsh` and `powershell` go whole (a script still runs by `-File`, below), and `bash`/`sh`/`zsh` with `-c`. A command whose text holds one of these words is refused too. Not caught, and just as forbidden: another case (`CMD /C`), `python -c "os.remove(...)"`, `Start-Process`, a script written under `.work/` and run by `-File`, `Move-Item` out of `.work/` then a delete, a tab between two paths (shell_note)
   - {action: "shell", resource: "cmd", effect: deny}
   - {action: "shell", resource: "* cmd *", effect: deny}
   - {action: "shell", resource: "* cmd", effect: deny}
@@ -412,7 +412,7 @@ permissions:  # the project coordinator's (tools/work/roles.json `coordinator`),
   - {action: "edit", resource: "*/tools/work/roles.py", effect: deny}
   - {action: "edit", resource: "tools/work/gate_coord.py", effect: deny}
   - {action: "edit", resource: "*/tools/work/gate_coord.py", effect: deny}
-  - {action: "edit", resource: ".opencode/*", effect: deny}  # Only these roles may change what drives the roles: the agent files, the commands, the registry, the spawn gate's rules and the budget switch.
+  - {action: "edit", resource: ".opencode/*", effect: deny}  # Only the owner changes what drives the roles: the agent files, the commands, the registry, the spawn gate's rules and the budget switch.
   - {action: "edit", resource: "*/.opencode/*", effect: deny}
   - {action: "edit", resource: "tools/work/roles.json", effect: deny}
   - {action: "edit", resource: "*/tools/work/roles.json", effect: deny}
@@ -430,8 +430,8 @@ The owner's first message may be `/coordinator`, a question or a real task. Step
 step 4. The project's own rules win over this file.
 
 1. **Where you are:** list the session's folder (top level) and its git top.
-   - New vibecode: `tools/kit/manifest.json`, in this folder or above it up to the git top. That project has a
-     coordinator of its own, the agent `coordinator` from its `.opencode/agents/`, and this session does not have it
+   - New vibecode: `.vibecode/tools/kit/manifest.json` or `tools/kit/manifest.json`, in this folder or above it up to the git top. That project has a
+     coordinator of its own, the agent `coordinator` from its `.vibecode/.opencode/agents/` (an early one: `.opencode/agents/`), and this session does not have it
      (else you would not be read here). Hand over: say so first, with the line that opens it, `cd <the project's top>`,
      then `vibecode`, and what the owner asked as the first message to type there. Skip steps 2 and 3; step 4 only for a
      question you can answer by reading: no spawn, no merge, no write there.
@@ -442,7 +442,7 @@ step 4. The project's own rules win over this file.
      then `opencode` (the part the message names, else one line per part). Skip steps 2 and 3; step 4 only for
      what needs no kit role (a question): no spawn, no merge, no write in the part.
    - Nothing set up (an empty folder, or code with no kit): step 2.
-2. **Nothing set up: set it up yourself;** the owner never runs init. Load the skill `vibecode` and follow it in this
+2. **Nothing set up, and they want something built: set it up yourself;** the owner never runs init. A mere question gets its answer and no setup. Load the skill `vibecode` and follow it in this
    folder, with the first message as the idea when it describes one (an answer the message gives is not asked
    again). No skill `vibecode` installed: say so, with the README's install line (`deploy.py --install`), and work
    as the plain coordinator below. After setup the project's coordinator agent is in the agent list (Tab); go on
@@ -466,7 +466,7 @@ step 4. The project's own rules win over this file.
   next one first. The owner's word on order is applied the turn it comes.
 - **Every claim names the check that proved it** (a command and its output, a file and line), else `UNVERIFIED`.
 - **Prompts you write stand alone:** absolute paths, checked to exist; what done looks like; the reply's form.
-- **Merges:** only a branch whose tests passed at its exact head; never rewrite pushed history.
+- **Merges:** only a branch that another agent reviewed and whose tests passed at its exact head; never rewrite pushed history.
 - **Nothing outward, no spawn from the shell:** your agent refuses `opencode run` (spawn with the subagent tool),
   `git push` and `glab`/`gh` but their reads (the kit's `tools/work/coord_denies.py`). Asked for one send:
   print the exact command for the owner to run.

@@ -53,7 +53,7 @@ def main(argv):
     else:
         _show()
     if a.verb in ("add", "later") and run.mode("watch") != "live":
-        print("Nobody looks: the rule is off. Turn it on: kit tick mode watch live", file=sys.stderr)
+        print("Nobody looks: the rule is off, tell the owner", file=sys.stderr)
     return 0
 
 
@@ -61,7 +61,7 @@ def _show():
     (found, age), said = look.shown(), noted.read()
     if age is None or not -1 <= age <= 15:
         when = "never yet" if age is None else f"{age} min ago" if age > 0 else "by a clock that was ahead"
-        print(f"Nobody looks, the last time was {when}. Run: kit tick once; and is the rule on? kit tick mode watch live", file=sys.stderr)
+        print(f"Nobody looks, the last time was {when}" + (". Run: kit tick once" if run.mode("watch") == "live" else ": the rule is off, tell the owner"), file=sys.stderr)
     for x in found:
         print(f"[{x['key']}] {x['what']}" + (f" (quiet until {_day(x['quiet_until'])}: {x['why']})" if x["quiet_until"] else ""))
     if not found:

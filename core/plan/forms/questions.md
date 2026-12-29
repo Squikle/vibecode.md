@@ -7,7 +7,7 @@
 
 ## Known red and flaky tests, per machine
 
-A test listed here may stay red at a merge; anything else red blocks it.
+Each row here mirrors an entry of `.kit/known-reds.json`; only that file lets a test stay red at a merge, and only one that was red or flaky on `main` before the job.
 
 | Test | Machine | State (red / flaky: passes alone 3 of 3) | Since | Owner batch |
 |---|---|---|---|---|

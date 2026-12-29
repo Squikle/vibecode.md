@@ -13,7 +13,7 @@ a line is for the coordinator to propose and for the owner to say.
   kit habits refusals                  rules that refuse, and how often the same was passed within 15 minutes: a wrong rule
   kit habits doubt [--top 10]          code that two builders or more doubted, as a job for the architect
   kit habits reads [--role <role>]     what a job of each role reads, by kind and size
-  kit habits chat <id> [--finds]       where the tokens of one chat went; --finds: only what costs less, or `none`
+  kit habits chat <id> [--finds]       where the tokens of one chat went; --finds: only the ways to make it cheaper, or `none`
 
 Each takes --since: 3d, 12h, 90m (before now), 2026-12-01 or 2026-12-01T10:30."""
 WORDS = ("routines", "refusals", "doubt", "reads", "chat")

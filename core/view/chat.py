@@ -62,16 +62,16 @@ def text(now):
     for a in common.read(common.work() / "kit" / "asks.json") or []:
         if (one := facts.question(a, known.get(a["batch"]), now)) and one["stands"] == "lost":
             out.append(f"- NOT DELIVERED, their answer \"{one['answer']}\" to question {one['n']}, \"{one['ask']}\": {one['why']}. Start a job with it, then "
-                       f"kit ask done {one['n']} --job <its id>; needed no more: --job -")
+                       f"the coordinator runs kit ask done {one['n']} --job <its id>; needed no more: --job -")
         elif one and one["stands"] == "open":
             over = f"\"{one['title']}\" is already {one['ended']}. " if one["ended"] else ""
             asked += 1
             went = "It is not done until they answer" if page.undone(one) else f"Waits until {one['until']:%H:%M}, then goes on with \"{one['pick']}\"" if one["until"] \
                 else f"No answer by {one['limit']:%H:%M}, so the work goes on with \"{one['pick']}\"" if one["limit"] and not one["taken"] else f"Went with \"{one['pick']}\""
-            out.append(f"- waits on them, so name it in this reply: question {one['n']}, \"{one['ask']}\" {went}. {over}"
-                       f"If the owner answers it, you run: kit ask done {one['n']} --words \"<the answer>\"; if they say fine so{'' if one['until'] else ', or it is out of date'}: kit ask done {one['n']}")
+            out.append(f"- waits on them; your role's text says whether to name it now: question {one['n']}, \"{one['ask']}\" {went}. {over}"
+                       f"If the owner answers it, the coordinator runs (another role sends it those words by `kit say coordinator`): kit ask done {one['n']} --words \"<the answer>\"; if they say fine so{'' if one['until'] else ', or it is out of date'}: kit ask done {one['n']}")
     if asked > 1:
-        out.append(f"- all {asked} questions go into one message: kit ask open has them with their choices")
+        out.append(f"- {asked} questions are open: kit ask open has them with their choices")
     return "\n".join(out)
 
 

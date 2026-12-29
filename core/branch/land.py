@@ -68,7 +68,7 @@ def refuse_edits(new: str) -> None:
     common.refuse_planted(new)
     if files := in_the_way(new):
         main = common.main_checkout()
-        shared.refuse_open(main, files, f"open edits in {main}, in what this merge writes", "commit them there, or move them away", 3)
+        shared.refuse_open(main, files, f"open edits in {main}, in what this merge writes", "ask whoever wrote them to commit them or move them to their job; discard nothing", 3)
 
 
 def land(new: str) -> bool:
@@ -96,14 +96,14 @@ def land(new: str) -> bool:
         back = f'{shared.leave(main)}, then {there} update-ref ' + (
             f'-d "refs/heads/{new_one}" {new[:12]}' if new_one else f'"refs/heads/{where}" {before[:12]} {new[:12]}')
         common.refuse(f"{where} got this merge, main did not: {main} was switched to it in that very moment. To take it "
-                      f"back: {back}", "then run this again", 3)
+                      f"back: {back}", "the owner does that in a terminal; then run this again", 3)
     some = _take_back(new)
     forget()
     if not shared.within(MAIN, new):
         return False
     refuse_edits(new)
     if (held := _held()) or ".lock'" in done.stderr:
-        common.refuse(held or f"git is at work in {main}, or was a moment ago", "end it there", 3)
+        common.refuse(held or f"git is at work in {main}, or was a moment ago", "wait until that git has ended, then run this again; a lock that stays goes by the `kit drop --lock` line that this message names, now or then", 3)
     common.refuse(f"git did not take the merge into {main}: {shared.said(done)}", "see git's message",
                   3 if some or busy() else 1)  # some: it could not write a file that is open
 
@@ -120,7 +120,7 @@ def settle() -> str | None:
     if shared.in_main(new):
         return new
     if held := _held():  # not of this merge: what it left half waits until that git is through
-        common.refuse(held, "end it there", 3)
+        common.refuse(held, "wait until that git has ended, then run this again; a lock that stays goes by the `kit drop --lock` line that this message names, now or then", 3)
     _take_back(new)
     forget()
     return None
@@ -270,7 +270,7 @@ def _reset(names: list[str]) -> None:
                           cwd=main, wait=LAND_S)
     if done.returncode:
         common.refuse(f"{main} holds half a merge that git cannot take back: {shared.said(done)}",
-                      "close what holds those files", 3)
+                      "end what holds those files if you started it, else tell the owner", 3)
 
 
 def _changed(old: str, new: str) -> dict[str, str]:

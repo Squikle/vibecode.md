@@ -194,7 +194,7 @@ def aside(one: Path, names: list[str], brought: set[str]) -> tuple[list[tuple[st
                 if do(lambda: blocked(above / "x") or any((main / above).iterdir()) or (main / above).rmdir()):
                     break
         except common.Refused as e:
-            stuck = stuck or common.Refused(f"{e.why}. Close what holds it, then run this again", e.fix, 3)
+            stuck = stuck or common.Refused(f"{e.why}. End what holds it if you started it, else tell the owner; then run this again", e.fix, 3)
     return words, stuck
 
 
@@ -223,12 +223,12 @@ def _not_back(part: list[str], gone: list[str], done) -> common.Refused:
         why += f". What you saved meanwhile in {shared.names(his)} is the newer one and stays"
     if gone:
         some = " ".join(f'"{x}"' for x in gone[:shared.SHOWN])
-        why += f'. Or by hand, only what is missing: git -C "{main.as_posix()}" checkout-index -u -- {some}'
-    return common.Refused(why, "close what holds those files", 3)
+        why += f'. Or the owner types in a terminal, only what is missing: git -C "{main.as_posix()}" checkout-index -u -- {some}'
+    return common.Refused(why, "end what holds those files if you started it, else tell the owner", 3)
 
 
 def tell(words: list[tuple[str, Path]]) -> None:
-    common.refuse(_line(words), "take what you need, then delete the second file", 3)
+    common.refuse(_line(words), "tell the owner: they take what they need, and only they delete the second file", 3)
 
 
 def blocked(name) -> bool:
@@ -262,7 +262,7 @@ def do(act):
     except FileNotFoundError:
         return None
     except OSError as e:
-        common.refuse(f"half a merge cannot be taken back: {e.filename}: {e.strerror}", "close what holds it", 3)
+        common.refuse(f"half a merge cannot be taken back: {e.filename}: {e.strerror}", "end what holds it if you started it, else tell the owner", 3)
 
 
 def _line(words: list[tuple[str, Path]]) -> str:
@@ -270,8 +270,8 @@ def _line(words: list[tuple[str, Path]]) -> str:
     main = long(common.main_checkout())
     both = [(plain(main / name) if (main / name).is_file() else "/dev/null", plain(kept)) for name, kept in words]
     git = "git -c core.longpaths=true" if os.name == "nt" and max(len(x) for two in both for x in two) > 240 else "git"
-    return (f"what you saved in {shared.names(x for x, _ in words)} while a merge was at work there is kept in a "
-            "second file, to be deleted when you have what you need. Both: " +
+    return (f"what the owner saved in {shared.names(x for x, _ in words)} while a merge was at work there is kept in a "
+            "second file, which only the owner deletes, once they have what they need. Both: " +
             "; ".join(f'{git} diff --no-index -- "{a}" "{b}"' for a, b in both))
 
 

@@ -99,10 +99,10 @@ def _write(top, vault, rev, logs, preview, key):
     first = not (vault / ".vaultify").is_dir()
     around = next((x for x in (top, common.project()) if vault.is_relative_to(x)), None)
     if first and around and source.git(around, "check-ignore", "-q", vault).returncode == 1:
-        common.refuse(f"git would store every note of {vault}", 'give a folder that git ignores: kit owner set vault ".work/vault"')
+        common.refuse(f"git would store every note of {vault}", 'ask the owner for a folder that git ignores, such as .work/vault: kit owner set vault "<the folder>" --words "<their words>"')
     texts, folder, tracked = _docs(top, rev)
     if not any(p.startswith("docs/") for p in texts):    # else an empty answer would clear the vault
-        raise (_NoDocs if first else common.Refused)(f"no docs in {folder} on main", "commit them, or set `docs_folder` in .kit/kit.json")
+        raise (_NoDocs if first else common.Refused)(f"no docs in {folder} on main", "whoever wrote the docs commits them; if they lie in another folder, name it as `docs_folder` in .kit/kit.json, by `kit own`")
     vault.mkdir(parents=True, exist_ok=True)
     git_said = []
     fresh = not first and not (vault / ".vaultify/kit").is_file()

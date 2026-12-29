@@ -25,7 +25,7 @@ One yes of yours is one restart.
 |---|---|
 | OpenCode does not come back | a file opens on your screen. It says what to do and who was cut |
 | The restart itself was cut off half-way | say "restart OpenCode" again. It finishes: nothing is cut twice, and nobody is told twice |
-| A program goes on that a cut command had started | the agent is told to look for it and to end it |
+| A program goes on that a cut command had started | the agent is told to look for it, and to end it if it is its own |
 
 **Works with:** [guard](guard.md) lets no agent restart OpenCode any other way.
 

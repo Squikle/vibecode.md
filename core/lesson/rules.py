@@ -108,7 +108,7 @@ def _in_git():
     held, silent = git((0,), "ls-files", "--", f":(top,icase).work/{FILE}", f":(top,icase).work/{BEFORE}")
     if held:
         names = " ".join(sorted({"/".join(x.split("/")[:2]) for x in held}))
-        return f"git has {held[0]}, and lessons are private", f'git -C "{top.as_posix()}" rm -r -q --cached {names}, then commit that'
+        return f"git has {held[0]}, and lessons are private", f'tell the owner; they ask for it in their own `build` chat: git -C "{top.as_posix()}" rm -r -q --cached {names}, then commit that'
     names = f".work/{FILE}", f".work/.{FILE}.x.tmp", f".work/{BEFORE}/x.md"  # the second: what a killed write leaves
     hides, mute = git((0, 1), "check-ignore", "--", *names)
     if not (silent or mute) and len(hides) < len(names):
@@ -150,7 +150,7 @@ def left():
     asked = [(x, here.of(x)[0]) for x in stored]
     new, less = sum(old is None for _, old in asked), {old["id"] for x, old in asked if old and both.lacks(x, old)}
     says = [f"{new} lessons that nobody is told"] * bool(new) + [f"{len(less)} with another count, check, act or note ({fold(less)})"] * bool(less)
-    return f'{path} holds {" and ".join(says)}: `kit lesson take "{path}"`' + (
+    return f'{path} holds {" and ".join(says)}; if it is a list of mistakes: `kit lesson take "{path}"`' + (
         ', or `"lessons": "docs"` in .kit/kit.json to keep them in git' if private() else "") if says else ""
 
 
@@ -495,7 +495,7 @@ def taking(path, acts=(), kept=()):
     if path.resolve() == place().resolve():
         common.refuse(f"{path} is the project's own list", "name another file", 2)
     if row := forms.wide(text):
-        common.refuse(f"{path}, line {row}: a table of lessons with more columns, a form that is not known", "cut that table out, or take the list it was made from", 2)
+        common.refuse(f"{path}, line {row}: a table of lessons with more columns, a form that is not known", "take a copy of the file without that table and say what stayed out, or take the list it was made from", 2)
     found, none = _found(text)
     if not found:
         common.refuse(f"{path} holds no lesson in a form that is known", "`kit lesson --help` shows the forms", 2)

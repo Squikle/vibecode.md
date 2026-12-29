@@ -52,7 +52,7 @@ def take_in() -> str:
             common.refuse(f"the server gives no answer: {shared.said(fetched)}", "run this again once git fetch works", 3)
         return f"main holds all of the server's {there[:12]}"
     if stop := land.busy():
-        common.refuse(stop, "end it there", 3)
+        common.refuse(stop, "end it there only if you began it, else wait; a lock that stays goes by the `kit drop --lock` line, where this message names one; an open merge or conflict that nobody works on is the owner's to settle", 3)
     for _ in range(TRIES):
         main = shared.sha(land.MAIN)
         new = there
@@ -129,7 +129,7 @@ def refuse_missing(b: dict, head: str) -> None:
     again = f"run kit merge {b['id']} again"
     if clash:
         common.refuse(f"the server's main does not hold {b['id']}, and changed the same lines in {lacks}",
-                      f"in its lane, git merge main, then kit ready {b['id']}")
+                      f"its builder runs git merge main in its lane, then kit ready {b['id']}")
     if not lacks:
         common.refuse(f"nothing of {b['id']} is left to merge", f'kit drop {b["id"]} --keep-branch "nothing left of it"')
     if shared.sha(f"refs/remotes/origin/{b['branch']}") == head:

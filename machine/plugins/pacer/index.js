@@ -277,7 +277,7 @@ export function paceMessage(prev, cur, s, now, slot = "main") {
   const sinceSend = now - (s.lastSend ?? 0)
   const msg = (why, tail, wake) => ({ why, wake, text: `[pacer ${slot}] ${hhmm(now)} ${why}: ${line}.${tail} Reply in 2 lines.` })
   const reset = prev?.ok && [["h5", true], ["d7", !!cur.week]].some(([k, on]) => on && pct(prev, k) != null && pct(prev, k) >= 95 && pct(cur, k) < pct(prev, k) - 40)
-  if (reset) return msg("RESET", " The limit reset. Resume the stopped children with the keep-alive line, then go on.", true)
+  if (reset) return msg("RESET", " The limit reset. Resume the children that the limit stopped with the keep-alive line, then go on.", true)
   if (cur.mode === "HOLD" && idle >= IDLE_WAKE && sinceSend >= IDLE_WAKE)
     return msg("HOLD", " HOLD: start nothing new; idle children get a warm-only ping (Reply OK, no tools); running ones finish their step.", true)
   if (prev?.ok && prev.mode && prev.mode !== cur.mode) {

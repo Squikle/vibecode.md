@@ -168,7 +168,7 @@ def _engine(was: dict | None, now: dict | None) -> list[str]:
     if now is None:
         return [f"{SETTINGS} is a link or cannot be read, so nobody can see what it changes"]  # one with a broken text is red in the gate before this
     old, new = ((x or {}).get("engine", common.DEFAULTS["engine"]) for x in (was, now))
-    return [f"`engine`: {old} -> {new}, which says what the owner wrote"] * (old != new)
+    return [f"`engine`: {old} -> {new}, which decides what counts as the owner's words"] * (old != new)
 
 
 def _what(name: str) -> str:
@@ -247,8 +247,8 @@ def arguments(p: argparse.ArgumentParser) -> argparse.ArgumentParser:
     p.add_argument("--head", metavar="SHA", help="default: the ready one")
     p.add_argument("--unreviewed", metavar="WHY", help="with no review that says ready: with --words, or to take back one whole merge that does harm; never for fixed files")
     p.add_argument("--words", metavar="THEIRS", help="the owner's yes to a change of vibecode's core or to a job that nobody reviewed, letter by letter; the refusal of a merge says when")
-    p.add_argument("--since", metavar="NEWEST", help="with --words: the owner's newest message in that chat, word for word, when they wrote more after that yes and none of it is a no")
-    p.add_argument("--unread", metavar="WORDS", help="the chats cannot be read: who confirms that nothing more was asked for, and how")
+    p.add_argument("--since", metavar="NEWEST", help="with --words: the owner's newest message in that chat, word for word, when they wrote more after that yes, and none of it says no, puts it off or asks for something first")
+    p.add_argument("--unread", metavar="WORDS", help="the chats cannot be read: who confirms, and what: that the owner typed nothing to the builder, or that what they typed was handed in anew")
     return p
 
 
@@ -293,7 +293,7 @@ def allowed(a, b: dict, what: str) -> str:
             print(f"--words was not needed: {a.id} changes nothing of vibecode's core", file=sys.stderr)
         return ""
     if not (a.words or "").strip():
-        common.refuse(f"{a.id} changes vibecode's core: {what}. Put that to the owner, with each other job that waits for their yes, each by its name (`{a.id}`), and this once, word for word: \"{WARNING}\" {behind(a.id)}",
+        common.refuse(f"{a.id} changes vibecode's core: {what}. Put that to the owner, with each other job that waits for their yes, each by its id in backticks (`{a.id}`: their yes is looked up by it), and this once, word for word: \"{WARNING}\" {behind(a.id)}",
                       f'their yes: kit merge {a.id} --words "<their words>"{", or the words in which they asked for it, when all they wrote is `put the <role> on <model or effort>`" * (not says(b, OURS))}. All other work goes on')
     from roles import owner
     found, since = owner._said(a.words), _since(a.id, what)
@@ -348,7 +348,7 @@ def meant(found: dict, a, since: str, line: str, ordered=False) -> None:
     words, wrote = found["text"], f"the owner's words of {found['at']}"
     later = [t for t in common.engine().owner_texts() if t["at"] >= found["at"] and (t["at"], t["text"]) != (found["at"], words)]
     if newer := next((t for t in later if _names(t["text"], a.id, True)), None):
-        common.refuse(f"they wrote about `{a.id}` once more, {newer['at']}", "quote that one; is it no clear yes: ask them")
+        common.refuse(f"the owner wrote about `{a.id}` once more, {newer['at']}", "quote that one; if it is no clear yes, ask them")
     before, after = owner.around(found)
     asked = owner.asked(found, before)
     told = lambda m: m["who"] == "agent" and m["at"] >= since and _names(m["text"], a.id) and owner.flat(line) in owner.flat(m["text"])

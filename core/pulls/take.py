@@ -67,7 +67,7 @@ def _take(n, words):
         book.settled(n)
         print(done.stdout.strip())
         print(f"TAKEN #{n} as {job}. Nothing was sent. It goes into `main` as one commit of the job, so GitHub does not show it as merged: "
-              f"once that is there, kit pulls close {n}")
+              f"once that is there, ask the owner whether to close it: kit pulls close {n} \"<reason>\" --words \"<their words>\"")
 
 
 def _next(n):
@@ -84,19 +84,19 @@ def _new(n, job, words, after):
     if found["at"] <= after:
         common.refuse(f"#{n} was taken on that word once, and that job is over", f"tell them how it ended and what is new in #{n}, and ask again")
     if not look:
-        common.refuse(f"nobody has read #{n} as it is now, and its tests would run here", f"kit pulls look {n}, then this line again: their word stays good")
+        common.refuse(f"nobody has read #{n} as it is now, and its tests would run here", f"kit pulls look {n}, then this line again: their word stays good until #{n} changes")
     if look["verdict"] != "FITS" and look["read"] > found["at"]:
         common.refuse(f"the reviewer said after their word: {look['verdict']}, {look['says']}", "tell them that, and ask again")
     server.fetch(pull)
     base, here = server.base(pull), common.work() / "pulls" / str(n)
     if base == pull["head"]:
-        common.refuse(f"main has all of #{n} already", f"nothing is left to take; tell the owner. It may still be open there: kit pulls close {n}")
+        common.refuse(f"main has all of #{n} already", f"nothing is left to take; tell the owner. It may still be open there: ask them whether to close it, kit pulls close {n} \"<reason>\" --words \"<their words>\"")
     names = room.told("diff", "--name-only", "-z", "--no-renames", base, pull["head"]).split("\0")
     hooks = shared.git("config", "core.hooksPath").stdout.strip().replace("\\", "/").removeprefix("./").rstrip("/").removesuffix("/_")
     acts = (*LIVE, *[f"{hooks}/".casefold()] * bool(hooks))
     if any((at := f"{x}/".casefold()).startswith(acts) or any(y.startswith(at) for y in acts) or re.search(SHORT, x) for x in names if x):  # `Tools/Kit` can be the same folder; a link may stand for it, or for one above it
         common.refuse(f"#{n} changes the kit's copy or records, git's hooks or `.lfsconfig`, or has a short name (`GITHOO~1`) that can stand for one: that acts here before anybody tests it",
-                      "tell the owner; close it, and ask for the change without that")
+                      "tell the owner, and offer to close it and to ask for the change without that")
     text = BRIEF.format(n=n, who=pull["who"], at=found["at"], words="\n".join(f"> {x}" for x in found["text"].splitlines()), head=pull["head"], base=base,
                         about=here / "about.md", review=look["file"], job=job, kit=common.kit_cmd()[-1])
     common.write(here / "brief.md", text)

@@ -1,6 +1,6 @@
 # Design rule sets: when to read which
 
-Read only the set a job needs. 01-08 are trimmed copies of published rule sets with their licence header (new wording only where a link led to a file not copied); 09-12 are our
+Read only the set a job needs. 01-08 are trimmed copies of published rule sets with their licence header (some wording is vibecode's own); 09-12 are our
 own digests with their sources. Picked for restraint over decoration. `kit design <number or word>` reads this table.
 They are opinions with a source and fill only what the product leaves open; `06`, `08`, `09`, `11` and `12` describe one kind of look, a calm, dense, often dark tool.
 
@@ -19,7 +19,7 @@ They are opinions with a source and fill only what the product leaves open; `06`
 | `11-digest-dense-pro-tool-ui.md` | a dense tool surface: density, IDE conventions, progressive disclosure, loading and feedback | own digest |
 | `12-digest-ui-look.md` | a look spec or review: dark surfaces, borders, colour/color, font and typography, spacing, hover, minimalism; the seven review tests | own digest |
 
-A number in a rule set is a start; the project's own token wins.
+Which number wins, and which set where two differ: `kit design how`, "Read, in this order", point 4.
 
 ## Credits of the digests (read 2026-11-30)
 
@@ -49,7 +49,7 @@ page states none is left out, unless it was only ever an idea (last row).
 
 ## Licence texts of the copies
 
-- `08` and the Apache-2.0 sources: `LICENSE-APACHE-2.0.txt` beside this file. `08`: Copyright 2025 Paul Bakaus; changed: trimmed, two files joined.
+- `08` and the Apache-2.0 sources: `LICENSE-APACHE-2.0.txt` beside this file. `08`: Copyright 2025 Paul Bakaus; changed: trimmed, two files joined, some wording.
 - `01` to `07` are MIT. Copyright (c) 2025 Vercel Labs (`01`); (c) 2026 Emil Kowalski (`02`, `03`); (c) 2026 Jakub
   Krehel (`04` to `07`). The notice their licence asks every copy to carry:
 

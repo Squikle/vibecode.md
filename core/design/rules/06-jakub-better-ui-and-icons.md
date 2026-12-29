@@ -13,7 +13,7 @@ This skill holds the visual polish for surfaces and icons, with the exact value 
 
 ## Exact values, optional polish
 
-The values below are exact, not ranges to approximate. An outline at `oklch(0 0 0 / 0.1)` is not one at `0.15`, and a `1.5px` stroke is not `2px`. The optical nudges and the concentric padding cutoff are the exceptions. They are starting points, judged by eye.
+The values below are exact, not ranges; the project's own win, not below the floors in `10`. An outline at `oklch(0 0 0 / 0.1)` is not one at `0.15`, and a `1.5px` stroke is not `2px`. The optical nudges and the concentric padding cutoff are the exceptions. They are starting points, judged by eye.
 
 Keep the project's component library, tokens and density. A deliberate and consistent project convention, such as a style with no shadows, is a preference and not a finding. The same detail done two ways within the project is a finding.
 
@@ -71,7 +71,7 @@ A standalone review ranks and reports like this:
 
 # Icons
 
-Icon stroke weight, sizing, state colors, variants and RTL mirroring.
+Icon stroke weight, sizing, state colors and variants.
 
 ## Match icon stroke to text weight
 
@@ -140,7 +140,7 @@ Where an icon set offers outline and filled variants, use them as a state pair, 
 <TabIcon variant="solid" />
 ```
 
-Cross-fade the swap only where the change is infrequent, such as a bookmark or a like, with the values `better-motion` gives. An active tab swaps instantly.
+Cross-fade the swap only where the change is infrequent, such as a bookmark or a like, with the times in `09`. An active tab swaps instantly.
 
 ## Design at render size
 

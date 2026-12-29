@@ -59,7 +59,7 @@ def past(locks, marks=(), where="", others=(), blind=False) -> bool:
                         print("kit: if a commit was open there: once it has ended, and before the next one, run "
                               f'git -C "{common.main_checkout().as_posix()}" reset -q', file=sys.stderr)
         except OSError as e:
-            common.refuse(f"a killed git left {x}, and it cannot be removed: {e.strerror}", "close what holds it", 3)
+            common.refuse(f"a killed git left {x}, and it cannot be removed: {e.strerror}", "end what holds it if you started it, else tell the owner", 3)
     return True
 
 
@@ -87,9 +87,9 @@ def _name(lock) -> str:
 def way(locks) -> str:
     """What helps when they stay. That is a look at them too."""
     _old(locks)
-    ask = (", first ask whether a commit message is open in the main checkout, also in a container or in WSL: the next commit "
+    ask = (", first ask the owner whether a commit message is open in the main checkout, also in a container or in WSL: the next commit "
            "would undo that one. If none is") if any(x.name == "index.lock" for x in locks) else ""
-    return f"If that lasts over {OLD_S // 60} minutes{ask}: kit drop --lock {' '.join(map(_name, locks))}"
+    return f"If that lasts over {OLD_S // 60} minutes{ask}: the coordinator runs kit drop --lock {' '.join(map(_name, locks))}"
 
 
 def unlock(names: list[str]) -> None:
@@ -136,7 +136,7 @@ def which(path):
     except (FileNotFoundError, NotADirectoryError):
         return None
     except OSError as e:
-        common.refuse(f"{path} cannot be read: {e.strerror}", "close what holds it", 3)
+        common.refuse(f"{path} cannot be read: {e.strerror}", "end what holds it if you started it, else tell the owner", 3)
     return found.st_ino, found.st_mtime_ns, found.st_size
 
 

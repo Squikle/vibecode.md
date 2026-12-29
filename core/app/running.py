@@ -12,7 +12,7 @@ from place import git, idle, stamp, state
 ANSWER_S = 5  # one question to the app
 THERE_S = 0.4  # somebody who listens is there at once
 UNSEEN = "the app does not tell its version, so this is what was started, not what was seen"
-ALONE = "another program answers there, or the app itself, which the kit lost hold of: close it first"
+ALONE = "another program answers there, or the app itself, which the kit lost hold of: end it if you started it, else tell the owner"
 
 
 class _Http(http.client.HTTPConnection):
@@ -146,4 +146,4 @@ def newer(place, conf, runs, main):
     count = lambda *more: int(git(place, "rev-list", "--count", "--first-parent", *more, f"{runs}..{main}")[1] or 0)
     merges = count("--merges")
     n, what = (merges, "merge") if merges else (count(), "commit")
-    return f"main is newer by {n} {what}{'s' * (n != 1)} ({main[:8]}): `kit app run` brings it up"
+    return f"main is newer by {n} {what}{'s' * (n != 1)} ({main[:8]}): `kit app run` restarts the app"

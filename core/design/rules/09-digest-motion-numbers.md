@@ -26,7 +26,7 @@
 | Panel / sidebar / modal into view | **200–300 ms** | NN/g |
 | Large move across a big screen | up to **400 ms**; 500 ms "feels like a drag" | NN/g |
 | Exit vs enter | exit **shorter** (e.g. enter 300 → exit 200–250) | NN/g |
-| Stagger | **20–40 ms/item**, whole cascade **under 200 ms** (never over 500), one curve for all; or none | Emil (remove-animations); lottiefiles |
+| Stagger | **20–40 ms/item**, whole cascade **under 200 ms** (never over 500), one curve for all; or none | lottiefiles |
 
 NN/g's overall band: most UI animation 100–500 ms, typically 100–400 ms. Small changes such as 250 vs 300 ms feel noticeably different, so tune by eye.
 
@@ -63,7 +63,7 @@ Note: in this token file, `emphasized` and `standard` have the same cubic value.
 ### Conflict to resolve: easing on exits
 - NN/g and M3 use an **accelerate** curve (ease-in) for objects leaving the screen.
 - Emil: **never `ease-in` on UI**, because it delays the moment the user is watching.
-- **Recommendation:** popovers, menus and tooltips closing → short (~100–150 ms) **ease-out/fade**, or instant. Use accelerate only for a large panel that leaves the screen for good, and keep it short. Pick one rule and write it into the project's design doc.
+- **Recommendation:** popovers, menus and tooltips closing → short (~100–150 ms) **ease-out/fade**, or instant. Use accelerate only for a large panel that leaves the screen for good, and keep it short.
 
 ## "Snappy like Android, expressive like Apple" in practice
 - **Android/M3 snappy** = fast start (decelerate curves), short tokens (100–250 ms), one container transforming instead of several things moving.
@@ -82,12 +82,12 @@ Note: in this token file, `emphasized` and `standard` have the same cubic value.
 | A floating control group | appear 150 ms fade + 2–4 px translate from its anchor; disappear ~100 ms; no delay on show if it was just visible |
 | A view opened from an item | 200–250 ms decelerate from the clicked node's position (shows where it came from); instant when opened via keyboard |
 | Context menu / submenu | menu ≤150 ms fade/scale 0.97→1 from the cursor; **submenus instant** |
-| Toasts / notifications | 200–300 ms in, shorter out; none for things the user did not cause |
+| Toasts / notifications | 200–300 ms in, shorter out; no motion for things the user did not cause |
 | Drag-resize splitters | no easing during drag (1:1); settle snap 150–200 ms |
 
 ## Reduced motion
 `@media (prefers-reduced-motion: reduce)`: remove translate, scale and parallax. Keep opacity fades of ≤150 ms or switch instantly. Never hide state changes that only motion revealed: add a static cue instead. WCAG 2.3.3 (AAA) asks that interaction-triggered motion can be turned off. Apple HIG: make motion optional.
-The reduced path, per motion (lottiefiles): no spatial move, opacity kept, no spring, duration halved or less, no loop. Every motion time goes to `0ms` in one place.
+The reduced path, per motion (lottiefiles): no spatial move, opacity kept, no spring, duration halved or less, no loop. Every time of a move goes to `0ms` in one place; kept fades keep theirs.
 
 ## Rules kept from the 2026-11-30 reads (sources and licences at the bottom)
 

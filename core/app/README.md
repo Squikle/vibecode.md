@@ -1,6 +1,6 @@
 # app: the owner's app follows `main`
 
-After a merge the app that the owner has open restarts by itself, so they try the new state and not the old one.
+After a merge the app that the owner has open restarts by itself, once `.kit/app.json` says `"follows": true` and how it starts, so they try the new state and not the old one.
 
 <!-- format: begin -->
 ## `.kit/app.json`: how this project's app runs
@@ -72,7 +72,7 @@ The project writes it, all of the kit reads it. `kit app` starts the owner's app
 - **Write them bare:** `--data {work}`, not `--data "{work}"`. A value with a space gets its quotes when it is filled in.
 - **A value may hold** letters, digits, spaces and `. _ - / \ : ~ ( ) + @ , =`. Any other sign in it, as in a file named `a&b.js`, is refused, because a shell would read it.
 - **Every other `{...}`** stays as it is.
-- **The copy never touches the owner's app:** its `up` has to use `{port}` (and `{port2}` for a second one), and what it writes goes to `{work}`.
+- **The copy must not touch the owner's app:** its `up` has to use `{port}` (and `{port2}` for a second one), and what it writes goes to `{work}`.
 - **Copies run side by side,** each with its own ports. So what `second.up` starts (a container, a compose project) needs a name with `{port}` in it, such as `docker compose -p shop-{port}`: then two copies never share one. `second.down` names the same.
 - **`second.down` needs `{port}` or `{work}`,** and `docker compose` in `second.up` and `second.down` needs `-p <a name with {port}>`: else it could stop the owner's app, so `kit walk` refuses it.
 - **`second.down` copes with nothing there:** it also runs after a start that failed, or that said "not now". When it ends with an error, the copy counts as not gone, and the command runs again at each later try, maybe hours later. So let it name what is the copy's own (`shop-{port}`, a file in `{work}`), never "whoever listens at `{port}`": that may be another program by then.
@@ -115,9 +115,9 @@ With an `up` there, `ship.deploy` and `ship.health` are not used.
 - **How it knows:** with `version` the app said it. Without it, and with an `up` that stays, the kit's own process runs. Without it, and with an `up` that ended, the word adds "the app does not tell its version, so this is what was started, not what was seen": an old one that went away for a moment and came back looks the same from outside.
 - **A merge needs no restart** when the app answers and runs this state of `main` already, or when only `idle` files changed since. When it does not answer, as after a reboot, it is started in both cases. The exception: an app that ended with an error within 20 minutes of its start counts as one that did not start.
 - **A merge during a restart** gives exactly one more after it, with the last state, however many merges there were.
-- **A start that fails** keeps its reason and last lines, and `status` names the state that ran before and whether it still answers. **That version is not tried again** by `kick`, whoever calls it: only a newer `main`, a publish or `kit app run` starts it. Where the app follows `main`, the coordinator is told, at once and every two hours until a start goes well or it is marked as seen to ([watch](../watch/README.md)). An app whose `up` stays is down after a failed start, for the old one had to make room; one that `up` replaces itself mostly goes on.
+- **A start that fails** keeps its reason and last lines, and `status` names the state that ran before and whether it still answers. **That version is not tried again** by `kick`, whoever calls it: only a newer `main`, a changed `.kit/app.json`, a publish or `kit app run` starts it. Where the app follows `main`, the coordinator is told, at once and every two hours until a start goes well or it is marked as seen to ([watch](../watch/README.md)). An app whose `up` stays is down after a failed start, for the old one had to make room; one that `up` replaces itself mostly goes on.
 - **What the kit started, it ends:** an `up` that stays is known by its number and its start time. No other process is touched.
-- **The first time, close an app that was started by hand** and whose `up` stays: the two would want the same address. `status` says so.
+- **The first time, an app that was started by hand** and whose `up` stays has to be closed: the two would want the same address. `status` says so. An agent ends only one that it started, else it tells the owner.
 - **After a restart that worked** `kit walk main` starts by itself, when that part is there and `walk` is given. Nobody else starts it for a merge.
 
 ## Files

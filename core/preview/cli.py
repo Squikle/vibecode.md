@@ -9,7 +9,7 @@ from walk import walk
 
 HOW = "kit preview on | <job> | off | status [--json]"
 HELP = f"""{HOW}
-Opens work that is not merged yet in the browser, on a second copy of the app, by `second` in `.kit/app.json`. The owner's app and its data stay as they are.
+Opens work that is not merged yet in the browser, on a second copy of the app, by `second` in `.kit/app.json`. The owner's app and its data stay as they are, unless the copy has the address of a server of theirs written into it.
 
   on      all open jobs together. One that does not fit with the others is left out, and named with the file
   <job>   this job alone, as it would be once merged
@@ -61,7 +61,7 @@ def _do(what, data):
 def _job(name):
     job = shared.need(name)
     if common.OF:
-        common.refuse(f"{name} changes {common.OF}, not the app", "kit batch lists the open ones; open one that changes the app")
+        common.refuse(f"{name} changes {common.OF}, not the app", "kit batch lists the open ones; kit preview <one that changes the app>")
     if job["below"] in OVER:
         common.refuse(f"{name} is {job['below']}, so it is no open work", "look at your own app" if job["below"] == "merged" else "kit batch lists the open ones")
     if not job["tree"] or not job["head"] or shared.in_main(job["head"]):

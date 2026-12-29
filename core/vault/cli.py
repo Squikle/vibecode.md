@@ -60,11 +60,11 @@ def _build(got):
 def _owed(said):
     """What needs somebody, in few lines. 1 when a note or a doc does."""
     vault = Path(said["vault"])
-    for kind, names in (("both you and the docs changed", [x for x in said["conflicts"] if x not in said["gone"]]),
-                        ("its doc is gone, your words are in it; `kit vault resolve <note>` makes it yours", said["gone"]),
-                        ("saved while a build wrote the note, kept as a note of its own until you move or delete it", saved(vault)),
+    for kind, names in (("both the owner and the docs changed", [x for x in said["conflicts"] if x not in said["gone"]]),
+                        ("its doc is gone, the owner's words are in it; on their word `kit vault resolve <note>` makes it theirs", said["gone"]),
+                        ("saved while a build wrote the note, kept as a note of its own until the owner moves or deletes it", saved(vault)),
                         ("held by a program, comes with the next build", said["held"]),
-                        ("a path too long for this system, it does not get the docs: shorten the name, or move the vault higher up", said["long"]),
+                        ("a path too long for this system, it does not get the docs: tell the owner, a shorter name helps, or a vault higher up", said["long"]),
                         ("a row that no note can be made of", said["misses"]), ("a link that names nothing", said["dangling"])):
         if names:
             print(f"  {len(names)} x {kind}:")
@@ -72,8 +72,8 @@ def _owed(said):
             if len(names) > SHOWN:
                 print(f"    and {len(names) - SHOWN} more: .work/kit/{build.RECORD}")
     if both := [x for x in said["conflicts"] if x not in said["gone"]]:
-        print(f"  Your notes stay as they are. The new version of each: {vault / '.vaultify/conflicts'}/<note>\n"
-              f"  Once its new lines are in the note too: kit vault resolve {both[0]}")
+        print(f"  The owner's notes stay as they are. The new version of each: {vault / '.vaultify/conflicts'}/<note>\n"
+              f"  Once the owner has its new lines in the note too: kit vault resolve {both[0]}")
     if failed := [x for x in said["history"] if x.startswith("error")]:
         print(f"  The vault's own history failed, so this build cannot be taken back: {failed[0]}")
     if said["settings_wait"]:

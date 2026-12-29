@@ -4,8 +4,8 @@
 > Companion file: `08-impeccable-product-restraint.md` (Operate-mode rules).
 
 ## TL;DR
-- **Familiar beats clever.** Put things where IDE users already look: explorer on the left, actions in the view's title bar, secondary actions in an overflow "…" menu, context actions on right-click, global status at the bottom left, file-scoped status at the bottom right.
-- **Few, consistent controls.** At most about 3 inline actions per row or view. Everything else goes in overflow or a context menu. One icon set, no custom colours, no emoji.
+- **Familiar beats clever.** Put things where IDE users already look: explorer on the left, actions in the view's title bar, rarely used actions in an overflow "…" menu, context actions on right-click, global status at the bottom left, file-scoped status at the bottom right.
+- **Few, consistent controls.** At most about 3 inline actions per row or view, unless more are in steady use, as in a formatting toolbar. Everything else goes in overflow or a context menu. One icon set, no custom colours, no emoji.
 - **Interrupt rarely.** One notification at a time, only when needed, never repeated. No modals for messages that need no decision.
 - **Density is fine if it is ordered.** Tight rows are OK when alignment, grouping and hierarchy are strict: one primary action per view, quiet everything else.
 - **Modern ≠ decorated.** No glow, gradient washes, card-in-card, or animation on every hover. Spend boldness in one place.
@@ -19,7 +19,7 @@
 - Welcome/empty views: only when needed, with buttons only for primary actions, and few buttons.
 
 **Toolbars / editor actions (→ editor header)**
-- Show actions **only when contextually relevant**. Use icons from the product's icon library, and put **secondary actions in the overflow menu**.
+- Show actions **only when contextually relevant**. Use icons from the product's icon library, and put **rarely used actions in the overflow menu**.
 - Don't add several icons for one contribution, custom colours, or emoji.
 
 **Context menus**
@@ -44,7 +44,7 @@
 - **Apple HIG:** no motion on frequent interactions; motion must be purposeful and cancellable.
 - **Anthropic `frontend-design`, restraint section (paraphrased):**
   - put boldness in one place and keep everything around it quiet and disciplined.
-  - before finishing, "remove one accessory" (Chanel).
+  - before finishing, remove one ornament, never a control ("remove one accessory", Chanel).
   - meet the quality floor silently: visible focus, reduced motion, contrast.
   - generic tells to avoid: identical rounded cards with the same soft grey shadow on everything; decorative gradient washes; fade-and-slide-up on every section; hover transitions on every card; ALL-CAPS eyebrow labels; arrows appended to button text.
   - more AI-default looks, merged here once (impeccable; claude-video-2; motion-lab): glow; purple-to-blue gradients; cream + serif + terracotta; near-black + one neon + glow. The motion ones (everything at once, scale from 0, text moving while read) are in `09`.

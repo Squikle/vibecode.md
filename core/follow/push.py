@@ -19,8 +19,8 @@ SSH = "ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o Se
 KNOWN = (  # git's words, what they mean, and what to do
     (r"\((fetch first|non-fast-forward)\)", "it has commits that main lacks", "Bring them into main as a batch"),
     (r"Working directory has|Could not update working tree", "files there are changed and not committed",
-     "Commit or undo them there"),
-    (r"checked out\)", "it is open there and takes no push", "Run there: git config receive.denyCurrentBranch updateInstead"),
+     "The owner commits or undoes them there"),
+    (r"checked out\)", "it is open there and takes no push", "The owner runs there: git config receive.denyCurrentBranch updateInstead"),
 )
 
 
@@ -31,7 +31,7 @@ def setting():
 
 
 def fix():
-    return f'git remote add <name> <path or URL of the repository there>, then add "lts": {{"to": ["<name>"]}} to {setting().as_posix()}'
+    return f'the owner asks their own `build` chat to run git remote add <name> <path or URL of the repository there> and then to add "lts": {{"to": ["<name>"]}} to {setting().as_posix()}'
 
 
 def places():
@@ -45,7 +45,7 @@ def places():
     if not isinstance(to, list) or not to or not all(x in common.git("remote", cwd=common.main_checkout()).splitlines() for x in to):
         common.refuse("`to` of `lts` is no list of this project's git remotes", fix(), 2)  # not its words: a URL may hold a password
     if given.get("branch", "lts") != "lts":
-        common.refuse("`lts` names a `branch` of its own", f"only `lts` is pushed: take `branch` out of {setting().as_posix()}", 2)
+        common.refuse("`lts` names a `branch` of its own", f"only `lts` is pushed: the owner, or their `build` chat when they ask there, takes `branch` out of {setting().as_posix()}", 2)
     return to
 
 

@@ -13,7 +13,7 @@ from roles import goal, roles, start
 from view import ask
 
 BUILDER = state.OWES["building"][0]
-GONE, WIDE = 20, 140  # a message is one argument of a command: some systems take 32,000 signs, and a Cyrillic letter is six
+GONE, WIDE = 18, 140  # a message is one argument of a command: some systems take 32,000 signs, and a Cyrillic letter is six
 KNOW = 12  # lines of what a job must know, all in all: more of them, and none is read
 
 

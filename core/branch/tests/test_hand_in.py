@@ -143,7 +143,7 @@ class HandIn(Reviewed):
         common.write(self.wt / "a/new.txt", "x")
         before = common.git("status", "--porcelain", cwd=self.wt / "a")
         self.assertEqual(self.kit("batch", "a")[1].splitlines()[1:], [
-            "  1 ahead of main, 1 behind; not committed: new.txt", "  clashes with main in web/page.txt: git merge main in the lane",
+            "  1 ahead of main, 1 behind; not committed: new.txt", "  clashes with main in web/page.txt: its builder runs git merge main in the lane",
             "  the gate would run: unit [host]: web"])
         self.assertEqual(common.git("status", "--porcelain", cwd=self.wt / "a"), before)
         tip = self.at()

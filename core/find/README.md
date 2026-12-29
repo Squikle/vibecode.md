@@ -5,8 +5,8 @@
 | File | What |
 |---|---|
 | `cli.py` | arguments, the answer (about 1,500 tokens at most) |
-| `rank.py` | which pieces fit best; change it freely, the index stays |
-| `index.py` | the index `.work/kit/find.sqlite`; delete it at any time |
+| `rank.py` | which pieces fit best; the index does not depend on it |
+| `index.py` | the index `.work/kit/find.sqlite`; the owner may delete it at any time, no agent may |
 | `chats.py` | this project's chats, and who said what |
 | `files.py` | docs and reports, in paragraphs |
 | `mask.py` | what is hidden, also in the last lines of a log that go into a chat (`log_end`) |
@@ -38,5 +38,5 @@
 **Traps**
 - A session row's own `time_updated` lags behind its messages. A chat is read again when its messages or parts grow in number, its last message changes, or one of the 30,000 newest rows does. Looking at all rows took 2 s a call. So an old message that is edited while nothing else in its chat changes can be missed, and a single part removed from an older message stays findable, also when the chat grows.
 - `bm25` with a list of rows took 15 s for four common words; so `rank.py` counts by itself.
-- `NOT READ` in an answer means that something may be missing. Only `NOTHING FOUND` means that all was searched.
+- `NOT READ` in an answer means that something may be missing. Only `NOTHING FOUND` means that all it reads was searched: no output of tools, no large or secret file.
 - An engine without a database of its own is read through `sessions()` and `messages()`.

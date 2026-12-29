@@ -269,7 +269,7 @@ class Word(Project):
                 self.he_writes()
                 self.assertEqual([x for x in named.split(",") if yes.said(says, x)], [] if missing else named.split(","))
                 if missing:
-                    self.assertIn(f"names `{missing}`; nothing changed; fix: ask again and name it, {titles[missing]} (`{missing}`); or make it your own move", out)
+                    self.assertIn(f"names `{missing}`; nothing changed; fix: ask again and name it, {titles[missing]} (`{missing}`); or, if it goes against no word of theirs, make it your own move", out)
 
     def test_an_answer_in_the_question_window_belongs_to_its_question(self):
         self.backlog()

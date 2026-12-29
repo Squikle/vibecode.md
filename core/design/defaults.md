@@ -9,7 +9,7 @@ Each is a recommendation; what the product does wins.
 | a change of place, size or state | it glides, eased, 150 to 250 ms, one shared set of times |
 | pages, tabs, keys | at once |
 | hover | one small step of ground: something, not much |
-| taking back | at the thing itself, 3 seconds, plus the system's undo key |
+| taking back | at the thing itself, 3 seconds, plus the system's undo key; on touch, where there is no such key, an entry in a menu or a bin |
 | what a button opens | grows out of that button |
 | state colours | the conventional green, yellow, orange, red |
 | a notice | one fixed place, apart from other notices; it waits while pointed at, a press leads to the thing |
@@ -49,7 +49,7 @@ changes, in each theme the product has, and with text at 200 %. Most of the rows
 
 ## While measuring
 
-- A rebuilt copy: take the old one down first and check that its log says it was built.
+- A rebuilt copy: take your own old one down first and check that its log says it was built.
 - Frame times only from a real graphics card: software rendering drops frames.
 - Text drawn on a canvas has no computed colour: measure its contrast from a crop.
 - A font stack is a plan until the face per character is measured; a missing glyph draws nothing or an empty box, so

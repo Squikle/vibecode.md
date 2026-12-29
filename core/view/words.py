@@ -294,7 +294,7 @@ def name(kind, numbers, why):
     """`--kind`. A newer kind takes the place of the one before. `done` closes a message, so it takes two chats, and each says what it saw."""
     book, bad = _book()
     if bad:
-        common.refuse(bad, f"mend {_path()}, or move it away: then each message is open until it is named again")
+        common.refuse(bad, f"tell the owner: they mend {_path()} or move it away; then each message is open until it is named again")
     texts, me = _said(max(DAYS, _days(book))), os.environ.get("OPENCODE_SESSION_ID") or HAND
     there = {_short(x["id"]): x for x in texts + _passed(texts)}
     if unknown := [n for n in numbers if n not in there]:

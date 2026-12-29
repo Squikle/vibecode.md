@@ -7,7 +7,7 @@
 | `cli.py` | the commands |
 | `answer.py` | a topic found, its answer, `list`, `path`, `impact` |
 | `lines.py` | the lines of a file that fit the topic |
-| `store.py` | builds the graph, and keeps it in `.work/kit/relate.sqlite`; delete that at any time |
+| `store.py` | builds the graph, and keeps it in `.work/kit/relate.sqlite`; the owner may delete that at any time, no agent may |
 | `graph.py` | nodes and links, and how much each kind of link says |
 | `sources.py` | what the docs and the jobs in `.work/<id>/` say |
 | `past.py` | what the code and git's history say |
@@ -46,4 +46,4 @@
 - **A changed file here means a new graph** at the next call, 3 to 5 seconds in a repository of 2,400 commits. The key holds this folder's code, the commit and each file that differs from it.
 - **All worktrees share one store:** nothing in it is named by its place.
 - **Lines of a function are found by how far they stand in.** Text at the left edge inside a function ends it too early.
-- **It needs git,** and only reads it: nothing is written but the store, `review --undo` and `export`.
+- **It needs git,** and only reads it: nothing is written but the store, the record of `learn`, `review --undo` and `export`.

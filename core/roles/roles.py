@@ -82,7 +82,7 @@ def _shallow():
     """None: the coding tool does not answer, which the line on the models says too."""
     now = common.engine().depth()
     return common.engine().elsewhere() + ([] if now is None or now >= DEPTH else [
-        f"the coding tool lets children start children {now} deep, and the pregroomer's helper is the {DEPTH}rd; fix: kit roles depth"])
+        f"the coding tool lets children start children {now} deep, and the pregroomer's helper is the {DEPTH}rd; fix: the coordinator runs kit roles depth"])
 
 
 def check(top):
@@ -91,9 +91,9 @@ def check(top):
         says, more = _parts(top, name, role)
         kits, own = len("\n\n".join(says.values())) // 4, len(more) // 4  # the table of roles grows with the project: not counted
         if (limit := role.get("brief_tokens")) and kits > limit:
-            print(f"kit: the brief of {name} has {kits} tokens, more than {limit}. A warning, no wall: move `brief_tokens` in core/roles/roles.json and say why in the commit; never shorten a sentence for it", file=sys.stderr)
+            print(f"kit: the brief of {name} has {kits} tokens, more than {limit}. A warning, no wall: `brief_tokens` in core/roles/roles.json moves only on the owner's word; never shorten a sentence for it", file=sys.stderr)
         if own > TOKENS:
-            print(f"kit: .kit/briefs/{role.get('kind_of', name)}.md has {own} tokens, more than {TOKENS}: {name} reads them at each step. A warning, no wall: take out only what is wrong or stands twice", file=sys.stderr)
+            print(f"kit: .kit/briefs/{role.get('kind_of', name)}.md has {own} tokens, more than {TOKENS}: {name} reads them at each step. A warning, no wall: take out only what stands twice", file=sys.stderr)
     _files(top, roles)
     unseen = _models(top, roles)
     for line in _shallow():
@@ -180,7 +180,7 @@ def _kit(part):
     rows = common.read(path)
     rows = rows.get(part) if isinstance(rows, dict) else None
     if not rows or not isinstance(rows, dict):
-        common.refuse(f"{path} holds no {part}", "take the kit's own file: kit deploy")
+        common.refuse(f"{path} holds no {part}", "take the kit's own file: the coordinator runs kit deploy <the project's folder>")
     return dict(rows)
 
 
@@ -256,7 +256,7 @@ def _opens(name, over, kit, known):
     if kit:
         rank = lambda x: known.get(x, {}).get("rank", 0)
         named = [(name, over)] + [(f"{name}-{kind}", says) for kind, says in over.get("kinds", {}).items()]
-        return [f"{who}: {says['model']} is stronger than the kit's {kit['model']}: only the owner's word allows it, "
+        return [f"{who}: {says['model']} is stronger than the kit's {kit['model']}: only the owner's word allows it, and on it the coordinator runs "
                 f"`kit owner role {name} {says['model']}{f' --kind {who[len(name) + 1:]}' * (who != name)} --words \"<their words>\"`"
                 for who, says in named if "his" not in says and rank(says.get("model")) > rank(kit["model"])]
     bad = [] if re.fullmatch(r"[a-z][a-z0-9-]{0,39}", name) and name not in TAKEN else [
@@ -342,7 +342,7 @@ def _parts(top, name, role):
         common.refuse(f"no brief {name}.md", "write it in .kit/briefs/")
     for path in role.get("with", []):
         says[path] = _brief(HERE.parent / path) or common.refuse(
-            f"the kit has no {path}, which the prompt of {name} takes in", "take the kit's own file: kit deploy")
+            f"the kit has no {path}, which the prompt of {name} takes in", "take the kit's own file: the coordinator runs kit deploy <the project's folder>")
     for shared in (*["helper-use"] * ("helper" in role.get("may_spawn", [])), "shared"):
         says[shared] = _brief(HERE / f"briefs/{shared}.md") or common.refuse(f"no brief {shared}.md", "write it in roles/briefs/ of the kit")
     if parts := role.get("shared"):  # only its head and these parts of it
@@ -408,7 +408,7 @@ def _text_of(path):
     try:
         return path.read_bytes().decode("utf-8").replace("\r\n", "\n") if path.is_file() else None
     except ValueError:
-        common.refuse(f"{path} is no UTF-8 text", "move it away")
+        common.refuse(f"{path} is no UTF-8 text", "ask the owner before you move it away")
 
 
 def _files(top, roles):
@@ -434,7 +434,7 @@ def _models(top, roles):
     """Refuses what is wrong; gives what could not be looked at."""
     known, limit = models(top), common.owner("top_model")
     if limit and limit not in known:
-        common.refuse(f"top_model is {limit}, which is no model here", "kit owner set top_model <model>")
+        common.refuse(f"top_model is {limit}, which is no model here", "ask the owner which model may be the strongest here; on their word the coordinator runs: kit owner set top_model <model> --words \"<their words>\"")
     bad, unseen = faults(roles, known, [limit] if limit else [])
     if bad:
         common.refuse("; ".join(why for why, *_ in bad), "; ".join(dict.fromkeys(fix for _, fix, _ in bad)))
@@ -528,7 +528,7 @@ def _against(roles, known, names, live):
         if want["id"] not in live:
             same = sorted(x for x in live if x.split("/", 1)[-1] == want["id"].split("/", 1)[-1])
             out.append((f"model {name}: the coding tool has no {want['id']}{', but ' + ' and '.join(same) if same else ''}",
-                        f'in .kit/kit.json: "models": {{"{name}": {{"id": "<provider>/<id>"}}}}. Another provider may cost money', True))
+                        f'in .kit/kit.json: "models": {{"{name}": {{"id": "<provider>/<id>"}}}}. Another provider may cost money, so the owner chooses it', True))
         elif (has := live[want["id"]]["input"]) != want.get("input"):
             out.append((f"model {name}: input limit {has}, models.json says {want.get('input')}",
                         "correct the number in one of the two places", False))

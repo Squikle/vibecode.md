@@ -56,7 +56,7 @@ class Kept:
                     with contextlib.suppress(OSError):  # Windows: another process has it open
                         self.path.unlink(missing_ok=True)
                         continue
-                common.refuse(f"{self.path}: {e}", "ask again in a moment; if it stays, delete that file", 3)
+                common.refuse(f"{self.path}: {e}", f"ask again in a moment; if it stays, tell the owner: {self.path} is only a cache, and once they delete it, it is made anew", 3)
 
     def many(self, kind, keys):
         keys = list(keys)

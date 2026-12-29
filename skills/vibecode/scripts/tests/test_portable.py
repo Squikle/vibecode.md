@@ -397,7 +397,7 @@ ALLOWED = {
     "core/habits/waste.py": 1,  # a test runner may end in .exe
     "core/lesson/guards.py": 2,  # why git is asked once, and in portions: Windows' slow start and short command line
     "core/lesson/tests/test_lesson.py": 2,  # a made-up tool named in a call with `python`
-    "core/watch/machine.py": 2,  # the program that shows the order on the PATH, for each system
+    "core/watch/machine.py": 1,  # the program that shows the order on the PATH, for each system
     "core/watch/tests/test_watch.py": 1,  # Windows has one time zone for all programs
     "core/deploy/look.py": 2,  # line ends of `.cmd` and `.bat`, in the file that git reads on each system; the two `\` that JSON writes for each there
     "core/guide/move.md": 3,  # lines that the coordinator of a project pastes; `python` as Windows has it, and `.vibecode\`

@@ -82,7 +82,7 @@ def _parser() -> argparse.ArgumentParser:
     p = command("drop", nargs="?")
     p.add_argument("--lock", nargs="+", metavar="NAME", help="no batch: lock files of git's that stand for good, as kit merge and kit pull name them")
     p.add_argument("--keep-branch", metavar="WHY", help="ends a batch that is not merged")
-    p.add_argument("--with-hidden", action="store_true", help="also files that only a personal ignore list hides")
+    p.add_argument("--with-hidden", action="store_true", help="also deletes, for good, files that only a personal ignore list hides: on the owner's word")
     p.add_argument("--dead", action="store_true", help="no batch: every worktree and branch, sorted into what goes, what to look at, what stays")
     p.add_argument("--go", action="store_true", help="with --dead: the first kind goes")
     p.add_argument("--keep", nargs="+", default=[], metavar="NAME", help="with --dead: folders or branches that stay")
@@ -125,12 +125,12 @@ def batch(name: str | None) -> int:
         if m["shipped"] and server.on():
             out += "; the server has what main lacks: kit pull" if m["behind"] else \
                 "; the server has all of it" if server.has_all(m["shipped"]) else "; the server lacks some of it: " + (
-                "kit send" if send.on() else "the owner's line in Now.md")
+                "the coordinator runs kit send" if send.on() else "the owner's line in Now.md")
         elif m["shipped"] and m["covered"] != m["shipped"]:
-            out += f"; not shipped: {m['covered'][:12]}, kit gate ship {m['covered'][:12]}"
+            out += f"; not shipped: {m['covered'][:12]}, on the owner's word the coordinator runs kit gate ship {m['covered'][:12]} --words \"<their words>\""
         if m["ship_error"]:
             out += f"; the last ship is not finished: {m['ship_error']}"
         print(out)
     if not name and (n := dead.lanes(every)) >= dead.MANY:
-        print(f"{n} dead lanes: kit drop --dead")
+        print(f"{n} dead lanes: the coordinator runs kit drop --dead")
     return 0

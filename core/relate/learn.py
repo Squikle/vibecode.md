@@ -109,7 +109,7 @@ def link(graph, history, often, rows, found):
             continue
         ok, why = judge(p)
         if pair in no and (no[pair] is None or sum(at > no[pair] for at in p["at"]) < AGAIN):
-            ok, why = False, "taken back by the owner" if no[pair] is None else "an earlier review said no"
+            ok, why = False, "taken back" if no[pair] is None else "an earlier review said no"
         row = [pair_id(pair), *pair, why, max([0, *p["at"]])]
         if ok:
             taken.append(row)

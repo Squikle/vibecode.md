@@ -141,7 +141,7 @@ def refusal(sid):
         return ""
     if allowed(engine, sid, act["at"]):
         return "FREE"
-    return f"FULL: this chat is at {size // 1000}k tokens, over the owner's `context` of {top // 1000}k, so it takes no new work: no start, no search, no web page. " \
+    return f"FULL: this chat is at {size // 1000}k tokens, over the owner's `context` of {top // 1000}k, so it takes no new work. " \
            f"{NORMAL} {ends(sid)}{way(sid)}"
 
 

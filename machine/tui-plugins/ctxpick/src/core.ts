@@ -299,7 +299,7 @@ export interface TrimResult {
 }
 
 const placeholder = (what: string, chars: number) =>
-  `[ctxpick: ${what} removed by the user to save context (${chars} chars). Re-run or re-ask if you need it.]`
+  `[ctxpick: ${what} removed by the user to save context (${chars} chars). If you need it, re-ask, or re-run it if it only read.]`
 
 /** A new export with fresh session/message IDs and the dropped items removed. The input is not modified. */
 export function trim(data: ExportData, drop: ReadonlySet<string>, options?: Options & { title?: string }): TrimResult {

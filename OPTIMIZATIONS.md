@@ -1,6 +1,6 @@
-# What the kit does to spend fewer tokens
+# What the older kit does to spend fewer tokens
 
-**vibecode** sets up a team of AI sessions in OpenCode: a coordinator, builder lanes, reviewers, a product lead, an architect and a librarian. Each one runs from a short brief and a set of scripts.
+**The older kit of vibecode** sets up a team of AI sessions in OpenCode: a coordinator, builder lanes, reviewers, a product lead, an architect and a librarian. Each one runs from a short brief and a set of scripts.
 Most of the kit exists to make that team cheap: sessions read less, carry less, and hand work that needs no judgment to plain scripts that use no model.
 **Headline numbers (measured):** −35% context per review · −38% cache reads from earlier compaction · −49% tokens on a spawned builder's first request · a clean merge with **no model call** · a 34× smaller first look at a big file.
 
@@ -53,8 +53,8 @@ Every tool result a session reads is sent again on every later turn, so one big 
 
 | Feature | What it does | Runs as | Measured |
 |---|---|---|---|
-| **Pacer** (opt-in) | Holds everything that would wake the coordinator for one period (60 s by default) and sends it as one model call. It also paces sessions against the 5-hour and 7-day usage limits | `opencode-global/plugins/pacer/`, `/pacer` | 7 h of one coordinator session: 53 items in 40 wake-ups, **13 calls saved**, ~1.05M cached tokens [PC] |
-| **Prompt polish** (opt-in) | A cheap model fixes typos, translates to English and flags a self-contradiction before the main model reads the prompt | `opencode-global/plugins/prompt-polish/`, `/polish` | not measured |
+| **Pacer** (opt-in) | Holds everything that would wake the coordinator for one period (60 s by default) and sends it as one model call. It also paces sessions against the 5-hour and 7-day usage limits | `machine/plugins/pacer/`, `/pacer` | 7 h of one coordinator session: 53 items in 40 wake-ups, **13 calls saved**, ~1.05M cached tokens [PC] |
+| **Prompt polish** (opt-in) | A cheap model fixes typos, translates to English and flags a self-contradiction before the main model reads the prompt | `machine/plugins/prompt-polish/`, `/polish` | not measured |
 | **Session audit** | Reports one retired session's tool use and one `SMELLS:` line (polling, repeated whole reads, wide greps) | `always/tools/work/session-audit.py` | it found the polling, the 54.5 KB queue file and the split briefs above |
 | **Cost and reads** | `cost.py` prints spend per role in ≤15 lines. `reads.py` shows the KB each session read, by class. `tokens-since.py` shows spend since a given time | `always/tools/work/` | read-only, no model |
 | **Role telemetry** | Counts per role the raw commands a kit tool already covers, whole reads of searched docs and helpers re-typed inline | `always/tools/work/role-telemetry.py` | 19-39% of each role's shell calls were replaceable over 7 days [RT] |

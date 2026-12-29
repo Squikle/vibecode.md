@@ -97,7 +97,7 @@ def _merge(a, landed: list[str]) -> str:
     if server.alone():
         server.refuse_missing(b, head)
     if stop := land.busy():
-        common.refuse(stop, "end it there", 3)
+        common.refuse(stop, "end it there only if you began it, else wait; a lock that stays goes by the `kit drop --lock` line, where this message names one; an open merge or conflict that nobody works on is the owner's to settle", 3)
     text, here = " ".join(b["title"].split()) + f"\n\n{core}" * bool(core), shared.folder(a.id)
     lets = ready.allowed(common.read(here / "level.json"), common.read(here / "report.md") or "")
     common.refuse_planted(head)  # it names the job's own commit: of the one made below nothing stays
@@ -214,7 +214,7 @@ def _by_hand(b: dict, head: str) -> str | None:
     line = shared.told("rev-list", "--first-parent", land.MAIN).split()  # the newest first
     base = b["batch"]["base"]
     if not (b["ready"] and b["ready"]["head"] == head) and (head in line or base and shared.within(head, base)):
-        common.refuse(f"{b['id']} has no commit of its own", f"commit your work, then kit ready {b['id']}")
+        common.refuse(f"{b['id']} has no commit of its own", f"its builder commits the work, then runs kit ready {b['id']}")
     if head in line:
         return head
     later = set(shared.told("rev-list", "--ancestry-path", f"{head}..{land.MAIN}").split())
@@ -248,7 +248,7 @@ def _judged(a, head: str) -> str | None:
     if blind := asks.unread(a.id):
         if not (a.unread or "").strip():
             common.refuse(f"what the owner typed to the builder of {a.id} cannot be read: {getattr(blind, 'why', blind)}",
-                          f"{getattr(blind, 'fix', 'kit status')}. Does it stay so, ask the owner whether they typed anything there, then "
+                          f"{getattr(blind, 'fix', 'kit status')}. Does it stay so, ask the owner whether they typed anything there. A no or \"not now\" of theirs holds the merge. Did they type anything else: its builder gets it, leaves what is no part of this job to the next one, and hands in anew. Nothing typed, or once it has handed in anew: "
                           f'kit merge {a.id} --unread "<who confirms, and what>"')
         common.write(shared.folder(a.id) / "unread.json", {"id": a.id, "head": head, "at": shared.now(), "error": str(blind), "words": a.unread.strip()})
     else:  # from a try before this one: nobody had to answer for this merge
@@ -266,7 +266,7 @@ def _judged(a, head: str) -> str | None:
             f" since its report changed after review {answered}" * bool(answered)
         if fixed or not a.unreviewed:
             common.refuse(what + ("; what it changes is never merged without one" if fixed else ""),
-                          f"kit review {a.id} --head {head} --verdict ready --file <review.md>"
+                          f"its reviewer hands it in: kit review {a.id} --head {head} --verdict <ready or changes> --file <review.md>"
                           + ("" if fixed else f', or with the owner\'s own words for it kit merge {a.id} --unreviewed "<why>" --words "<their words>"'))
         why = " ".join(a.unreviewed.split())
     if lost := ready.unsaid(level, common.read(shared.folder(a.id) / "report.md") or ""):
@@ -300,7 +300,7 @@ def _walked(batch: str, head: str) -> None:
             common.refuse(e.why, e.fix)
         if "walk" not in how:  # it has nothing to go by, however often it is asked
             common.refuse(f"`walk_holds` holds {batch} until its Try steps are walked, and neither .kit/app.json nor .work/app/here.json has a \"walk\", "
-                          "so nothing can walk them", "say there how to walk them (tools/kit/app/README.md), or take `walk_holds` out")
+                          "so nothing can walk them", "say there how to walk them (tools/kit/app/README.md), or, on the owner's yes, take `walk_holds` out")
         common.refuse(f"the Try steps of {batch} were not walked at {head[:12]}" + (f", only at {rec['head'][:12]}" if rec.get("head") else ""), again, wait)
     steps = rec.get("steps") or []
     if bad := next((x for wanted in (False, None) for x in steps if x["ok"] is wanted), None):
@@ -322,7 +322,7 @@ def _conflict(batch: str, head: str, main: str, files: list[str]) -> None:
     common.write(shared.folder(batch) / "conflict.json",
                  {"id": batch, "head": head, "main": main, "files": files, "at": shared.now()})
     common.refuse(f"{batch} conflicts with main in {shared.names(files)}",
-                  f"in its lane, git merge main, then kit ready {batch}")
+                  f"its builder runs git merge main in its lane, then kit ready {batch}")
 
 
 # --- the commit
@@ -348,7 +348,7 @@ def _hooked(b: dict, new: str, main: str, head: str, text: str) -> str:
             shared.told("--literal-pathspecs", "add", "-A", "--", *(x.replace("\\", "/") for x in files), cwd=tree)
             judged = shared.told("write-tree", cwd=tree).strip()
             shared.told("reset", "-q", cwd=tree)  # below they are added once more, with what the hook made of them
-        at, fix = "before_merge", "correct what it names, or .kit/profile.py"
+        at, fix = "before_merge", "correct what it names; only if .kit/profile.py itself is wrong, that one, by `kit own`"
         if hook := shared.hook("before_merge"):
             tree = tree or _bench(new)
             with contextlib.redirect_stdout(sys.stderr):
@@ -376,7 +376,7 @@ def _bench(new: str) -> Path:
     one that lost its `.git` the same words would clean whatever repository lies around it."""
     tree = shared.lane(".merge" + "-own" * bool(common.OF))
     if shared.is_link(tree) or (tree / ".git").is_dir():
-        common.refuse(f"{tree} is a repository of its own or a link", "move it away: the kit works there")
+        common.refuse(f"{tree} is a repository of its own or a link", "whoever made it moves it away, else the owner: the kit works there")
     if tree.exists():
         for path in drop.walk(tree)[0]:  # neither git nor a removal may go through one
             if shared.is_junction(path):
@@ -393,7 +393,7 @@ def _bench(new: str) -> Path:
         try:
             shutil.rmtree(half.long(tree))
         except OSError as e:
-            common.refuse(f"{tree} cannot be made anew: {e.strerror}", "close what works in it", 3)
+            common.refuse(f"{tree} cannot be made anew: {e.strerror}", "end what works in it if you started it, else tell the owner", 3)
     shared.told("worktree", "add", "-q", "-f", "-f", "--detach", tree, new)
     return tree
 

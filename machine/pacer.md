@@ -17,7 +17,7 @@ it on with `/pacer`.
 - The pacer runs only while OpenCode runs. It has no service and no scheduler of its own.
 - The server reloads `index.js` by itself. A change to the TUI files may need a TUI restart.
 - `pacer.py` needs python (`python3` off Windows; `$PACER_PYTHON` overrides). It reads the Claude Code token
-  read-only and never refreshes or prints it. The usage meter is its only outside call.
+  read-only and never refreshes or prints it. The usage meters are its only outside calls: Claude's, and Google's by `agy usage --json`.
 
 ## Settings
 
@@ -68,7 +68,7 @@ Example, period 60 s:
 
 ## Restart safety
 
-- Stopping OpenCode mid-batch loses nothing. The held messages live in the session, the state is on disk, and the
+- Stopping OpenCode mid-batch loses no held message. The held messages live in the session, the state is on disk, and the
   next start flushes whatever is due.
 - Quitting only the TUI changes nothing: the server keeps holding and flushing.
 
@@ -88,7 +88,7 @@ says how many lanes (parallel workers) to run.
 
 - **Advice:** a passive note in the paced session when the mode changes. It wakes the session only when the new mode
   allows more lanes and the session has been idle for 10 min or more (in HOLD: after 50 min).
-- **Advisory only.** It never stops or kills a session; the coordinator reads the lane cap when it starts lanes.
+- **Advisory only, but for "Global on" below.** It never kills a session; the coordinator reads the lane cap when it starts lanes.
 - **Global on** also stops runs before their model call in sessions outside every paced slot's tree, while the mode
   is HOLD or LIMITED. `/pacer global off` overrides.
 
@@ -104,7 +104,7 @@ Plan-agnostic rules for whoever reads the usage (the coordinator, you):
   --window-pct <N>` takes it).
 - **Token sums from OpenCode's database** are weighted by the API's price ratios: in + 1.25 cache write + 0.1 cache
   read + 5 out.
-- **The plan's tier:** `organization.rate_limit_tier` from `https://api.anthropic.com/api/oauth/profile` (same token
+- **The plan's tier; no chat asks for it:** `organization.rate_limit_tier` from `https://api.anthropic.com/api/oauth/profile` (same token
   and `anthropic-beta` header as the usage read) beats a credentials file, which can be stale.
 - The kit's `scripts/metrics/` keeps these numbers with no model (README, section metrics).
 

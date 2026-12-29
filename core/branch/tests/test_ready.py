@@ -48,7 +48,7 @@ class Ready(Working):
             with self.subTest(command), mock.patch.object(common, "detach") as begun:
                 code, said = self.kit(command, "a")
                 self.assertEqual((code, begun.called), (1, False), said)
-                self.assertIn('is no lane any more, git\'s own file is not in it; fix: kit drop a --keep-branch "<why>"', said)
+                self.assertIn('is no lane any more, git\'s own file is not in it; fix: the coordinator runs kit drop a --keep-branch "<why>"', said)
                 self.assertNotIn("branch -D", said)
         self.assertEqual(self.kit("drop", "a", "--keep-branch", "x"), (0, "DROPPED a"))
 
@@ -62,7 +62,7 @@ class Ready(Working):
         common.git("merge", "-q", "--no-ff", "-m", "z", self.at("z"), cwd=self.main)
         code, said = self.kit("ready", "a")
         self.assertEqual((code, self.record("a/ready.json")), (1, None), said)
-        self.assertRegex(said, "its base moved.*git merge main, then kit ready a")
+        self.assertRegex(said, "its base moved.*git merge main in its lane, then kit ready a")
         common.git("merge", "-q", "--no-edit", "main", cwd=lane)
         self.assertEqual(self.kit("ready", "a")[0], 0)
 
@@ -218,7 +218,7 @@ class Ready(Working):
                  "2, 2026-01-02 11:00: Blue. (the coordinator's words); 3, "),
                 ("done, and no word on what", lambda: (self.put("a/asks.md", ASKED), report(REPORT + "## Asked\n- 2: done\n- 3: done? no\n")),
                  "Blue. (the coordinator's words); 3, "),
-                ("an old git", lambda: None, "cannot compose a merge; fix: install git 2.38")]:
+                ("an old git", lambda: None, "cannot compose a merge; fix: ask the owner before you install git 2.38")]:
             with self.subTest(name):
                 change()
                 old = mock.patch.object(shared, "GIT", (99, 0)) if name == "an old git" else mock.patch.object(shared, "SHOWN", 5)

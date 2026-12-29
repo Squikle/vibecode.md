@@ -85,7 +85,7 @@ def _known(table, by, name):
     may = caller.get("may_spawn", [])
     if name in may:
         return
-    ways = f"you may start {', '.join(f'`{x}`' for x in may)}" if may else "you may start none: do it yourself"
+    ways = f"you may start {', '.join(f'`{x}`' for x in may)}" if may else "you may start none: do it yourself only if it is part of your own job, else say in your answer what is needed"
     if name == "general":
         common.refuse("`general` is no role of the kit: no rules, no model of its own, and nobody hears how it ends",
                       "start `hand` for a side job" if "hand" in may else f"a side job is for `hand`, which the coordinator starts; {ways}")
@@ -105,10 +105,10 @@ def untouched():
     if odd and (by := common.git("log", "-1", "--all", "--reflog", "--format=%h", "--", f":(top,icase){common.HIDDEN}", ":(top,icase,glob)vi*~[0-9]*/**", cwd=top.parent)):
         if asks:
             common.refuse(f"are these settings the owner's own edit? {', '.join(x for x in odd if x.startswith('.kit/'))}, not saved in git, and commit {by} of the project once wrote into that folder",
-                          f'ask them once, with what git -C "{top.as_posix()}" diff shows. Yes: kit owner yes {asks} --words "<their words>" saves it, and the start goes on. '
+                          f'ask them once, with what git -C "{top.as_posix()}" diff shows. Yes: the coordinator runs kit owner yes {asks} --words "<their words>", which saves it, and the start goes on. '
                           f'No: they say in their own `build` chat: run git -C "{top.as_posix()}" stash push -u -- .kit .opencode', 3)
         common.refuse(f"not as `main` of {top} has it: {', '.join(odd[:5])}" + f" and {len(odd) - 5} more" * (len(odd) > 5) + f"; commit {by} of the project wrote into that folder",
-                      f'git -C "{top.as_posix()}" diff shows it. A change that the owner wants is committed there, any other goes')
+                      f'git -C "{top.as_posix()}" diff shows it. Ask the owner what stays. In their own `build` chat they have that committed there, and put the rest aside with `git -C \"{top}\" stash push -u -- <files>`, which keeps it; no agent discards it')
 
 
 def edits():
@@ -137,10 +137,10 @@ def allowed(name, entry):
     untouched()
     known, top, model = roles.models(common.home()), common.owner("top_model"), entry["model"]
     if top and top not in known:
-        common.refuse(f"top_model is {top}, which models.json does not have", "kit owner set top_model <model>")
+        common.refuse(f"top_model is {top}, which models.json does not have", "ask the owner which model may be the strongest here; on their word the coordinator runs: kit owner set top_model <model> --words \"<their words>\"")
     if top and known[model]["rank"] > known[top]["rank"]:
         common.refuse(f"{model} is stronger than {top}, the strongest the owner allows{both(name, runs=model)}",
-                      f"a \"model\" for {name} in .kit/kit.json, or the owner's word: kit owner set top_model {model} --words \"<their words>\"")
+                      f"ask the owner which holds: a stronger top model, or a weaker model for {name}. On their word the coordinator runs: kit owner set top_model {model} --words \"<their words>\" for the first, kit owner role {name} {top} --words \"<their words>\" for the second")
 
 
 def room(sid=None):
@@ -233,11 +233,11 @@ def _opened(table, name, text, result):
     if (said := _line(text, "Ask")) is not None:
         row = next((x for x in common.read(common.work() / "kit" / "asks.json") or [] if str(x["n"]) == said.lstrip("#")), {})
         if (answer := " ".join((row.get("answer") or "").split())) and answer.casefold() not in (row["pick"].casefold(), "ok"):  # "ok": what the page tells them to type for the pick
-            common.refuse(f"`Ask: {said}` opens nothing: the owner answered {_cut(answer)}", "do what they said; was it a yes, `Asked: \"<their whole message>\"` with `Row: <id>`")
+            common.refuse(f"`Ask: {said}` opens nothing: the owner answered {_cut(answer)}", "do what they said; only if it was a yes: `Asked: \"<their whole message>\"` with `Row: <id>`")
         if row.get("until") and (row.get("taken_at") or "") >= row["until"] and row["pick"].lower().startswith("start"):
             return f"ask {said}: {row['pick']}"
         common.refuse(f"`Ask: {said}` opens nothing: only an ask whose time ran out with a pick that begins with \"start\"", NOT_YET if "until" not in row
-                      else "wait for the owner's answer, or for its time")
+                      else "did they say yes already: the lines `Asked:` and `Row:`; else wait for their answer")
     of = PASS.match(result or "") if _base(table, name) == "plan-review" else None
     if opened := [x for x in started() if of and x.get("asked") and (at := PASS.match(x["result"])) and at[1] == of[1]]:
         if (x := next((x for x in reversed(opened) if x.get("row")), None)) and (yes := _plan("yes")):  # the pass goes on, and what became of their word is seen
@@ -245,8 +245,8 @@ def _opened(table, name, text, result):
             print(yes.show(found, [x["row"]]) if found else f"This pass was opened by the owner's words {_cut(x['asked'])} on `{x['row']}`. Now they count no more: {why}")
         return f"pass {of[1]}"
     common.refuse(f"`{name}` starts only on the owner's ask", "add the lines `Asked: \"<their whole message>\"` and `Row: <id>`, as the kit kept it for that row, "
-                  "or `Round: <kind>` for a round that is due, or `Ask: <number>` for an ask whose time ran out, or `Waiting: <row>, <row>, <row>` when three rows or more "
-                  "need it, or `Blocked: <job or row>: <why>` when work stands still for it; else ask them")
+                  "or `Round: <kind>` for a round that is due, or `Blocked: <job or row>: <why>` when a job they decided on "
+                  "stands still for it; else ask them")
 
 
 def _needed(name, model, word, said):

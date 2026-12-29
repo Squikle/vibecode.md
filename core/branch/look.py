@@ -19,7 +19,7 @@ def lines(b: dict) -> list[str]:
     if ahead == "0":
         return out
     clash = shared.compose(land.MAIN, tip)[1]
-    out.append(f"clashes with main in {shared.names(clash)}: git merge main in the lane" if clash else "merges with main as it is")
+    out.append(f"clashes with main in {shared.names(clash)}: its builder runs git merge main in the lane" if clash else "merges with main as it is")
     return out + _tests(tip) + _gate(tip)
 
 

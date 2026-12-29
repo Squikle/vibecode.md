@@ -29,14 +29,14 @@ the product does.` A taste from another project stays there.
    colour, type, gaps, corners and motion, the parts you will use, how it confirms, warns, loads and scrolls, and two
    neighbouring screens. "None found" only after a search that ran.
 3. "Known mistakes of a look" below; `kit design defaults`: starts for what is left open, and how each line is proven.
-4. The rule sets last: they are opinions with a source.
-   `06`, `08`, `09`, `11` and `12` describe one kind of look, a calm, dense, often dark tool.
+4. The rule sets last: they are opinions with a source. The project's own number wins, but not below the floors in `kit design 10`. Where two sets differ, the set with the higher file number holds, such as `10` over `04`. If a set names another one that `kit design` does not list, go on without it.
+   `06`, `08`, `09`, `11` and `12` describe one kind of look, a calm, dense, often dark tool; for a product of another kind they give way to the others.
 
 The brief's hard limits and its settled points hold.
 
 ## Before and after
 
-- **One current list of requirements** in the owner's words. A newer wish replaces its old line. The wishes are the
+- **In the list of requirements** a newer wish replaces its old line. The wishes are the
   goal, not a drawing to copy 1:1.
 - **An example is only an example.** Name the rule behind it, look for the same fault in every place, state and width of
   the surface in hand, and have the shared part mended once; a shared part of the product changes only on a yes.
@@ -87,11 +87,11 @@ A small mend of a screen that stands needs no such page: a picture before and af
 
 ## A look review
 
-Findings are measured, one per line: `S1|S2|S3 | lens | file:line | the number | picture`.
+Findings are measured, one per line, in this form also where a rule set asks for a table or a verdict of its own: `S1|S2|S3 | lens | file:line | the number | picture`.
 
-- **S1** reads as broken (a jump, a pop, text on text, contrast under 3:1); **S2** seen on a look (off the product's
-  tokens, wobble, contrast under 4.5:1); **S3** unsure (over a gap between frames, under a panel). What only differs
-  from our pages is a recommendation, no finding.
+- **S1** reads as broken (a jump, a pop, text on text, text or a needed sign, ring or border under 3:1); **S2** seen on a look (off the product's
+  tokens, wobble, normal text under 4.5:1); **S3** unsure (over a gap between frames, under a panel). What only differs
+  from our pages, or from a rule set's taste, is a recommendation, no finding; a failed A or AA point of `kit design 10` is a finding.
 - **An audit presses every control** on a copy of its own, fills the per-control table (time and curve, alpha, contrast
   from computed colours, face, states, frame time) against one token table, and clears stored settings between
   scenarios. Two states of one control must not come out as the same value.
@@ -105,8 +105,7 @@ Findings are measured, one per line: `S1|S2|S3 | lens | file:line | the number |
 
 ## Before it is built
 
-- **Before it is built a fresh reader reads it:** each finding is answered in the pass or goes to the owner; whoever
-  drew it does not overrule one.
+- **Before it is built a fresh reader reads it:** each finding is answered in the pass, in one line of the spec, or goes to the owner; whoever drew it does not overrule one.
 - **When the owner gets something to try,** say which changes are in it, so that they do not judge the wrong build.
 
 ## After a pick
@@ -119,7 +118,3 @@ Findings are measured, one per line: `S1|S2|S3 | lens | file:line | the number |
   said it; a designer's "no evidence" never overrides a default the owner stated in words.
 - Values the owner may want to tweak ship as tunables or a toggle. After the first yes a new design round only for a
   layout change; a px, tone or timing tweak is tuned there, one batched round per message.
-
-## Cost
-
-- One session per look: screenshots pile up. A spec answers each finding in one line, at most 4 stills a round.

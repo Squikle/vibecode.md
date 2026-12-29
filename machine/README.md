@@ -17,14 +17,14 @@ files, a copy of yours is kept in `.vibecode-before/`), prints what to add to yo
 
 | Part | Goes to | Kind | What it saves |
 |---|---|---|---|
-| `agents/coordinator.md` | `agents/coordinator.md` | a primary agent, in the agent list (Tab) in every folder; no model line (your default model) | a coordinator in any folder: on the first message it finds where it is (a project of new vibecode, where it hands over to that project's own coordinator; one of the older kit; the top of a repository with `.vibecode/<part>/` folders, where OpenCode loads none of a part's files, so it gives the restart line into the part; nothing), sets the kit up itself by the skill `vibecode` when nothing is there, reads the project's `AGENTS.md` and coordinator brief unasked, then acts on that message (no brief: a plain coordinator); a project's own `.opencode/agents/coordinator.md` replaces it; `default_agent` is never set |
+| `agents/coordinator.md` | `agents/coordinator.md` | a primary agent, in the agent list (Tab) in every folder; no model line (your default model) | a coordinator in any folder: on the first message it finds where it is (a project of new vibecode, where it hands over to that project's own coordinator; one of the older kit; the top of a repository with `.vibecode/<part>/` folders, where OpenCode loads none of a part's files, so it gives the restart line into the part; nothing), sets the older kit up itself by the skill `vibecode` when nothing is there and they want something built, reads the project's `AGENTS.md` and coordinator brief unasked, then acts on that message (no brief: a plain coordinator); a project's own `.opencode/agents/coordinator.md` replaces it; `default_agent` is never set |
 | `plugins/prompt-polish/` | `plugins/prompt-polish/` | server plugin + TUI part (`/polish` pop-up), one folder, no `cli.json` line | misread prompts: a cheap model fixes typos and translates before the main model reads it |
 | `tui-plugins/ctxpick/` | `tui-plugins/ctxpick/` (outside `plugins/`) | TUI plugin, listed in `cli.json` | context re-read every turn after a compaction |
 | `opencode.snippet.jsonc` | printed, you merge it | config | compaction at ~70% of a per-model `limit.input`, a small kept tail, lane aliases |
 | `plugins/pacer/` | `plugins/pacer/` | server plugin + TUI part (`/pacer`), one folder, no `cli.json` line | model calls: wake-ups in a busy session wait and go out as one call; usage paced against the plan's limits |
 | `plugins/news/` | `plugins/news/` | server plugin + TUI part (`/todo`), one folder, no `cli.json` line | your attention: what waits on you is a list with a footer count, not something to dig out of a long chat; 0 model tokens |
 | `plugins/now/` | `plugins/now/` | TUI plugin (a pop-up; its command is `NAME` at the top of `tui.js`), no `cli.json` line | your question "what is going on": a pop-up shows what waits on you (a question with its link and its answers as one block, then this project's open `/todo` pins), the newest links you were given (pages from before your last 5 messages are only counted; a web address stands there when it is on this computer or with an owner that the project's git remotes name, any other is a source and only counted), which chats work, wait for a run of their own or are quiet, and jobs that wait with their reason; read from OpenCode while it is open and from the kit's `now.json`, which it has written anew in a project made on this computer; Enter opens the chat, page or link; its last rows show what `kit tally cost --since 7d`, `kit words` and `kit status` say; 0 model tokens |
-| `reply-style.md` | never copied: you copy it as `AGENTS.md` (below) | your global rules for every session | replies you must dig through: the answer on line 1, `Next:` last, plain words, `Off your words:`, `UNVERIFIED`, 📌 pins |
+| `reply-style.md` | never copied: you copy it as `AGENTS.md` (below) | your global rules for every session but those of new vibecode | replies you must dig through: the answer on line 1, `Next:` last, plain words, `Off your words:`, `UNVERIFIED`, 📌 pins |
 | `scripts/metrics/` | `scripts/metrics/` | a script for a no-model shell automation | usage questions answered from a chart page, not by an agent's reads; 0 model tokens |
 
 ## prompt-polish
@@ -75,10 +75,8 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
 
 ## todo (news)
 
-- **The newest batch (click to check, ctrl+o, ←/→, FYI groups) is live
-  there but not yet tried by its user**.
 - **The marker.** The coordinator (any top-level session) writes one line per item in its reply text, no tool call:
-  `📌 [<tag>] <kind>: <short text>`, kind = `waits on you` (alias `waits`), `bug` or `news`; tag =
+  `📌 [<tag>] <kind>: <short text>`, kind = `blocks`, `waits on you` (alias `waits`), `bug` or `news`; tag =
   `[a-z0-9][a-z0-9._-]{0,39}`. The same tag again updates the item, never duplicates it. A marker inside a code
   fence or inline code is not an item. `📌 [<tag>] done` closes it: a walked wait is checked by "walk", an FYI
   from its own session by "ai". Child sessions are ignored.
@@ -130,7 +128,7 @@ upstream: https://github.com/Squikle/ctxpick (994c991); update by recopying
 
 ## reply-style
 
-`reply-style.md` is a global `AGENTS.md`: how every session replies to you, in any project. It is a deployed project's
+`reply-style.md` is a global `AGENTS.md`: how every session replies to you, in any project but one of new vibecode, whose chats do not read it. It is a deployed project's
 `docs/workflow/owner-profile.md` without its 2 fallback lines (`test_owner_profile.py` holds them equal). A project
 loads that profile by itself on a machine whose global rules lack it (`tools/work/owner_profile.py sync`, run by
 `deploy.py`, `deploy.py upgrade --apply` and the coordinator's start). `--global` never copies

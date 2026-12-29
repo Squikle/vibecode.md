@@ -107,9 +107,9 @@ def _add(a):
                                            same=a.same, more=[(k.strip(), v) for k, _, v in more], place=_place(a))
     print(f"ADDED {number} `{a.id}`: {', '.join(files)}")
     if a.plan:
-        print(f"it waits for the review of the plan {a.plan}: kit plan checked {a.plan} --verdict <file>")
+        print(f"it waits for the review of the plan {a.plan}: a fresh `plan-review`, once the whole pass is written and the architect has been through it")
     elif status == rows.RAW:
-        print(f'it does not start before it is planned; then: kit plan word "<why>" --by coordinator --rows {a.id} --status ready')
+        print(f'it does not start before it is planned; then the coordinator runs: kit plan word "<why>" --by coordinator --rows {a.id} --status ready')
     return "\n".join(x for x in (yes.show(found, [a.id]) if found else "", said) if x)
 
 
@@ -142,11 +142,11 @@ def _pass(a):
         common.refuse("it does not say what to do with the pass", '--rows <id>[,<id>...], or --more "<why>" for one more review', 2)
     if a.more is not None:
         passes.more(a.plan, a.more)
-        print(f"{a.plan} may have one more review: kit plan checked {a.plan} --verdict <file>")
+        print(f"{a.plan} may have one more review: start plan-review for it")
     if not a.rows:
         return ""
     changes, said = rows.into_pass(a.plan, _split(a.rows))
-    print(f"{', '.join(_split(a.rows))} wait for the review of the plan {a.plan}: kit plan checked {a.plan} --verdict <file>")
+    print(f"{', '.join(_split(a.rows))} wait for the review of the plan {a.plan}: a fresh `plan-review`, once the whole pass is written and the architect has been through it")
     for old, new in changes:
         print(f"- {old}\n+ {new}")
     return said

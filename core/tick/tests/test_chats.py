@@ -129,7 +129,7 @@ class Chats(World):
         self.assertIn("LEFT a, its builder: two pings failed", self.say("--why", "a")[1])  # and promises no third
 
     def test_no_ping_is_promised_without_the_clock(self):
-        for state, want in (({"last_ok": ago(1), "mode": {}}, "tick mode all live"), ({"last_ok": ago(60), "mode": {"all": "live"}}, "the clock does not run"),
+        for state, want in (({"last_ok": ago(1), "mode": {}}, "tick mode chats live"), ({"last_ok": ago(60), "mode": {"all": "live"}}, "the clock does not run"),
                             ({"last_ok": ago(1), "mode": {"all": "live"}}, "KEPT a")):
             with self.subTest(want):
                 self.batch("a", "checking", since=50)

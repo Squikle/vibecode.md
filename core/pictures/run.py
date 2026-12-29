@@ -159,11 +159,11 @@ class Run:
         try:
             code, why = _node([str(HERE / "drive.mjs"), cmd, str(said)], self.out, limit)
         except FileNotFoundError:
-            raise Wrong("there is no `node`", "install Node.js 20 or newer") from None
+            raise Wrong("there is no `node`", "ask the owner before you install Node.js 20 or newer") from None
         finally:
             said.unlink(missing_ok=True)
         if code == 4:
-            raise Wrong("the project has no Playwright", "in the project: npm install --save-dev playwright, then npx playwright install chromium; or --browser <the folder whose node_modules has it>")
+            raise Wrong("the project has no Playwright", "it would join the project, so ask the owner first: npm install --save-dev playwright, then npx playwright install chromium; or --browser <the folder whose node_modules has it>")
         if code == 5 and "NO BROWSER" in why:
             raise Wrong("Playwright has no browser yet", "in the project: npx playwright install chromium")
         if code == 6:

@@ -43,7 +43,7 @@ def programs(w):
 
 def later(w):
     return [{"key": x["key"], "since": facts.seconds(x["until"]), "mark": x["until"].replace(":", ""), "tell": True,
-             "what": f"it was set aside until {x['until'][:10]}, now it is due: {x['what']}. Done: kit watch done {x['key']}"}
+             "what": f"it was set aside until {x['until'][:10]}, now it is due: {x['what']}. Once it is done: kit watch done {x['key']}"}
             for x in w.said["later"] if facts.seconds(x["until"]) <= w.now]
 
 
@@ -70,8 +70,7 @@ def python(w):
                 seen.update(asked=w.now, said=fault, slow=False)
         if seen.get("said"):
             out.append({"key": f"python-{name}", "since": seen["at"], "mark": "-", "tell": True,
-                        "what": f"the first `{name}` on the PATH does not run: {first}: {seen['said']}. Take it away (on Windows: Settings, App "
-                                f"execution aliases) or put the folder of the real one first; `{'where.exe' if common.WIN else 'which -a'} {name}` shows the order"})
+                        "what": f"the first `{name}` on the PATH does not run: {first}: {seen['said']}. The owner takes it away (on Windows: Settings, App execution aliases) or puts the folder of the real one first; `{'where.exe' if common.WIN else 'which -a'} {name}` shows the order"})
     return out
 
 

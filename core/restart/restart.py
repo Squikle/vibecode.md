@@ -14,7 +14,7 @@ UP_S, TAKEN_S = 120, 90  # for the server to answer; for OpenCode to take up a c
 UNDONE = ("cutting", "telling", "failed")
 BACK = "OpenCode restarted at {at}. "
 CUT = "It cut {what}. "
-REST = "The shell is gone, but a program that it had started may still run: look for it, and end it if it does. "
+REST = "The shell is gone, but a program that it had started may still run: look for it, and end it if it is yours. "
 ON = "Look what of it is done, start again only what you still need, then go on where you stood."
 
 

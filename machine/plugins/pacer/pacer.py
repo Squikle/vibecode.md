@@ -256,7 +256,7 @@ def sessions(directory):
 def live_claim(now, limited_since=None):
     c = load(CLAIM, None)
     if not c:
-        return None, "no claim (the coordinator runs: pacer.py claim)"
+        return None, "no claim (retired: `/pacer` paces a session now)"
     fresh = now - c["at"] <= CLAIM_MAX_AGE
     live_at_stop = limited_since is not None and limited_since - c["at"] <= CLAIM_MAX_AGE  # it was working when the limit hit
     if not (fresh or live_at_stop):
@@ -355,7 +355,7 @@ def cmd_tick(a):
             why = None
     st.update({"at": now, "usage": u, **d, "line": line})
     if why:
-        tail = (" the limit reset. Resume the stopped children with the keep-alive line, then go on." if why == "RESET"
+        tail = (" the limit reset. Resume the children that the limit stopped with the keep-alive line, then go on." if why == "RESET"
                 else " HOLD: start nothing new; idle children get a warm-only ping (Reply OK, no tools); running ones"
                      " finish their step." if d["mode"] == "HOLD"
                 else " do your heartbeat: keep-alives, merges, spawns within the lane cap.")

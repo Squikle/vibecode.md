@@ -151,7 +151,7 @@ def _live():
     unread, last = isinstance(said, Exception), _got(_record, "page.json", instead=None) or {}
     said = last.get("vault") or common.DEFAULTS["vault"] if unread else str(said)
     vault = common.home() / Path(said).expanduser()
-    live, fix = vault / "live", 'give another folder: kit owner set vault "<folder>"'
+    live, fix = vault / "live", 'ask the owner for another folder: kit owner set vault "<folder>" --words "<their words>"'
     try:
         live.mkdir(parents=True, exist_ok=True)
     except OSError as e:

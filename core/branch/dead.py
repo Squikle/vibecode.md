@@ -122,7 +122,7 @@ class World:
         if why := self._kept(path, branch, tree["locked"]):
             return STAYS, why
         if path and not path.is_dir():
-            return LOOK, "its folder is not there; is it gone for good: git worktree prune"
+            return LOOK, "its folder is not there; leave its entry; `git branch <name> <commit>` keeps a commit that no branch holds"
         now, made = self.tips.get(branch, (None, 0)) if branch else (shared.sha(head or "-"), 0)
         if not now or now != head:
             return LOOK, "it stands at no commit" if not now else "its branch has moved just now"

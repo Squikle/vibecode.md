@@ -9,15 +9,15 @@
 
 # Layout
 
-This skill sets grouping, alignment, spacing and responsive structure. It then stress-tests that structure by resizing it, translating it and mirroring it for RTL.
+This skill sets grouping, alignment, spacing and responsive structure. It then stress-tests that structure by resizing it and translating it.
 
 Write every fix in the project's styling system. The numbers below apply only where the project has no spacing scale or density system; otherwise use its tokens. A finding needs a failure you can show, such as a clip, an overlap, a broken mirror or a misread group. A value that differs from these starting points is not one.
 
-Hit areas and focus behavior belong to `better-accessibility`. Radius and shadows belong to `better-ui`, and animation to `better-motion`. Line length, text spacing and truncation mechanics belong to `better-typography`. The words themselves belong to `better-writing`.
+Hit areas and focus behavior: `04`. Radius and shadows: `06`. The words themselves: `07`.
 
 ## One primary action per view
 
-Give each view one primary action. Once a view has more than 3 secondary actions, put them behind a menu. Prefer a short view that links deeper over one long view that shows everything at the top level. `better-colors` owns how color marks the primary action.
+Give each view one primary action. Once a view has more than 3 secondary actions, put the rarely used ones behind a menu. Prefer a short view that links deeper over one long view that shows everything at the top level. `better-colors` owns how color marks the primary action.
 
 ## Hint at hidden content
 
@@ -67,7 +67,7 @@ Never park a critical action where resizing, zoom or scrolling clips it. Keep it
 
 ## Reporting
 
-**Verification.** Without a browser, check logical properties in place of physical ones, container and media queries against the supported viewport list and DOM order against visual order. With one, check every supported width, 320px, 200% zoom and the RTL mirror. Report every check you could not run as `Not verified`.
+**Verification.** Without a browser, check logical properties in place of physical ones, container and media queries against the supported viewport list and DOM order against visual order. With one, check every supported width, 320px and 200% zoom. Report every check you could not run as `Not verified`.
 
 A standalone review ranks and reports like this:
 
@@ -82,7 +82,7 @@ A standalone review ranks and reports like this:
 
 # Grouping and alignment
 
-Recipes for grouping, control distinction, shared edges, logical properties and ordering.
+Recipes for grouping, control distinction, shared edges and ordering.
 
 ## Group with space, not lines
 

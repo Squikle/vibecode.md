@@ -100,7 +100,7 @@ class Folders(Project):
                 for _ in range(steps):
                     with self.assertRaises(common.Refused) as no:
                         common.main_checkout(top)
-                    self.assertEqual("needs its own rename first" in str(no.exception), "branch -m" in no.exception.fix)
+                    self.assertEqual("is renamed first, by the owner" in str(no.exception), "branch -m" in no.exception.fix)
                     subprocess.run(no.exception.fix, shell=True, check=True, capture_output=True, cwd=self.main.parent)
                 self.assertEqual(common.main_checkout(top), top)
                 if commit:
@@ -254,7 +254,7 @@ class Records(Project):
                         with self.assertRaises(common.Refused) as no:
                             common.refuse_planted()
                         self.assertIn(f"git holds {ascii(name)[1:-1]}, which commit {theirs[:7]}", no.exception.why)
-                        way = re.search("then (git .*?), commit that", no.exception.fix)[1]  # as it stands there
+                        way = re.search("in a terminal: (git .*?), commit that", no.exception.fix)[1]  # as it stands there
                         subprocess.run(way, shell=True, check=True, cwd=self.main.parent, capture_output=True)
                         self.assertEqual((common.planted(), bool(file) and (self.main / name).exists()), ([], False))
                     self.assertEqual((self.main / state / "his.json").read_text("utf-8"), "his")  # and what is there of his stays
@@ -311,7 +311,7 @@ class Records(Project):
                 git(self.main, "commit", "-qm", "theirs")
                 with self.assertRaises(common.Refused) as no:
                     common.refuse_planted()
-                subprocess.run(re.search("then (git .*?), commit that", no.exception.fix)[1], shell=True, check=True, cwd=self.main.parent, capture_output=True)
+                subprocess.run(re.search("in a terminal: (git .*?), commit that", no.exception.fix)[1], shell=True, check=True, cwd=self.main.parent, capture_output=True)
                 if away := re.search(r"rename (\S+),", no.exception.fix):
                     os.rename(self.main / away[1], self.main / f".work/was-{len(repo)}")
                 self.assertEqual((common.planted(), common.word("ship")), ([], None))

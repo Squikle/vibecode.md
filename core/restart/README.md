@@ -8,7 +8,7 @@ One OpenCode serves every project on this machine, so a restart cuts the agents 
 | `kit restart --words "<the owner's words>" [--in <min>]` | restarts in 2 minutes (or 1 to 120), then tells those who would not go on by themselves. Who was cut and how each went on comes to the chat that asked |
 | `kit restart --off` | calls off one that is asked for and has not begun to cut; after that it says that it is too late. Needs no words, and the yes is used up |
 
-Only the coordinator's chat, or the owner in a terminal. One yes of the owner is one restart, and it holds for a day. Which words count is the kit's rule, not this part's: any message of the owner that holds them, whatever it was about, so read the whole one that is printed.
+Only the coordinator's chat, or the owner in a terminal. One yes of the owner is one restart, and it holds for a day. Which words count is the kit's rule, not this part's: any message of the owner that holds them. Read the one it prints: not about this restart, `kit restart --off`.
 
 | File | What |
 |---|---|

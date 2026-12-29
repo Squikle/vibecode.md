@@ -432,7 +432,7 @@ class Owner(Project):
         found[:] = was
         found.append(("b/opencode.json", [("shell", "x", "3"), ("policies", [], None)]))
         code, out, err = opens("y")
-        self.assertEqual((code, said, "sets policies" in err, "take it out of that file" in err), (1, [], True, True))
+        self.assertEqual((code, said, "sets policies" in err, "the owner takes it out of that file" in err), (1, [], True, True))
         found[1:] = [("c\x1b[1A/opencode.json", [("policies\r", [], None)])]
         code, out, err = opens("y")
         self.assertEqual((code, r"c\x1b[1A/opencode.json sets policies\r, which" in err), (1, True))
@@ -474,7 +474,7 @@ class Owner(Project):
         world["commands"] = {"tidy": f"---\ndescription: x\n---\n{TEXT}\n"}
         write()
         code, _, err = self.kit("owner", "yes", "roles", "--words", "yes, those tests can go")
-        self.assertEqual((code, "nor the text of a `/command`" in err, self.file()), (1, True, {}), err)
+        self.assertEqual((code, "but not the text of a `/command`" in err, self.file()), (1, True, {}), err)
         world["messages"]["chat"][2]["text"] += "\n\nbut keep the oldest one"
         world["messages"]["chat"].append({"id": "m", "at": ago(1), "who": "owner", "text": "yes, you may drop them", "tools": []})
         write()

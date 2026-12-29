@@ -35,7 +35,7 @@ answers: What does this word mean?
 | **review** | a second agent reads the change and says ready or changes |
 | **role** | what an agent is for, with its model and its rights |
 | **ship** | to publish `main` to your server |
-| **stopped**, **stuck** | failed twice. It waits for the coordinator |
+| **stopped**, **stuck** | failed twice: it waits for the coordinator. Or you stopped it: it waits for your word |
 | **tag** | a name on one commit, such as `before-core` |
 | **tick** | one round of the clock that moves work on |
 | **vault** | a folder that Obsidian opens |

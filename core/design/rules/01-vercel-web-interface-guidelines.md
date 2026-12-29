@@ -2,7 +2,7 @@
 
 > **Source:** https://github.com/vercel-labs/web-interface-guidelines/blob/HEAD/AGENTS.md (human version: https://vercel.com/design/guidelines)  
 > **License:** MIT, Copyright (c) 2025 Vercel Labs. Copied from the source and trimmed; retrieved 2026-11-25.  
-> **Trimmed:** nothing removed. Mobile/iOS/form rules matter less for a desktop IDE; skim those.
+> **Trimmed:** nothing removed but a few words; some wording is vibecode's own.
 
 ---
 
@@ -31,7 +31,7 @@ Concise rules for building accessible, fast, delightful UIs. Use MUST/SHOULD/NEV
 - NEVER: Block paste in `<input>`/`<textarea>`
 - MUST: Loading buttons show spinner and keep original label
 - MUST: Enter submits focused input; in `<textarea>`, ⌘/Ctrl+Enter submits
-- MUST: Keep submit enabled until request starts; then disable with spinner
+- MUST: Keep submit enabled until request starts; then `aria-disabled` with spinner, and send nothing twice, by press or by Enter
 - MUST: Accept free text, validate after—don't block typing
 - MUST: Allow incomplete form submission to surface validation
 - MUST: Errors inline next to fields; on submit, focus first error
@@ -40,7 +40,7 @@ Concise rules for building accessible, fast, delightful UIs. Use MUST/SHOULD/NEV
 - SHOULD: Placeholders end with `…` and show example pattern
 - MUST: Warn on unsaved changes before navigation
 - MUST: Compatible with password managers & 2FA; allow pasting codes
-- MUST: Trim values to handle text expansion trailing spaces
+- MUST: Trim values to handle text expansion trailing spaces, but never a password
 - MUST: No dead zones on checkboxes/radios; label+control share one hit target
 
 ### State & Navigation
@@ -53,7 +53,7 @@ Concise rules for building accessible, fast, delightful UIs. Use MUST/SHOULD/NEV
 ### Feedback
 
 - SHOULD: Optimistic UI; reconcile on response; on failure rollback or offer Undo
-- MUST: Confirm destructive actions or provide Undo window
+- MUST: Confirm destructive actions that cannot be undone; for others provide Undo window
 - MUST: Use polite `aria-live` for toasts/inline validation
 - SHOULD: Ellipsis (`…`) for options opening follow-ups ("Rename…") and loading states ("Loading…")
 
@@ -75,8 +75,8 @@ Concise rules for building accessible, fast, delightful UIs. Use MUST/SHOULD/NEV
 
 - MUST: Honor `prefers-reduced-motion` (provide reduced variant or disable)
 - SHOULD: Prefer CSS > Web Animations API > JS libraries
-- MUST: Animate compositor-friendly props (`transform`, `opacity`) only
-- NEVER: Animate layout props (`top`, `left`, `width`, `height`)
+- SHOULD: Animate compositor-friendly props (`transform`, `opacity`)
+- NEVER: Animate layout props (`top`, `left`, `width`, `height`), except a measured height, as in an accordion
 - NEVER: `transition: all`—list properties explicitly
 - SHOULD: Animate only to clarify cause/effect or add deliberate delight
 - SHOULD: Choose easing to match the change (size/distance/trigger)
@@ -158,7 +158,7 @@ Concise rules for building accessible, fast, delightful UIs. Use MUST/SHOULD/NEV
 - SHOULD: Nested radii: child ≤ parent; concentric
 - SHOULD: Hue consistency: tint borders/shadows/text toward bg hue
 - MUST: Accessible charts (color-blind-friendly palettes)
-- MUST: Meet contrast—prefer [APCA](https://apcacontrast.com/) over WCAG 2
+- MUST: Meet contrast
 - MUST: Increase contrast on `:hover`/`:active`/`:focus`
 - SHOULD: Match browser UI to bg
 - SHOULD: Avoid dark color gradient banding (use background images when needed)

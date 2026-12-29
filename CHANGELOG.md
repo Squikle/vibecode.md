@@ -6,7 +6,7 @@ our try, on a busy computer, they were cut at 125 of 135 files. The tests can ta
 
 **Asked to update a project? [UPDATE.md](UPDATE.md) is the way:** from the older kit to the new one, `core/`. What follows renews the older kit only.
 
-Versions are git tags on this repository. To upgrade a project: `deploy.py upgrade` and `status` ([README, Upgrade](README.md#upgrade)).
+Versions are git tags on this repository. An entry says how its version was; where two differ, the newer one holds. To renew the older kit: `deploy.py upgrade` and `status` ([README, Upgrade](README.md#upgrade)).
 The per-version sections below say what changed, and for a project deployed before the record, what to merge by hand.
 
 ## Everything new since v2.3.0
@@ -180,7 +180,6 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
   agent other than letters, digits, `.`, `_`, `-`, stops with exit 2 and one line, not a traceback.
 - **Claude Code seat handover:** the deployed `CLAUDE.md` tells the coordinator to read `.work/seat-handover.md`
   first when it is newer than the checkpoint (`vibecode switch claude` writes it).
-  extensions: `nested-rules.ts` (pi loads no nested `AGENTS.md` by itself) and `core-keep.ts`. Start: `pi "/coordinator"`.
 - **pi runs a whole team, on the Claude subscription** (`docs/workflow/pi.md`): `.pi/extensions/claude-sub.ts`
   (provider `claude-agent` through the installed `claude` CLI, Claude Code's own prompt, tools and effort kept),
   `subagent.ts` (background children on their role's model, answers posted back), `guards.ts` (the OpenCode guard
@@ -188,6 +187,7 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
   `/<role>` switches the model), `inbox.ts` (the watchdog's messages into a live pi coordinator), `owner_profile.py`
   writing `.pi/APPEND_SYSTEM.md`, and `tools/work/seat_measure.py` (one task in a Claude Code seat and a pi seat:
   calls, tool errors, cache-read share).
+  extensions: `nested-rules.ts` (pi loads no nested `AGENTS.md` by itself) and `core-keep.ts`. Start: `pi "/coordinator"`.
 - **pi — single-chat setup handoff and first commit:** the pi setup chat ends as `/coordinator` and hops roles in the same chat; `deploy.py` makes the first commit, refuses an unfilled pi registry, and the gate names a missing command.
 - **pi — bare model ids, builder DONE guard and `/children`:** `roles.py` takes a bare model id and commits its own files on `main`, a builder's `DONE` requires its `GATE` line and report, and `/children` shows each child's steps.
 - **pi — in-chat background jobs:** a pi seat runs its `tools/jobs/jobs.json` jobs inside the coordinator chat (`.pi/extensions/jobs.ts`) with no OpenCode automations; `jobs.py` prefixes automations with folder and path hash and sweeps gone folders.
@@ -1152,7 +1152,7 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
   `alias g=git`, `set g=git`, `doskey g=git`).
   The coordinator's `checkout` takes `main`, `-` or `-b <new>` only: switch branches with `git switch <branch>`. A
   crash on a call that names git refuses it. Guard: `tools/work/tests/test_git_argv.py`.
-- **Still open (no rule reads them):** a script run from a file, `[Diagnostics.Process]::Start('git', ...)`,
+- **Not caught by any rule, and still forbidden:** a script run from a file, `[Diagnostics.Process]::Start('git', ...)`,
   `Start-Process @x` with `$x=@{FilePath='git'; ...}` (`Start-Process git` is refused), pwsh `-EncodedCommand`,
   another program's own git call (`python -c "subprocess.run(['git', ...])"`, `perl -e "system('git', ...)"`, `node -e
   "execFileSync('git', [...])"`), a copy of `git` under another name, an
@@ -1217,7 +1217,7 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
    `tools/work/tests/test_relpath_guard.py` from the kit; restart OpenCode so it loads the plugin.
 6. Copy `.opencode/commands/digest.md`, `tools/work/digest.py`, `digest_data.py`, `role_data.py` and
    `tools/work/tests/test_digest.py` from the kit.
-7. Step 3's `deploy.py --global --force` also brings the global agent's parts line (from the repo's top it sends you
+7. Step 3's `deploy.py --global --force --real-home` also brings the global agent's parts line (from the repo's top it sends you
    into the part). Check by hand once that the rules reach the model, in the project's folder (`build` carries no
    kit text, so only `AGENTS.md` can answer): `opencode run --agent build "Without any tool call: quote the first
    line of the project rules in your instructions, or say NONE."` It quotes `# <project>: rules for every AI
@@ -1296,7 +1296,7 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
    `tools/ci/README.md`: a part with no `junit` never goes into `tools/ci/known-reds.json`.
 22. Merge the "never write code" and "A refused edit" lines of `docs/workflow/coordinator-core.md` (solo, team), then
    `python3 -I -X utf8 tools/work/roles.py gen` (it appends the core to the coordinator agent). The global
-   coordinator's same line comes with `deploy.py --global --force` (step 7).
+   coordinator's same line comes with `deploy.py --global --force --real-home` (step 7).
 23. **The owner profile:** `upgrade --apply` adds `docs/workflow/owner-profile.md` and `tools/work/owner_profile.py`,
     then runs `owner_profile.py sync`. Merge the `instructions` line of `.opencode/opencode.json` and the reply line of
     `AGENTS.md` section 1; `.gitignore` gets `.opencode/owner-profile.md`. Check: `python3 -I -X utf8
@@ -1325,7 +1325,7 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     and its test. Merge `tools/work/roles.py` (the `provider` verb), `tools/work/roles.json` (a builder's `models`
     map), `tools/work/digest.py`, `digest_data.py` and their test, `.opencode/commands/digest.md`, the
     `.playwright-mcp/` line of `.gitignore` (OpenCode's Playwright MCP logs, which fail a lane's detector), and the Spawning
-    and Telemetry lines of `docs/workflow/tools.md`. `deploy.py --global --force` brings the pacer's `limits` and its
+    and Telemetry lines of `docs/workflow/tools.md`. `deploy.py --global --force --real-home` brings the pacer's `limits` and its
     `limits.jsx` panel. Check: `python3 -I -X utf8 tools/work/roles.py provider` prints `roles: builders on opencode`
     (nothing switched). A Gemini builder lane runs in fresh conversations of 20 steps, carried by
     `.bt/lane/handoff-<n>.md` (`provider.PROFILES` `compact`; agy has no headless compaction key).
@@ -1387,7 +1387,7 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     model-id line of `docs/workflow/coordinator-mistakes.md` and the outward line of `coordinator-more.md`; merge
     `docs/PROMPTS.md`, `tools/work/git_argv.mjs`, `.opencode/plugins/git-guard.js`, `tests/test_git_argv.py` and,
     team, `tools/work/flow-templates/` and `tests/test_flow.py`. Then
-    `python3 -I -X utf8 tools/work/roles.py gen`; a send your project makes by hand goes into `outward_allow` first.
+    `python3 -I -X utf8 tools/work/roles.py gen`; a send your project makes by hand goes into `outward_allow` first, on the owner's yes.
     Check: `roles.py check` prints `the files match the registry`; the global agent: `deploy.py --global --force
     --real-home`.
 35. **A worktree removal asks again** (`kit-force-remove`): `upgrade --apply` takes `tools/work/roles.py` (its
@@ -1412,6 +1412,32 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.9
+
+The texts that agents work by, and most lines that `kit` prints, gone through once more, in the new kit, `core/`.
+
+- **No new job starts without your decision, and silence is no yes.** The agents' texts name what counts: your answer to a question that named the job, its
+  number with `go`, a plan you approved, a fault you reported, or a red `main`. Any other order gets one question back first. No agent goes on with its own
+  pick after a wait any more. This stands in the texts: `kit` itself still takes `Ask:` and `Waiting:` as a reason to start a role, and
+  `kit ask --wait` still goes on with the pick when the time is up.
+- **Fewer questions at once:** an agent names in the chat only those that hold up work now. The others stay on the page, `kit ask open`, and `kit` no longer
+  tells the coordinator after each command to name them all.
+- **A job is closed once it was first handed in.** Its builder still mends what the job broke or left out, and changes what you want otherwise in what it
+  brought in. Anything more becomes the next job.
+- **Builder and reviewer look for more, by name:** who may use each way in, what runs at the same time, memory and other leaks, settings and flags, untrue
+  comments, how the work grows with the data, and calls that would overload a server. The security role looks for leaks and for things at the same time too, and trusts no comment.
+- **Good practices and patterns are chosen, not listed:** the architect, the builder and the reviewer take the one that fits best where it makes the work simpler or
+  easier to change, never for its own sake.
+- **More faults have a line of their own:** a secret key in the code or in what a browser loads, text from outside in a database query or a page, a call with no
+  time limit, a recursion too deep for its data, changes saved only in part, and two parts that do not agree on what they pass on.
+- **A recommendation comes with its reason** and, where the agent knows one, the strongest point against it. That you want it counts only after these.
+- **In docs, notes and lists nothing is written twice,** not even once for agents and once for people.
+- **A `fix:` says who does it.** Where it would end a program, delete or move a file, or install something, it now names the owner or the
+  coordinator, or says "if you started it".
+- **A lesson with no check is no fault any more.** Only what a program can tell for certain, and is worth its upkeep, gets one.
+- **The start of a review lists 18 removed tests, not 20,** and names how many more there are: the core values on top of each order grew.
+- **The warning limits of the roles' texts** (`brief_tokens`) went up to their new lengths.
+- **Not changed here:** what `kit gate`, `kit deploy`, the guard and the engine print.
 ## core v3.1.0.8
 
 A project in the temp folder keeps to itself, in the new kit, `core/`.
@@ -1974,7 +2000,7 @@ The planning roles, the knowledge map and the role registry: a big rework of who
 - `integrate.py --no-row` merges without a merge-log row.
 - `gate.py ship --try` is optional: it defaults to the report's **Try it**, and the ship refuses with `NO TRY` when there is none. A run without a timeout keeps the terminal.
 - A job whose script the checkout lacks is left out of `jobs.py list` and `sync` (a solo deploy runs no `coord-audit`).
-- The metrics collector records each gate's mode (the rounds check reads it): refresh it with `deploy.py --global --force`.
+- The metrics collector records each gate's mode (the rounds check reads it): refresh it with `deploy.py --global --force --real-home`.
 - `check-docs.py` budgets the new briefs, and goes red on the words "source project" in a brief, an agent file or `helper.md`.
 - `deploy.py` warns when the plan reviewer would run on the product lead's model.
 
@@ -1997,7 +2023,7 @@ The planning roles, the knowledge map and the role registry: a big rework of who
    python3 -I -X utf8 tools/jobs/jobs.py sync
    ```
 
-   `jobs.py sync --apply` creates the automations. Refresh your own OpenCode plugins with `deploy.py --global --force`.
+   `jobs.py sync --apply` creates the automations. Refresh your own OpenCode plugins with `deploy.py --global --force --real-home`.
 
 ## v1.0.0
 

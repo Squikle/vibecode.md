@@ -153,7 +153,7 @@ def _on_main(tree):
     have = git("branch", "--format=%(refname:short)", cwd=tree).split()  # the fix is to be pasted as it stands
     act = f"switch -c {new}" if "main" in have and (new := unnamed(tree)) else "switch main" if "main" in have else "branch -m master main" if "master" in have else "switch -c main"
     refuse(f"no worktree of {tree} has main checked out, the branch the kit works on" + act.startswith("branch") * (
-        ". The fix renames only the local branch: a server with `master` needs its own rename first"), f'git -C "{tree.as_posix()}" {act}')
+        ". The fix renames only the local branch: a server with `master` is renamed first, by the owner"), f'git -C "{tree.as_posix()}" {act}')
 
 
 def unnamed(tree):
@@ -261,7 +261,7 @@ def has_git(at):
         return False
     if (done := run(["git", "rev-parse", "--git-dir"], 60, cwd=at)).returncode:
         refuse(f"git cannot read {at / '.git'}: {(done.stderr.strip().splitlines() or ['no reason given'])[0]}",
-               "delete nothing, the plans and jobs are in that folder. Is its file HEAD broken, it holds this one line: ref: refs/heads/main")
+               "delete nothing, the plans and jobs are in that folder. If its file HEAD is broken, it has to hold this one line: ref: refs/heads/main")
     return True
 
 
@@ -317,9 +317,9 @@ def refuse_planted(commit=None):
     away = f"rm {'-rq --cached' if whole else '-rqf'} -- " + " ".join(f'"{x}"' for x in dict.fromkeys(at for _, at, _ in found))
     refuse(f"git holds {ascii(found[0][2])[1:-1][:120]}" + f" and {len(found) - 1} more" * (len(found) > 1) + (f", which commit {by} brought" if by else ", in no commit yet")
            + f": what comes with the project's files into {state} is not the owner's word and not the kit's record",
-           f"on the branch it comes from: git {away}, and commit that" if commit else
-           f'look at who brought it, then git -C "{top.as_posix()}" {away}, commit that (a `git reset` leaves the files, and they would count), '
-           + f"rename {aside}, for the forged files are still in it, " * whole + "and the owner says their settings again (kit owner)")
+           f"whoever works on the branch it comes from runs there: git {away}, and commits that" if commit else
+           f'look at who brought it, and tell the owner. They ask for it in their own `build` chat, or, where that refuses it, type it in a terminal: git -C "{top.as_posix()}" {away}, commit that (a `git reset` leaves the files, and they would count), '
+           + f"rename {aside}, for the forged files are still in it, " * whole + "and say their settings again (kit owner)")
 
 
 def machines():
@@ -348,7 +348,7 @@ def _again(act, path):
             return act()
         except PermissionError as e:
             if time.monotonic() > end:
-                refuse(f"{path} cannot be opened: {e.strerror}", "close the program that holds it, or try later", 3)
+                refuse(f"{path} cannot be opened: {e.strerror}", "try later; if it stays, end the program that holds it if you started it, else tell the owner", 3)
             time.sleep(0.02)
 
 

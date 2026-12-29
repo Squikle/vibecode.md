@@ -39,7 +39,7 @@ class Limit(World):
                 ("too fast, and he did not ask", said(50, mode="SLOW"), {}, None), ("too fast", said(50, mode="SLOW"), {"pace": "on"}, slow),
                 ("in good time", said(50, mode="EASE"), {"pace": "on"}, None),
                 ("no number", "", {}, None), ("no answer for an hour", said(94, at=NOW - 3600), {}, None),
-                ("no answer for an hour, and it was full then", said(99, at=NOW - 3600), {}, "99 % of the 5-hour usage limit is gone (the newest number is of 11:00), so nothing new starts until 14:00; what runs goes on to its end. Is that number no longer true, delete .work/kit/limit.txt"),
+                ("no answer for an hour, and it was full then", said(99, at=NOW - 3600), {}, "99 % of the 5-hour usage limit is gone (the newest number is of 11:00), so nothing new starts until 14:00; what runs goes on to its end. If your account shows that the limit is free again, delete .work/kit/limit.txt"),
                 ("no answer for an hour, and nobody knows its end", said(99, at=NOW - 3600, until=None), {}, None),
                 ("the clock was set back a year", said(99, 99, at=NOW + 9e6, until=NOW + 9e6), {"stop_at": 99}, "99 % of the weekly"),
                 ("it says no end", said(96, until=None), {}, "until its window begins anew;"),

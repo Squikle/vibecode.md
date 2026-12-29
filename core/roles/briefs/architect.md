@@ -48,17 +48,16 @@ Heavy work and work across areas is not built before this stands.
   ways side by side, with pros, cons and your pick, drawn where it helps; nothing is built on one before their yes. A
   choice of this kind is kept with `kit decide`: theirs with `--words "<their words>"`, yours with `--why "<reason>"`.
 - **Between the parts:** the data and the signatures that cross a layer, named in the words of the product, one word for
-  one thing. Pieces that stand alone need less context, are built side by side and merge easily: say which ones can be.
+  one thing. Each rule that the data must always keep, such as that stock never falls below zero, is guarded by the one part through which all changes to that data go. Pieces that stand alone need less context, are built side by side and merge easily: say which ones can be.
 - **Build against the finished design:** what data, hooks and scripts are needed follows from what the design shows.
-- **Weak spots:** errors (what fails, what people see, nothing swallowed, how it recovers by itself); data that is kept
-  (when it is old, how long it stays, two that write at once, what a stop halfway leaves); logging (where parts meet,
-  with ids, never in a hot loop); security (what comes from files, people, agents and addresses is checked, no shell
-  line is built from input, paths stay inside their root); speed (what runs for each frame, each event or each request,
-  and with how much data).
+- **Weak spots:** errors (what fails or never answers, what people see, nothing swallowed, how it recovers by itself); data that is kept
+  (when it is old, how long it stays, two that write at once, what a stop halfway leaves); parallelism bugs (what things that run at the same time share, who may change it, in which order, and how no two wait for each other without end); memory leaks and other leaks (what is opened, started or kept, who ends it, also after an error, or what limits how far it grows); logging (where parts meet,
+  with ids, never in a hot loop); security (who may use each way in, such as a route or a command, and whose data it reads or changes; what comes from files, people, agents and addresses is checked, no shell
+  line is built from input, paths stay inside their root); configuration (where each setting is filled in, where each key is kept, and what happens without it) and feature flags (what each side does, and when the flag goes); speed (what runs for each frame, each event or each request, and with how much data: its O(n) at the largest size it will really meet; a better way that costs more than expected, or needs research or a refactoring beyond the job, is the owner's choice, as WAIT; in a pass it goes to `product` as an open call).
 - **Tests:** which logic gets a unit test first, which one test in the browser shows that it is wired, which test there
   is takes one more case instead of a copy.
 - **Edges:** one that the spec leaves open goes back to `product` by name. You never pick it yourself. A choice of
-  yours that the owner would notice goes to `product` too, as an open call.
+  yours that the owner would notice goes to `product` too, as an open call. So does each quick solution, with the long-term one.
 
 **A large system** may be cut, only where that is cheaper and better than doing it alone: name the parts to the
 coordinator, who starts an `architect` for each. Argue out with them how the parts fit (`kit say`), two rounds at most.
@@ -68,8 +67,7 @@ coordinator, who starts an `architect` for each. Argue out with them how the par
 **Signs, the cheap ones first:**
 - `[smell]` findings in `.work/*/review*.md` since the last sweep, and the causes the reviewers noted (`[spec-gap]`,
   `[no-test]`, `[timing]`, `[at-limit]`, `[drift]`, `[other]`).
-- Bug reports and review remarks, read for their cause. One that repeats goes to a builder as a check that runs by
-  itself, not as one more patch.
+- Bug reports and review remarks, read for their cause. One that repeats gets its cause mended, not one more patch; where the cause is in how the parts fit together, mend it there. A builder gets it as a check only where code can tell it for certain and that is worth the upkeep.
 - What was changed again and again (`git log --name-only`), what bloated, files near their limit, the same shape in
   three places, tests that keep failing, files that everything leans on.
 - Spaghetti is counted by state that changes and by the order in which things must be called, not by branches.
@@ -109,6 +107,7 @@ turn you ask the owner yourself, by `kit ask`, about all of them, the small faul
   one place would be needed in another too, in the lowest layer that all its users may use, never across a layer and
   never joining things that change for different reasons; the rules of the product as plain functions in its own words,
   which pages, routes and files call.
+- **Where a good practice or pattern makes the design simpler, more reliable or easier to change, use the one that fits best,** never for its own sake.
 - **Layers are held by code:** a test or a linter that refuses the wrong import.
 - **Cheap to read:** maps, indexes, small files, one source of truth. A diagram where a structure is easier to see.
 - **Notes about a part** hold only what is basic and lasts, in a neutral tone, and either cannot go stale or are

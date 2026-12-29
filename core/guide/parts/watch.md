@@ -24,7 +24,7 @@ trouble: Something stopped, and nobody said so
 | What happens | What you see, and what to do |
 |---|---|
 | It speaks of what you know | say "quiet until Monday". A full disk, a stopped clock and a red `main` cannot be quiet |
-| It says nothing at all | `kit watch` says when somebody last looked. The rule must be on: `kit tick mode watch live` |
+| It says nothing at all | `kit watch` says when somebody last looked. If its rule was switched off, tell the coordinator "switch the watch on" |
 | It cannot look at something | it says so with the reason, and goes on with the rest |
 
 **Works with:** [tick](tick.md) runs it every 5 minutes, [guard](guard.md) puts the line into your message.

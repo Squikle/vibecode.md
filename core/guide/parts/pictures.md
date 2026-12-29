@@ -20,7 +20,7 @@ trouble: It cannot look, or reports something you like as it is
 
 ## When to run what
 
-- **After a change to the look:** `kit pictures overlap`, then `kit pictures overlap --paths press`: a menu shows only when pressed.
+- **After a change to the look:** `kit pictures overlap`, then, only with sample data, `kit pictures overlap --paths press`: a menu shows only when pressed.
 - **When something moves:** `kit pictures jitter`. **After a change of colour:** `kit pictures contrast`.
 - **Only if you tune animations, or your app draws on a canvas:** `kit pictures motion hover`, and "A drawn scene" in the README.
 - **Careful with `press`:** it really presses every button. Use it only with sample data.

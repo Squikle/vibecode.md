@@ -12,7 +12,7 @@ trouble: A step is marked as broken, or nothing was walked
 
 ## What it does for you
 
-- **A copy of your app starts** beside yours, with data of its own. Yours is never touched: a step that would go there, or to another server on your computer, is stopped and marked.
+- **A copy of your app starts** beside yours, with data of its own. A step that would go to yours, or to another server on your computer, is stopped and marked.
 - **A browser does the steps,** one after the other, and the copy goes away again.
 - **Each step has to prove something:** it ends with a look at what you would see then. A step that only presses a button is no pass.
 - **A broken step has a name:** which one, why, and a picture of the page at that moment.

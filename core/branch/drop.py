@@ -227,8 +227,8 @@ def _remove(batch: str, tree: Path, tip: str | None, may_stay: bool, yes: bool) 
         if known and not why:
             shared.git("worktree", "remove", tree)  # git's own record of it
     if why and not may_stay:
-        common.refuse(f"{tree} stays: {why}", "move it away by hand, or end what holds it, then run this again"
-                      if isinstance(why, spare.Unmoved) else "end what runs in it, then run this again")
+        common.refuse(f"{tree} stays: {why}", "the owner moves it away by hand, or you end what holds it if you started it, else tell them; then run this again"
+                      if isinstance(why, spare.Unmoved) else "end what you started in it, else tell the owner; then run this again")
     return why
 
 
@@ -249,7 +249,7 @@ def _seen(tree: Path, commit: str, yes: bool) -> None:
     """`kit ready` does not name these files, so here is the first he hears of them."""
     if files := not yes and shared.hidden(tree, commit):
         common.refuse(f"{tree} holds files that only a personal ignore list hides: {shared.names(files)}",
-                      "save what you need; --with-hidden lets the rest go")
+                      "show the owner which files these are and ask what of them must be saved; once that is saved and they say that the rest may go, --with-hidden deletes it for good")
 
 
 def _rest(tree: Path, commit: str | None, yes: bool) -> str | None:
@@ -257,11 +257,11 @@ def _rest(tree: Path, commit: str | None, yes: bool) -> str | None:
     just so in the batch's commit, which this returns. None: there is no file in it at all."""
     if (tree / ".git").exists() and not _registered(tree) \
             and shared.git("rev-parse", "--git-dir", cwd=tree).returncode != 128:
-        common.refuse(f"{tree} is a repository of its own", "move it away, then run this again")
+        common.refuse(f"{tree} is a repository of its own", "whoever made it moves it away, else the owner; then run this again")
     files = shared.unsaved(tree, commit) if commit else [x for _, _, some in os.walk(half.long(tree)) for x in some]
     if files:
         common.refuse(f"git does not know {tree} any more, and {f'{commit[:12]} does not hold' if commit else 'no commit is known that holds'} "
-                      f"what is in it: {shared.names(files)}", "save what you need, remove those by hand, then run this again")
+                      f"what is in it: {shared.names(files)}", "copy all that is in that folder, but for linked folders, into a new folder in `.work/<id>/`; then the owner deletes these files there, and you run this again")
     if commit:
         _seen(tree, commit, yes)
     return commit
@@ -328,7 +328,7 @@ def _unlink(tree: Path, whole: bool) -> str:
         links, inside = walk(tree)
         if inside:
             common.refuse(f"a repository of its own is in the lane: {shared.names(map(half.plain, inside))}",
-                          "see that its commits are kept elsewhere, move it away, then run this again")
+                          "whoever made it sees that its commits are kept elsewhere and moves it away, else the owner; then run this again")
         for path in links:
             if shared.is_junction(path):
                 os.rmdir(path)

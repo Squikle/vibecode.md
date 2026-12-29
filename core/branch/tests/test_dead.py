@@ -179,7 +179,7 @@ class Dead(Working):
         self.lane("open", merged=False)
         self.assertNotIn("dead lanes", self.kit("batch")[1])
         self.lane("l4")
-        self.assertEqual(self.kit("batch")[1].splitlines()[-1], "5 dead lanes: kit drop --dead")
+        self.assertEqual(self.kit("batch")[1].splitlines()[-1], "5 dead lanes: the coordinator runs kit drop --dead")
         self.assertNotIn("dead lanes", self.kit("batch", "main")[1])
 
 

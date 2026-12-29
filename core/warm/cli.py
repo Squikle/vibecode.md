@@ -74,7 +74,7 @@ def clock(b):
     """Why nobody sends a ping now, or None."""
     last = (common.read(common.work() / "kit/state.json") or {}).get("last_ok")
     if run.mode("chats") != "live":
-        return "the clock may not send one: `kit tick mode all live`"
+        return "the rule `chats` is off, so the clock sends none; to turn on that rule alone, on the owner's word: `kit tick mode chats live`"
     return None if last and b.now - facts.seconds(last) < facts.GAP_S else "the clock does not run, so none goes out: `kit status`"
 
 

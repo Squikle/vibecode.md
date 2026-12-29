@@ -2,7 +2,7 @@
 
 `kit tally cost`, `days`, `eta`, `now`, `since`, `value`; `kit tally --help` has every switch. It counts, asks no model and changes nothing.
 
-**The one rule:** a number carries what is missing from it, in the same line. What is not known is `unknown`: no 0, no guess, no neighbour's value.
+**The one rule:** a number carries what is missing from it, in the same line. What is not known is `unknown`: no 0, no guess, no neighbour's value; but `value` reckons missing requests at what the others cost (last point).
 
 | File | What |
 |---|---|

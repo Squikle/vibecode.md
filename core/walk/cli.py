@@ -12,7 +12,7 @@ Walks the project's Try steps in a browser, on a second copy of the app, by `.ki
   show    the last walk of each, of one job, or the one of main that holds a commit
   --only  just these files, by name: for a proof. It never counts as the job's walk
 
-Exit 0: all went well, or there is nothing to walk. 1: no pass: a step is broken or was not walked, or nobody could judge it. 3: not now, run it again."""
+Exit 0: all went well, or nothing was walked. 1: no pass: a step is broken or was not walked, or nobody could judge it. 3: not now, run it again."""
 
 
 def main(argv):

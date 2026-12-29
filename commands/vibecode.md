@@ -1,5 +1,5 @@
 ---
-description: Set up this folder for an agent-built project (coordinator, product lead with pre-groomers, architect, plan reviewer, librarian, executors, reviewers, integrator); `/vibecode lite`: one hidden card, no docs
+description: Set up the older kit in this folder, for an agent-built project (coordinator, product lead with pre-groomers, architect, plan reviewer, librarian, executors, reviewers, integrator); `/vibecode lite`: one hidden card, no docs
 subagent: false
 ---
 

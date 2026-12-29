@@ -15,6 +15,8 @@ CHANGED = {  # its text or its paths follow the new place
     "machine/README.md", "machine/command/kit_install.py", "machine/command/kit_update.py",
     "machine/command/projects.py", "machine/command/setup_new.py", "machine/command/start_art.py", "machine/command/vibecode_cli.py",
     # newer than the older kit: only machine/ is installed, the copy there stays as it was
+    "machine/agents/coordinator.md", "machine/command/oc_cli.py", "machine/plugins/pacer/oc_cli.py", "machine/plugins/pacer/pacer.py",
+    "machine/tui-plugins/ctxpick/src/core.ts", "machine/tui-plugins/ctxpick/src/select.ts",
     "machine/pacer.md", "machine/reply-style.md", "machine/plugins/news/news-core.js", "machine/plugins/news/panel.jsx", "machine/plugins/pacer/footer.jsx",
     "machine/plugins/pacer/index.js", "machine/plugins/pacer/tui-core.js", "machine/plugins/pacer/tui.js", "machine/tests/news/core.test.js",
     "machine/tests/news/tui.test.js", "machine/tests/pacer/core.test.mjs", "machine/tests/pacer/tui.test.mjs"}

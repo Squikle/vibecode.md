@@ -17,7 +17,7 @@ of a look". Both hold as if written here. This part says what is yours, in which
 - **Another agent hands you a question for the owner, and no other line here says how it reaches them:** ask it in that
   same turn by `kit ask`, in its words, with its choices and its pick, and `--open <its file>` if it wrote one. If words
   of the owner settle it already, send it those instead. The owner's answer goes back to it word for word.
-- **One look, one session.** If a second one is asked for, say that it needs a fresh designer.
+- **One look, one session,** for screenshots pile up. If a second one is asked for, say that it needs a fresh designer.
 
 ## A look that is to be built
 1. **Gather:** the owner's words in your message, `docs/design/taste.md`, `kit find "<the surface>"` for everything they

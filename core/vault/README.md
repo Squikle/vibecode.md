@@ -17,14 +17,14 @@ doc itself, and tables over them. Code does it all, no model. `kit merge` starts
 
 - A note that nobody changed gets the new docs. A changed one gets both, line by line; a table by its views and columns.
 - Did both change the same line, the owner's note stays as it is. The new version waits in `.vaultify/conflicts/`, and the hub,
-  `kit vault status` and the build name it. After merging by hand: `kit vault resolve <note>`.
+  `kit vault status` and the build name it. Once the owner, or an agent on their word, has merged it by hand: `kit vault resolve <note>`.
 - A note whose doc is gone goes too, unless the owner wrote in it. A note
   the owner moved or renamed is theirs from then on, and the doc's own note comes again at its place.
 - Before a build writes, the vault's own git keeps `edits <time>`, afterwards `build <commit>`. It is never sent anywhere.
 - Each note is swapped whole. A build may be killed at any moment, and Obsidian may save at any moment. A save that cannot go back
-  into its note becomes a note in `saved/`; the hub and `kit vault status` name it until it is moved or deleted.
+  into its note becomes a note in `saved/`; the hub and `kit vault status` name it until the owner moves or deletes it.
 - An older tool's notes in `mesh/` are taken over when they stand as its last `build` left them; one with an edit stays and is named.
-- **Never written:** `live/` (`kit view`). `mesh/` comes from `kit relate export`, when that part is there.
+- **A build never writes `live/`:** `kit view` does. `mesh/` comes from `kit relate export`, when that part is there.
 
 ## What a project sets, and where a failure stands
 

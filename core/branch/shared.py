@@ -47,7 +47,7 @@ def need(batch: str, broken=False) -> dict:
         common.refuse(f"no batch {batch}", "kit batch lists them")
     if found["below"] == "stopped" and not (broken and found["batch"]):
         gone = not (folder(batch) / "batch.json").exists()
-        common.refuse(found["stop"]["why"], "put it back, or move that folder away" if gone else
+        common.refuse(found["stop"]["why"], "put it back; if that cannot be, ask the owner: moving that folder away also takes the job and their wishes in it off the board" if gone else
                       "correct that file, then run this again")
     return found
 
@@ -146,7 +146,7 @@ def modern_git() -> None:
     found = re.search(r"(\d+)\.(\d+)(\.\d+)*", text)
     if not found or (int(found[1]), int(found[2])) < GIT:
         common.refuse(f"git {found[0] if found else text.strip()} cannot compose a merge",
-                      "install git 2.38 or newer (macOS: brew install git)")
+                      "ask the owner before you install git 2.38 or newer (macOS: brew install git)")
 
 
 def compose(ours: str, theirs: str) -> tuple[str, list[str]]:
@@ -187,7 +187,7 @@ def elsewhere() -> str:
 
 def refuse_elsewhere() -> None:
     if where := elsewhere():
-        common.refuse(f"{_place()} stands at {where}: {_way_back()}", "then run this again", 3)
+        common.refuse(f"{_place()} stands at {where}: {_way_back()}", "whoever switched it, or began what is open there, does that, else the owner; then run this again", 3)
 
 
 def _place() -> Path:
@@ -217,7 +217,7 @@ def _way_back() -> str:
     with contextlib.suppress(common.Refused):  # past the cache: that answer is from before he switched
         return f"main is checked out in {common._on_main.__wrapped__(common.main_tree())} now"
     if f"branch {MAIN}" in told("worktree", "list", "--porcelain", cwd=place).splitlines():  # its folder is gone
-        return f"{there} worktree prune; {leave(place)}"
+        return f"tell the owner: the folder that had `main` is gone. In a terminal they run {there} worktree prune, which drops the staged work of every worktree whose folder is away just now; then {leave(place)}"
     return leave(place)
 
 
@@ -248,7 +248,7 @@ def stands(batch: str, tree: Path, commit: str | None = None) -> None:
     if not tree.is_dir():
         common.refuse(f"the lane {tree} is gone", f"git worktree add -f -f --detach {tree} {commit or '<its commit>'}")
     if not (tree / ".git").exists():
-        common.refuse(f"{tree} is no lane any more, git's own file is not in it", f'kit drop {batch} --keep-branch "<why>"')
+        common.refuse(f"{tree} is no lane any more, git's own file is not in it", f'the coordinator runs kit drop {batch} --keep-branch "<why>"')
 
 
 def is_junction(path) -> bool:

@@ -34,7 +34,7 @@ def no_merge(w):
     near = min(going, key=lambda x: (order.index(x["state"]), bool(x["review_owed"]), facts.seconds(x["since"])))
     return [{"key": "no-merge", "since": since, "mark": mark, "tell": True,
              "what": f"nothing was merged {f'since {w.clock(last)}' if last else 'yet'}, with {len(going)} jobs at work or waiting. The nearest to done is "
-                     f'"{near["title"]}": {_why(w, near)}. Bring that one in before a new one starts'}]
+                     f'"{near["title"]}": {_why(w, near)}. Bring that one in first'}]
 
 
 def _why(w, x):

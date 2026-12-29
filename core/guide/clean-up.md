@@ -34,7 +34,7 @@ When: `kit batch` says `<n> dead lanes`, the disk gets full, or the owner asks.
 | `it cannot be looked into: <why>` | git's reason stands behind it: leave it, and tell the owner |
 | `not merged, and no commit for <n> days` | ask the owner: finish it, or give it up |
 | `a branch with no commit of its own, so it may be a mark` | ask who made it. Nobody knows: leave it, it costs nothing |
-| `its folder is not there`, `its folder is no worktree any more` | git's record of it may be the last that knows a commit: `git log -g worktrees/<name>/HEAD` shows them. Ask the owner before any `git worktree prune` |
+| `its folder is not there`, `its folder is no worktree any more` | git's record of it may be the last that knows a commit: `git log -g worktrees/<name>/HEAD` shows them. One that no branch holds: `git branch <name> <commit>` keeps it, for git drops such a record by itself in time. Leave the record: the guard refuses `git worktree prune` |
 
 5. Tell the owner in one line what went and what waits for them.
 

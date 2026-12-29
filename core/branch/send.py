@@ -66,8 +66,7 @@ def send(told: bool = False, words: str | None = None) -> int:
             common.refuse(f"by its name this is a secret, and git keeps it for good: {shared.names(secret)}", "tell the owner. It is theirs to take it out of the "
                           f"commits, or, if it holds none, to send it: {by_owner}")
         if keys := _keys([sha, "--not", there] + [before] * bool(before), there):
-            common.refuse(f"a key stands in the lines of {shared.names(keys)}, and git keeps it for good", "tell the owner. One that opens something is made new "
-                          f"where it comes from. It is theirs to take it out of the commits, or, if it opens nothing, to send it: {by_owner}")
+            common.refuse(f"a key stands in the lines of {shared.names(keys)}, and git keeps it for good", "tell the owner. If it opens anything, the owner replaces it where it comes from." f" It is theirs to take it out of the commits, or, if it opens nothing, to send it: {by_owner}")
         if his := _past(new, ":(exclude)docs"):
             _their_yes(his, words if told else None)
         done = shared.git("push", "--porcelain", "--no-follow-tags", "--no-recurse-submodules", "origin", f"{sha}:refs/heads/{name}", wait=PUSH_S, env=env)
@@ -84,7 +83,7 @@ def send(told: bool = False, words: str | None = None) -> int:
     if before and before != sha and not opened and not shared.within(before, there) and not server.holds(there, before):
         print("The work JOINED the request that is open, if one is. Someone may be reading it: tell the owner in one line what came on top"
               + ", and that the request's text does not name what has no review on record" * bool(hand)
-              + ". They want it held back while someone reads: kit owner set send no, and yes again on their word")
+              + ". They want it held back while someone reads: kit owner set send no --words \"<their words>\", and yes again on their word")
     print("People merge it there, as a merge commit or a squash. Once the owner says it is in: kit pull")
     return 0
 

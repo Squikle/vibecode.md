@@ -140,9 +140,9 @@ class Build(Project):
         self.edit(HANDOVER, "See ", "My own words.\n\nSee ")
         self.git("rm", "-q", HANDOVER)
         self.commit("Gone", {})
-        self.assertIn(f"makes it yours:\n    {HANDOVER}", self.kit("build")[1])
+        self.assertIn(f"makes it theirs:\n    {HANDOVER}", self.kit("build")[1])
         self.kit("resolve", HANDOVER)
-        self.assertNotIn("makes it yours", self.kit("status")[1])
+        self.assertNotIn("makes it theirs", self.kit("status")[1])
 
     def test_a_project_named_like_the_file_of_rules_has_both_notes(self):
         for name in ("agents", "AGENTS"):

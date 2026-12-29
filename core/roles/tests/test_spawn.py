@@ -10,7 +10,7 @@ from unittest import mock
 import common
 from branch import asks
 from engine import fake
-from roles import goal as goals
+from roles import goal as goals, spawn
 from world import CORE, Project
 
 MODELS = common.read(CORE / "roles/models.json")["models"]
@@ -120,8 +120,8 @@ class Spawn(Project):
         text = self.said("reviewer")[1]
         self.assertLess(len(json.dumps(text)) - len(json.dumps(VALUES)), 22100, "without the values, which every order has on top")
         self.assertLessEqual(goals._size(text), goals.LINE)
-        self.assertIn("\n- 19 \u0436", text)
-        self.assertIn("\n- and 280 more: tests_gone in level.json", text)
+        self.assertIn(f"\n- {spawn.GONE - 1} \u0436", text)
+        self.assertIn(f"\n- and {300 - spawn.GONE} more: tests_gone in level.json", text)
 
     def test_a_later_word_is_kept_before_it_is_sent(self):
         self.batch()
@@ -427,7 +427,8 @@ class Spawn(Project):
 
     def test_a_long_goal_is_cut_and_says_so(self):
         path = self.put(".work/goal.md", "\"\u0436\" " * 9000)
-        for order, line in (("Go.", True), ("Go. " * 5000, True), ("Go.", False), ("Go. " * 5000, False)):
+        long = "Go. " * ((goals.LINE - len(VALUES) - 500) // 4)  # beside the values and the names of the files, what still fits
+        for order, line in (("Go.", True), (long, True), ("Go.", False), (long, False)):
             text = goals.head(order, line) + order
             self.assertIn(f"(Cut here. All of it: {path})", text)
             self.assertTrue(text.endswith(f"\n\n{order}"))

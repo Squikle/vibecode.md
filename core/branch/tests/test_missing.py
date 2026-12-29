@@ -58,7 +58,7 @@ class HandIn(Working):
         self.built(files={"a/x.txt": "by DNEW-a, DNEW-a-2 and DNEW-example\n", "docs/x.md": "as DNEW-b says\n"})
         self.put("a/brief.md", "Do it.")
         self.refused(["nothing says why it was built; no decision has the name DNEW-a (a/x.txt), DNEW-a-2 (a/x.txt), DNEW-b (docs/x.md)",
-                      "a line of the report: From: <", 'kit decide "<what holds from now on>" gives it a number: write that in place of DNEW-a'])
+                      "a line of the report: From: <", 'run kit decide "<what holds from now on>" --why "<why>": it gives a number; write that in place of DNEW-a'])
         table = "# D\n\n| # | Decision |\n|---|---|\n" + "".join(f"| {x} | It holds. |\n" for x in ("DNEW-a", "DNEW-a-2", "DNEW-b"))
         self.commit("rows", {"docs/DECISIONS.md": table}, cwd=self.top)
         self.put("a/report.md", REPORT + "\nFrom: a good idea\n")

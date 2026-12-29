@@ -68,7 +68,7 @@ def kept(batch: str) -> str:
     found = {top.as_posix(): some for top in tops if (some := _named(half.long(top), half.long(top)))}
     where = " and ".join(f"{top} ({shared.names(some)})" if len(found) > 1 else top for top, some in found.items())
     every = shared.names(x for some in found.values() for x in some)
-    return f"git ignores {every}, so main has none of it. It is kept in {where} and may be deleted" if found else ""
+    return f"git ignores {every}, so main has none of it. It is kept in {where}: only the owner deletes it" if found else ""
 
 
 def _named(top: Path, at: Path) -> list[str]:

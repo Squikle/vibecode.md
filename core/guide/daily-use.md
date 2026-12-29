@@ -60,7 +60,7 @@ It lies in `.vibecode/.work/vault/live/` of your project.
 | Section | Means |
 |---|---|
 | **Good until ...** | after this time the page is old: the clock has stopped |
-| **Waits on you** | only you can answer. A question that has a choice does not hold anything up |
+| **Waits on you** | only you can answer. At most the step it asks about waits, all else goes on |
 | **Went on without your answer** | the job is in, with the choice it named. For 7 days you can still say otherwise |
 | **Moving** | is being built or checked |
 | **Stuck** | failed twice: the coordinator decides, not you. Or you stopped it: write in its chat to go on |
@@ -88,7 +88,7 @@ In the project's hidden folder, `.vibecode`: every path of the kit on these page
 | Setting | At the start | Means |
 |---|---|---|
 | **Builders at once** | 4 | how many jobs are built side by side |
-| **Strongest model** | no limit | no builder or reviewer starts on a stronger one |
+| **Strongest model** | no limit | no agent starts on a stronger one |
 | **Folder of the page** | `.work/vault` | where `Now.md` lies, in its folder `live` |
 | **Finished work** | ships when you say so | or ships by itself once tested |
 
@@ -97,7 +97,7 @@ You can also say it in the chat: "up to 2 at once". Your tests are in `.kit/ci.j
 ## In your own terminal
 
 - **Your own commits on `main` go through,** as before. Commit them soon: an open edit holds up a job that changes the same file.
-- **Merging code into `main`, resetting it or changing its last commit is refused,** for you too. The guard cannot tell you from an agent there. If you mean it, set `VIBECODE_MAIN=1` for that one command.
+- **Merging code into `main`, resetting it or changing its last commit is refused,** for the owner too. The guard cannot tell them from an agent there. If the owner means it, they set `VIBECODE_MAIN=1` for that one command.
 
 ## Update the kit
 
@@ -107,7 +107,7 @@ From your copy of the kit, `<kit>`, after you fetched the newest version:
 python -I -X utf8 <kit>/core/kit.py deploy <project>
 ```
 
-It becomes a job of its own: tested, then merged.
+It becomes a job of its own: tested and reviewed, then merged.
 
 ## Going back
 
@@ -124,6 +124,6 @@ python -I -X utf8 <kit>/core/kit.py deploy <project> --remove --dry-run
 
 **Only one finished job back.** Tell the coordinator to undo it. That is a new job, tested like any other.
 
-**An older version of the core.** `deploy <project> --from <older commit>`. A commit or a folder that is not from your own clone of vibecode needs your words: it runs at once.
+**An older version of the core.** `deploy <project> --from <older commit>`. A commit or a folder that is not from your own clone of vibecode needs your words, as it runs at once.
 
 Next: [Known faults](known-faults.md), once.

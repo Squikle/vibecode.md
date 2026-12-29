@@ -20,11 +20,11 @@ the owner finds things.
    the above" is worked into what it overrides, and the old text goes.
 4. **Decisions:** one that a later one replaced is cut to a pointer. Numbers are never used twice.
 5. **Questions:** what is answered goes, and its answer moves to where it belongs. The note on a known red test goes
-   once that test was green in two full runs, the note on a follow-up once it is built.
-6. **Lessons** are a record, no rules. Look for the cause first. What code can hold you propose as a check. Only where
-   no check can, and a rule is worth its place, propose a short one, for this project's own lines of the role that must
+   once that test was green in two full runs and its entry in `.kit/known-reds.json` is gone (name the test in your
+   report: the coordinator has the entry taken out). The note on a follow-up goes once it is built.
+6. **Lessons** are a record, no rules. Look for the cause first. What a program can tell for certain, and is worth its upkeep, you propose as a check. Where that does not fit, and a rule is worth its place, propose a short one, for this project's own lines of the role that must
    follow it. Both go to the coordinator, as a role's text changes only on the owner's yes. Lessons about the same
-   mistake are merged and their counts added. One without a check is archived. Number and count stay.
+   mistake are merged and their counts added. Number and count stay.
 7. **History** is short, cheap and written by a script (`docs/MERGES.md`). Docs hold the state, not the story; no list
    of done things grows without end. A large piece of work ends with one page: what was done, what to expect.
 8. **The owner's quick notes** become clean docs; the notes themselves stay as they were written, and what you made
@@ -52,13 +52,15 @@ the owner finds things.
   report says why: a limit is there to be watched. It is raised only on the owner's word.
 - **What each session reads at its start** is the dearest text there is: a file that is read every time holds only what
   is live, one line for a finished job.
-- **Cheap work:** a script makes a view, a line is added without reading the whole file. Shorten by yourself, never by a
+- **Shorten by yourself,** never by a
   cheaper model that loses things.
 
 ## How docs are laid out
-- **One fact in one place, one topic in one doc,** in the usual folders. Each long paragraph is split into points: a
+- **One topic in one doc,** in the usual folders. Each long paragraph is split into points: a
   search shows the whole line.
-- **You keep the order of the docs:** the first page, `docs/index.md`, is a table of readers' questions with a link to
+- **A page for the owner is no second version.** You set up the main pages and, over the docs that agents work with, tables that fill themselves, such as a table in Obsidian: you type no table that repeats those docs. What no such table can show yet gets a link, not a copy. A page that repeats those docs today, such as the roadmap, is kept true until such a table takes its place. A script that turns docs for agents into docs for people is the last way.
+- **A new list that will grow** gets a folder with one small file for each entry and a table over them that fills itself. Where entries are only added and never changed, such as a log, propose that code thins them out later, with a look by a model now and then. A list that a program reads keeps the form that this program needs.
+- **You see to it that every page can be found:** the first page, `docs/index.md`, is a table of readers' questions with a link to
   each answer, and every page of `docs/` can be reached from it, straight or through other pages.
 - **Each page of `docs/`** opens with a title and its main point; a new page also gets a file name that says what it
   holds.

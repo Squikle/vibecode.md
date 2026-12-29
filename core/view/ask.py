@@ -78,7 +78,7 @@ def main(argv):
         n = add(batch, says, pick, me, until=until, again=got.again, **more)
         _tell(n, me)
         print(f"ASKED {n}" + (f"\nUntil {until[11:16]} do nothing that depends on it. The answer comes into this chat; none by then: go on with \"{pick}\"." if until else "") +
-              f"\nIf the owner answers here in this chat, you run: kit ask done {n} --words \"<their words>\"")
+              f"\nIf the owner answers here in this chat, the coordinator runs: kit ask done {n} --words \"<their words>\"; another role sends it those words by `kit say coordinator`")
     if not os.environ.get("KIT_TICK"):                      # the page shows it now, not at the next 5 minutes
         common.detach([*common.kit_cmd(), "tick", "once"], cwd=common.home())
     return 0 if reached else 1
@@ -161,7 +161,7 @@ def add(batch, question, pick, by, choices=(), until=None, again=None, **more):
         if again is not None:
             a = _open(asks, again)
             if lost(a):
-                common.refuse(f"question {again} is answered, and the words reached nobody", f"kit ask done {again} --job <the job that has them now, or - for none>")
+                common.refuse(f"question {again} is answered, and the words reached nobody", f"the coordinator runs: kit ask done {again} --job <the job that has them now, or - for none>")
             if undone(a) and not undone({"pick": pick}):    # else the page says the work went on
                 common.refuse(f"question {again} stays not done", 'the same command with --pick "not done"', 2)
             a.pop("own", None)                              # an empty one is not in `more`, and the old one would stay
@@ -220,8 +220,8 @@ def open_ones():
         about = f" (about \"{b['title'] if b else a['batch']}\")" if a["batch"] else ""
         shown = block({"pick": a["pick"], "others": [x for x in a.get("choices") or [] if x != a["pick"]], **_told(a)}, _holds(a, b))
         out.append("\n   ".join([f"{a['n']}. {a['ask']}{about}", *shown]))
-    return "\n".join([*out, "Ask them all in one message, the choices as they stand here, the first one as the one that was taken, and end your turn. "
-                      "Then for each: kit ask done <n> --words \"<the answer>\""] if out else ["No question is open."])
+    return "\n".join([*out, "Ask those that hold up work now in one message, as many as your text allows, the choices as they stand here, the first one as the one that was taken, and end your turn; the others stay on the page, unless the owner asks what is open. "
+                      "Then the coordinator runs for each: kit ask done <n> --words \"<the answer>\"; another role sends it those words by `kit say coordinator`"] if out else ["No question is open."])
 
 
 def log(most):
@@ -235,7 +235,7 @@ def log(most):
     if not out:
         return "Nothing was asked yet."
     more = [f"and {len(every) - most} older: kit ask log all"] if most and len(every) > most else []
-    return "\n".join([*out, *more, "Another choice after all? Is its job still open: kit spawn builder <job> --note \"<the question and the new choice>\". Is it merged: a new job."])
+    return "\n".join([*out, *more, "Another choice after all? Is its job still open: the coordinator runs kit spawn builder <job> --note \"<the question and the new choice>\". Is it merged: a new job."])
 
 
 def _became(a, b):
@@ -393,8 +393,8 @@ def _tell(n, me):
             about = f" about \"{b['title']}\"{f', which is already {end},' if end else ''}" if b else ""
             does = "".join(f" {x['answer']} = {x['does']}." for x in says["answers"] or [])
             waits_ = f" Waits for it: {a['holds']}." if a.get("holds") not in (None, "none") else ""
-            engine.send(chat, f"Question {n}{about} waits on the page{', in new words' * bool(says['again'])}: \"{question}\" {_holds(a, b)}.{does}{waits_} Name it to the owner "
-                        "now, as \"you\", with what each answer does. More than one open: `kit ask open`, and all of them in one message.", f"asked:{n}:{hashlib.sha256(f'{question}|{pick}|{does}|{waits_}'.encode()).hexdigest()[:12]}")
+            engine.send(chat, f"Question {n}{about} waits on the page{', in new words' * bool(says['again'])}: \"{question}\" {_holds(a, b)}.{does}{waits_} If it holds up work now, name it to the owner, "
+                        "as \"you\", with what each answer does; else it waits on the page. More than one open: `kit ask open`.", f"asked:{n}:{hashlib.sha256(f'{question}|{pick}|{does}|{waits_}'.encode()).hexdigest()[:12]}")
 
 
 def done(n, words, me):
@@ -454,7 +454,7 @@ def _deliver(one, words, me, batch, end, waited):
     if batch and (batch["merged"] or batch["closed"]) and not waited:       # `waited`: asked when the job had ended, by somebody who is there
         as_ = "merged" if batch["merged"] else batch["closed"]["as"]
         why = f"its job was already {as_}" + (f" with \"{one['pick']}\"" if batch["merged"] and not undone(one) else "")
-        return why, f"{batch['title']} is already {as_}; fix: start a follow-up with his words, then kit ask done {n} --job <its id>"
+        return why, f"{batch['title']} is already {as_}; fix: start a follow-up with the owner's words, then kit ask done {n} --job <its id>"
     late = f". {batch['title']} is handed in: it goes in only after the next kit ready {batch['id']} of its builder, also when nothing changes" \
         if words and batch and (batch["unheard"] or batch["below"] in ("checking", "gate-lost", "mergeable")) else ""
     text = f"The owner answered your question \"{one['ask']}\": \"{words or one['pick']}\". " + (

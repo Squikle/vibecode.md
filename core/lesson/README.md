@@ -64,11 +64,11 @@ A lesson came back when it was counted up, or when later lessons name its number
 - A table with more columns than a number and a reason is refused with its line.
 - A number that another lesson has here already becomes a new one, and the command says which.
 - **Here already** is only: the same rule with the same story, word for word; or, between the list's two places (`.work/` and docs), the number it had there, the same `Filed` line and at least one word of the rule in common. Then its wording here stays, and the command names it.
-  The `Filed` line, as each computer has a private list of its own that begins at L1. Without one, a lesson reworded in one place is filed once more.
+  The `Filed` line is asked for because each computer has a private list of its own that begins at L1. Without one, a lesson reworded in one place is filed once more.
 - **All else is filed as new and named.** A lesson twice in the list is seen, one mixed into another is lost. The same rule with another story keeps its own number, with a line `Same rule as: L5`. Two made one by hand come back once: take the second out of the other file too.
 - **What only the file knows comes over:** a note, a check, acts, and each repeat. `again` leaves a `Missed` line, so what was counted in both places is added up and nothing is counted twice. The same reason on the same day in both places counts once: it looks like a copy.
 - **A number that stands twice in the list here** stops the command, and the one line says where. Give the second one the next free number first.
 - **Changed on both sides:** the check here stays and the other one is under `Guard before`, the acts are those of both, and the command names the lesson.
 - **A `docs/LESSONS.md` that is no list of mistakes,** such as a course with numbered lines: `check` names it each time.
-  Give that file another name, such as `docs/COURSE.md`, and it ends. Do not take it over, and do not set `"lessons": "docs"`: the course would become the list.
+  With another name for that file, such as `docs/COURSE.md`, it ends: ask the owner, for it is the project's. Do not take it over, and do not set `"lessons": "docs"`: the course would become the list.
 - What looks like a password or key becomes `<masked>`, and its lesson is named. `The last pass: green` is a sentence and stays. So does a password of letters only behind `pass:`, so read the list before it goes into git.

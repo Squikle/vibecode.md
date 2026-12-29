@@ -120,7 +120,7 @@ def may(call: dict) -> str:
             common.refuse(f"by its name this is a secret, and git keeps it for good: {shared.names(secret)}", "tell the owner; it is theirs to take it out of the commits")
         if keys := send._keys([sha, "--not", there], there):
             common.refuse(f"a key stands in the lines of {shared.names(keys)}, and git keeps it for good",
-                          "tell the owner. One that opens something is made new where it comes from. It is theirs to take it out of the commits")
+                          "tell the owner. If it opens anything, the owner replaces it where it comes from. It is theirs to take it out of the commits")
         said = word(call["chat"], to, sha)  # once more: the server took its time, and a push cannot be taken back
         _spend(said, sha, to)
     if set(main.as_posix()) & set("'\"$`"):

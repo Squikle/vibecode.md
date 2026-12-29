@@ -8,7 +8,7 @@ Links: <type> `<id>` · <type> `<id>` (why), or "none". Types: depends-on, appli
 
 ## Preview
 
-At most 15 plain lines, what they will see and do, stills or mocks of a look, or one line on what it changes. Below these lines, what they answer: each rule that is ours, each difference from their words, anything in the feature that will need work again and again, and about how often, the open calls with our pick. Nothing of this is built before you say yes.
+At most 15 plain lines, what they will see and do, stills or mocks of a look, or one line on what it changes. Below these lines, what they answer: each rule that is ours, each difference from their words, anything in the feature that will need work again and again, and about how often, each quick solution, with the long-term one, the open calls with our pick. Nothing of this is built before you say yes.
 
 ## What it is for
 
@@ -27,7 +27,7 @@ At most 15 plain lines, what they will see and do, stills or mocks of a look, or
 
 **Edges:** each one this wish can realistically meet is answered in a rule above or, only where it does no harm or the owner said that it may wait, marked `not this batch`, before the spec is `ready`. Kinds to look for, as examples and no list to fill in: on a screen a narrow window, no room, mid-flight (an action while one runs), a split or second view, a reload, a panel open by default; in the data none of it, very much of it, old or half-written data, how long it is kept; around it the same thing twice at once, somebody else's change in between, a stop halfway, no connection; for a docs rule, who reads it. Each rule here needs a test that fails before the change, and one test may hold several; a rule that no test can hold says why.
 
-## In the running app
+## Try it
 
 1. Steps they can follow to see it work.
 
@@ -47,4 +47,4 @@ At most 15 plain lines, what they will see and do, stills or mocks of a look, or
 
 ## Open calls
 
-1. **<Question>.** Default: <the choice a builder takes without asking>.
+1. **<Question>.** Our pick: <the choice>. Until they answer: not done.

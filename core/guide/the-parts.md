@@ -64,6 +64,6 @@ Each comes with an update; one with a link here has a page of its own, like the 
 
 ## Where they keep things
 
-**They share small files** in `.work/`, one folder per job. No server, no database of their own. So a restart loses nothing: the next tick reads the files and goes on.
+**They share small files** in `.work/`, one folder per job. No server, and no database but two search indexes that are built again when they are gone. So a restart loses nothing: the next tick reads the files and goes on.
 
 Next: [branch](parts/branch.md), the part that everything else serves.

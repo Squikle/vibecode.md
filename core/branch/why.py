@@ -63,5 +63,5 @@ def fault(b: dict, tree: Path, head: str, report: str) -> tuple[str, str] | None
         whys.append("no decision has the name " + shared.names(f"{name} ({at})" for name, at in lost.items()))
         name = next(iter(lost))
         fixes.append((f"its row in {docs.short(docs.where('DECISIONS.md', top=tree), tree)}: | {name} | <what holds from now on> |" if common.desk(tree) == tree else  # else no commit of the job has the docs
-                      f'kit decide "<what holds from now on>" gives it a number: write that in place of {name}') + "; or take the name out")
+                      f'ask the coordinator (kit say) to run kit decide "<what holds from now on>" --why "<why>": it gives a number; write that in place of {name}') + "; or take the name out")
     return ("; ".join(whys), f"{'; and '.join(fixes)}. Then kit ready {b['id']}") if whys else None

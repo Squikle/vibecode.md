@@ -116,7 +116,7 @@ class Shelf:
             seen = self._seen()
         if "Now.md" in seen:
             common.refuse(f"git stores {self.live / 'Now.md'}, where the kit's page would show it the owner's words",
-                          'there: git rm --cached Now.md; or, to keep a page of your own, git mv it to another name')
+                          'ask the owner whether that page is theirs. They ask for it in their own `build` chat, for that folder: git mv it to another name if it is, else git rm --cached Now.md')
         return [x for x in sorted(stored) if x.startswith("sessions/") and key_of(raw(self.live / x) or b"")]
 
     def _seen(self):

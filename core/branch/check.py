@@ -155,7 +155,7 @@ def _work_of_main(head: str) -> None:
         common.refuse(f"nothing to gate: main at {head[:12]} is published", "merge a batch first")
     done = (_old("main") or {}).get("done", [])
     if _green(done, head) and not (shipped and common.owner("ship") == "auto"):
-        common.refuse(f"nothing to gate: main at {head[:12]} has passed", f"kit gate ship {head[:12]}")
+        common.refuse(f"nothing to gate: main at {head[:12]} has passed", f"on the owner's word the coordinator runs: kit gate ship {head[:12]} --words \"<their words>\"")
 
 
 def _base_of_main(head: str, old: dict) -> str | None:

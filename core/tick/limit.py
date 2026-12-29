@@ -19,7 +19,7 @@ ONCE_S = 86400  # so long the page says that there is no number
 SLOW = ("SLOW", "HOLD", "LIMITED")  # the pacer's words for "slow down"
 SPANS = (("h5", "5-hour"), ("d7", "weekly"))
 UNKNOWN = "How much of the usage limit is gone is not known here, so work goes on and does not stop before it"
-WRONG = "Is that number no longer true, delete .work/kit/limit.txt, and work goes on"  # at 100 % no `stop_at` lets anything through
+WRONG = "If your account shows that the limit is free again, delete .work/kit/limit.txt, and work goes on"  # at 100 % no `stop_at` lets anything through
 
 
 def pacer():

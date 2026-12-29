@@ -79,7 +79,7 @@ def _left():
 
 def _add(got):
     number = rules.add(got.rule, got.act, got.guard, got.source, got.new)
-    print(f"{number} filed." + ("" if got.guard else f' No check yet, so `owed` keeps naming it: `kit lesson guard {number} "<check>"`.'))
+    print(f"{number} filed." + ("" if got.guard else f' No check yet, which is no fault. Where a program can tell the mistake for certain, and that is worth its upkeep: `kit lesson guard {number} "<check>"`.'))
     _commit()
     _left()
     return 0

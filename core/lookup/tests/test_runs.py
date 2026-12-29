@@ -574,7 +574,7 @@ class Test(Base):
         with mock.patch.dict(os.environ, {"PYTHONPATH": str(gone.parent)}):
             code, out, err = self.run_test("--pytest", "test_b.py")
         self.assertEqual((code, out), (2, []))
-        self.assertIn("-m pip install pytest`, or name one that has it: --python <exe>; or drop --pytest", err)
+        self.assertRegex(err, r"fix: name one that has it: --python <exe>; or drop --pytest .*ask the owner first: `.*-m pip install pytest`")
 
     def test_bad_input_exits_2(self):
         for argv, said in ((["tests/test_c.py"], "no such test path: tests/test_c.py; nearest: tests/test_"),

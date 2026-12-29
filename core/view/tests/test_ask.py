@@ -62,8 +62,8 @@ class Ask(unittest.TestCase):
             except common.Refused as e:
                 self.refused = e.code
                 return str(e)
-        said, way, more = out.getvalue().strip().partition("\nIf the owner answers here in this chat, you run: kit ask done ")
-        self.assertTrue(not said.startswith("ASKED") or re.fullmatch(r'\d+ --words "<their words>"', more), more)
+        said, way, more = out.getvalue().strip().partition("\nIf the owner answers here in this chat, the coordinator runs: kit ask done ")
+        self.assertTrue(not said.startswith("ASKED") or re.fullmatch(r'\d+ --words "<their words>"; another role sends it those words by `kit say coordinator`', more), more)
         return said
 
     def asks(self):
@@ -124,7 +124,7 @@ class Ask(unittest.TestCase):
         self.assertEqual(self.asks()[1]["choices"], ["no", "yes"])
         text = self.kit("open")
         for part in ('1. How far? (about "Keep me signed in")\n   25% (our pick) = then it is 25%\n   10% = then it is 10%\n   50% = then it is 50%\n   The work waits until ', 'then goes on with "25%". Waits for it: nothing\n   They type: "1 ok", "1 10%", "1 50%" or "1 and your words"',
-                     '2. Blue?\n   no (our pick) = then it is no\n   yes = then it is yes\n   The work goes on with "no". Waits for it: The first page\n   They type: "2 ok", "2 yes" or "2 and your words"', "Ask them all in one message", "and end your turn", "kit ask done <n>"):
+                     '2. Blue?\n   no (our pick) = then it is no\n   yes = then it is yes\n   The work goes on with "no". Waits for it: The first page\n   They type: "2 ok", "2 yes" or "2 and your words"', "Ask those that hold up work now in one message", "and end your turn", "kit ask done <n>"):
             self.assertIn(part, text)
         self.kit("done", "1", "--words", "10%", by="ses_9")
         self.assertIn("You waited for it", self.sent()[0])
@@ -178,7 +178,7 @@ class Ask(unittest.TestCase):
 
     def test_an_older_question_shows_as_before(self):
         self.put(".work/kit/asks.json", [{"n": n, "batch": None, "by": "x", "ask": "How far?", "pick": pick, "at": AT, "answer": None, "done": False, **more} for n, (pick, more) in enumerate((("25%", {"choices": ["25%", "10%"]}), ("30", {})), 1)])
-        self.assertTrue(self.kit("open").startswith('1. How far?\n   25% | 10%\n   The work goes on with "25%"\n2. How far?\n   30\n   The work goes on with "30"\nAsk them'), self.kit("open"))
+        self.assertTrue(self.kit("open").startswith('1. How far?\n   25% | 10%\n   The work goes on with "25%"\n2. How far?\n   30\n   The work goes on with "30"\nAsk those'), self.kit("open"))
 
     def test_said_anew_it_keeps_its_number(self):
         world = json.loads((self.top / ".work/kit/fake.json").read_text(encoding="utf-8"))
@@ -306,7 +306,7 @@ class Ask(unittest.TestCase):
     def test_where_his_words_go(self):
         over = {"id": "sign-in", "head": "a" * 40, "merge": "b" * 40, "at": AT, "why": None}
         cases = [  # (batch, who asked, record, says, messages): with none and another session's question, it is NOT DELIVERED and stays open
-            ("sign-in", "ses_kit1", {"merged": over}, "Keep me signed in is already merged; fix: start a follow-up with his words", 0),
+            ("sign-in", "ses_kit1", {"merged": over}, "Keep me signed in is already merged; fix: start a follow-up with the owner's words", 0),
             ("sign-in", "ses_kit1", {"merged": over, "closed": {**over, "as": "merged"}}, "is already merged; fix:", 0),
             ("sign-in", "ses_kit1", {"closed": {**over, "as": "dropped"}}, "is already dropped; fix:", 0),
             ("-", "ses_kit1", {}, "sent to builder sign-in", 1),

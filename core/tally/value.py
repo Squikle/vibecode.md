@@ -44,7 +44,7 @@ def value(now, back=0):
                      wrote.get(role, "-"), f"**{verdict}**"))
     print(f"{when(since)} to {'now' if until > now * 1000 else when(until)}: {len(landed)} merges\n")
     print(table(("Role", "Runs", "$", "Of its week", "Measured", "Wrote", "Verdict"), rows))
-    print("\n`unknown`: too little to judge by, or no line for it. `trim`: fewer runs or a cheaper model. `may go`: over its week and under its line.")
+    print("\n`unknown`: too little to judge by, or no line for it. `trim`: fewer runs or a cheaper model. `may go`: over its week and under its line; the owner decides.")
     print("\n".join(notes(every, prices, gap)))
     return 0
 

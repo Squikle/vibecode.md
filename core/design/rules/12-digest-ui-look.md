@@ -1,7 +1,7 @@
 # Digest: the look of a calm, dense, dark pro tool
 
 > In our own words, from the sources read on 2026-11-30 (credits and licences in `README.md`). Nothing copied.
-> A source's number is a start; the project's own token wins (`README.md`).
+> A source's number is a start; the project's own token wins, but not below the floors in `10` (`kit design how`).
 
 ## Surfaces and depth
 - **One depth strategy, kept everywhere:** borders only, subtle shadows, layered shadows, or surface steps. Mixing them is the commonest tell (interface-design).
@@ -30,7 +30,7 @@
 ## Type
 - **One family, 3 to 4 sizes, 2 to 3 weights** (impeccable).
 - **A scale is a ratio,** about 1.2 for a dense calm UI; weight beats size for hierarchy (interface-design).
-- **Ship the UI font;** never rely on what the OS has.
+- **Ship the UI font,** unless the project uses the system's on purpose.
 - **Inter's features:** `tnum` on every changing number, `zero` on ids and hashes; `cv11` and `ss01` are taste options for the owner to pick (rsms.me).
 - **Root `-webkit-font-smoothing: antialiased`;** `text-wrap: balance` on titles.
 - **Mono only for code, ids, hashes and times,** never a label (anthropic).
@@ -42,13 +42,13 @@
 - **Optical alignment:** the icon side gets 2 px less padding than the text side; centre by eye, not by the box (interface-design; more in `06`).
 - **Concentric radii:** an inner radius is the outer one less the gap, never under the smallest radius.
 - **A narrow radius scale; small things get small radii.**
-- **Hit area:** a source asks 40 px minimum, 44 preferred, with 24 px the floor (`01`, WCAG 2.5.8 in `10`). The project's number wins.
+- **Hit area:** a source asks 40 px minimum, 44 preferred, with 24 px the floor (`01`, WCAG 2.5.8 in `10`). Above that floor the project's number wins.
 
 ## Minimalism
 - **Every element justifies itself;** the rest is one step away (impeccable).
 - **One focal point per view;** everything else is demoted on purpose (interface-design).
 - **Space and weight before lines and colour;** combine levers, never stack them: large OR bold OR bright (refactoring-ui).
-- **Remove one accessory before it ships:** `11`.
+- **Remove one ornament before it ships:** `11`.
 - **Quiet is not generic:** grey text, one weight and identical cards is quiet failing (impeccable).
 
 ## Seven review tests (a look review runs them on stills; findings by `../how.md`, the look review)

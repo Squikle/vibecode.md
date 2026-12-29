@@ -32,7 +32,6 @@ KEPT = {  # {a host outside this machine: the files that may name it}
                    "design/rules/09-digest-motion-numbers.md",
                    "design/rules/11-digest-dense-pro-tool-ui.md"),  # the source of a rule set
     # links in the copied rule sets: their sources and licences, to read; nothing calls them
-    "apcacontrast.com": ("design/rules/01-vercel-web-interface-guidelines.md",),
     "code.visualstudio.com": ("design/rules/11-digest-dense-pro-tool-ui.md",),
     "developer.apple.com": ("design/rules/09-digest-motion-numbers.md", "design/rules/11-digest-dense-pro-tool-ui.md"),
     "easing.dev": ("design/rules/02-emil-review-animations.md",),

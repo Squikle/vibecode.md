@@ -2,7 +2,7 @@
 
 > **Source:** https://github.com/jakubkrehel/skills/blob/HEAD/skills/better-accessibility/SKILL.md + focus-and-keyboard.md  
 > **License:** MIT, Copyright (c) 2026 Jakub Krehel. Copied from the source and trimmed; retrieved 2026-11-25.  
-> **Trimmed:** kept SKILL + the focus/keyboard reference; dropped "Skip link" and "SPA route changes" (cut for a single-screen IDE). Other reference files (forms, screen-readers, hit-areas) not included; sibling skill names = "out of scope here". Links to files that were not copied are plain words; what a sentence needed from them is added in new wording.
+> **Trimmed:** kept SKILL + the focus/keyboard reference; dropped the sections "Skip link" and "SPA route changes". Other reference files (forms, screen-readers, hit-areas) not included; sibling skill names = "out of scope here". Links to files that were not copied are plain words; what a sentence needed from them is added in new wording.
 
 ---
 
@@ -87,9 +87,9 @@ This skill decides which contrast requirement applies:
 | --- | --- | --- |
 | 1.4.3 AA | Text | 4.5:1 |
 | 1.4.3 AA | Large text, at least `24px` or `18.67px` bold | 3:1 |
-| 1.4.11 AA | UI component boundaries, states and meaningful graphics | 3:1 |
+| 1.4.11 AA | What shows a control or its state, a text field's border or fill, and meaningful graphics | 3:1 |
 
-Inactive controls and logos are exempt. Use `better-colors` to measure the rendered pair. When it fails, report the pair and the criterion it misses, and leave the colors alone unless asked.
+Inactive controls and logos are exempt. Measure the rendered pair. When it fails, report the pair and the criterion it misses, and leave the colors alone unless asked.
 
 ## Honor prefers-reduced-motion
 

@@ -109,7 +109,7 @@ def save(files, says, moves=()):
         _note(top, {"says": says, "files": {x.relative_to(top).as_posix(): what for x, what in after.items() if x.is_relative_to(top)}})
     write(files, moves)
     inside = [x for x in dict.fromkeys([*inside, *ours]) if x.exists() or git(top, "ls-files", "--", x).stdout]  # a new file that moved: git never knew its old path
-    why = f"open edits stood there before ({before[0]}), read them first" if before else _commit(top, inside, says)
+    why = f"open edits stood there before ({before[0]}): read them first; if they are not yours, ask the owner whether they may go in too" if before else _commit(top, inside, says)
     return _not_committed(top, why, inside, says)
 
 
