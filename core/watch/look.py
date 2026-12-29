@@ -7,6 +7,7 @@ one that cannot tell for an hour on end says so: else a lock file that git left 
 import time
 
 import common
+from owed import look as owed
 from tick import facts
 from watch import locks, machine, noted, outside, stands, tree
 from watch.eyes import Unknown, Watch
@@ -25,7 +26,8 @@ CHECKS = (
     (stands.idle_slot, "the free places", ("idle-slot",)), (stands.chats, "the agents at work", ("chat-",)),
     (stands.stopped, "what was stopped", ("stopped-", "main-red", "held-")),
     (stands.behind, "what follows main", ("app-failed", "notes-")),
-    (tree.changed, "the main folder", ("changed-",)), (tree.changed_hidden, "the hidden folder", (tree.HIDDEN,)))
+    (tree.changed, "the main folder", ("changed-",)), (tree.changed_hidden, "the hidden folder", (tree.HIDDEN,)),
+    (owed.look, "what the owner is owed", ("owed-",)))
 
 
 def look(b, now):

@@ -338,6 +338,7 @@ ALLOWED = {
     "core/deploy/tests/test_grown.py": 10,  # bans of a grown project in every shell's words, its timers of Windows, and cases for one system beside the others'
     "core/gate/tests/test_ship.py": 3,  # a command with every sign a shell would read, and the batch file that only Windows refuses
     "core/guard/ctx.js": 1,  # Python's name on Windows, beside `python3` for the others
+    "core/owed/proof.py": 1,  # no window on Windows
     "core/pictures/README.md": 1,  # the address of a file on Windows, as an example
     "core/pictures/drive.mjs": 1,  # how the browser draws with the graphics card, on Windows and on macOS
     "core/pictures/run.py": 13,  # no window and ending a tree on Windows; the others are `a.cmd`, a name in the program

@@ -45,6 +45,7 @@ PARTS = {
     "merge": "branch",
     "move": "deploy",
     "night": "night",
+    "owe": "owed",
     "own": "branch",
     "owner": "roles",
     "pack": "pack",

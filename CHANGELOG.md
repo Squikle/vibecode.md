@@ -1412,6 +1412,19 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.5
+
+3.1.0.4 and one thing more, in the new kit, `core/`.
+
+- **A list of what the owner approved or asked for and does not have yet: `kit owe`.** Each thing is a box, with the message it comes from, who has it
+  and what proves it. No agent can tick one: a program does when it sees the proof (the wordings stand in the version in use, the job is in and its
+  reviewer says where they saw it, the question was answered), or the owner does by typing `box 4 done`.
+- **What nobody has any more shows by itself** within 5 minutes: a job was dropped, handed in or merged without it, or its row left the plan. It goes
+  on after the owner answered a question with a plan and a price. The coordinator hears of it with its next turn, and no chat is woken.
+- **A project can refuse a hand-in that leaves a box behind:** three lines in `.kit/profile.py`, see `core/owed/README.md`.
+- **A project can have the coordinator's long answers checked by an agent of its own,** which starts by itself when ten of them wait: with the file
+  `.kit/answers-check.md`, the order for that agent. Without the file nothing starts and nothing is counted.
+- **Nothing to do after the update,** and nothing changes until the coordinator writes the first box. The look costs no tokens.
 ## core v3.1.0.3
 
 3.1.0.2 and one thing more, in the new kit, `core/`.

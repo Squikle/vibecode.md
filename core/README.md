@@ -47,6 +47,7 @@ You tell one chat what you want. Its agent, the coordinator, turns each wish int
 | [`gate/`](gate/README.md) | the project's tests on an exact commit, and the push |
 | [`guard/`](guard/README.md) | what no agent may do |
 | [`guide/`](guide/start-here.md) | vibecode in plain words, for the owner and for `vibecode-expert` |
+| [`owed/`](owed/README.md) | what you approved or asked for, until it is proved that you have it |
 | [`pack/`](pack/README.md) | a change in one file, for its reviewer |
 | [`pictures/`](pictures/README.md) | a look is measured |
 | [`lesson/`](lesson/README.md) | what went wrong once, written down to be looked up |

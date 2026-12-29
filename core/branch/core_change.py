@@ -31,7 +31,7 @@ RULES = re.compile(r"(?:core|skills|machine|commands|\.opencode)/|update\.md$|(?
 HERE = re.compile(r"core/roles/(?:briefs/.*|(?:values|audit)\.md|(?:roles|models)\.json)|core/design/(?:how|mistakes)\.md")  # code sees these there, whatever the review says
 LOCK = re.compile(  # and what this lock itself runs on, what says things to every role, each guard: its name with any ending, or as a folder, which Python takes before the file
     r"core/(?:common|kit|branch/(?:asked|asks|cli|core_change|mend|merge|merge_gate|ready|records|review|shared|state)|deploy/(?:changed|look|stub)|engine/(?:opencode|said)"
-    r"|find/mask|pulls/look|roles/(?:goal|login_files|owner|roles|spawn|start)|view/words)(?:\.[\w.-]+)?(?:/.*)?|core/guard/(?!tests/|[^/]*\.md$).+")
+    r"|find/mask|owed/answers|pulls/look|roles/(?:goal|login_files|owner|roles|spawn|start)|view/words)(?:\.[\w.-]+)?(?:/.*)?|core/guard/(?!tests/|[^/]*\.md$).+")
 JUDGES = "reviewer", "plan-review", "security", "auditor"  # weaker, they miss more, and nobody sees it
 RUNS = " (a program: our guards may not see what it writes or starts)"
 UNKNOWN = " (not found on this computer: maybe a program, and our guards may not see what it writes or starts)"

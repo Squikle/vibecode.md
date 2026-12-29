@@ -522,7 +522,7 @@ class Core(Merging):
                 self.assertEqual(("change that" in line, f'their yes of {datetime.now():%Y-%m-%d}' in line, f"job {name};" in line, self.record(f"{name}/yes.json")["words"]), (False, True, True, "yes, change that"), line)
         with self.subTest("each file of the lock"):  # what it runs on is `fixed` too, else `kit mend` changes 20 lines there behind the review
             fixed = common.read(common.HERE / "guard/levels.json")["fixed"]
-            speaks = ["core/roles/goal.py", "core/roles/spawn.py", "core/roles/start.py", "core/view/words.py", "core/pulls/look.py",  # what it says every role reads
+            speaks = ["core/roles/goal.py", "core/roles/spawn.py", "core/roles/start.py", "core/view/words.py", "core/pulls/look.py", "core/owed/answers.py",  # what it says every role reads
                       *(f"core/guard/{x}" for x in ("starts.mjs", "after-cut.js", "home-out.js", "nested-rules.js", "nested_rules.mjs", "alarm.js", "key-wall.js", "bans.mjs", "model-there.js", "push.mjs")),
                       "core/deploy/changed.py", "core/find/mask.py", "core/branch/asked.py", "core/branch/asks.py", "core/branch/merge_gate.py"]
             lock = [*speaks, "core/roles/login_files.json", "core/common.py", "core/kit.py", "core/deploy/look.py", "core/deploy/stub.js", "core/roles/owner.py", "core/roles/roles.py", "core/engine/opencode.py", "core/engine/said.py",
