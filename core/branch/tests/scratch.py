@@ -53,16 +53,10 @@ if argv[0] == "spawn" and stub.get("spawn"):
 REPORT = "# x\n\n## What changed\nit\n\n## Try\nit\n\n## Left out\nnothing\n\n## Removed tests\n"
 
 
-def commit(text: str, files: dict | None = None, cwd=None) -> str:
-    """In the folder it stands in. The kit's settings go to the hidden one, unless it stands in a job's."""
-    top = common._hidden()
-    if top and not Path(cwd or os.getcwd()).is_relative_to(top) and (ours := {x: y for x, y in (files or {}).items() if x.startswith(".kit/")}):
-        commit(text, ours, top)
-        files = {x: y for x, y in files.items() if x not in ours}
-        if not files:
-            return common.git("rev-parse", "HEAD", cwd=cwd)
+def commit(text: str, files: dict | None = None, *, cwd) -> str:
+    """In that folder alone. It never asks where the process stands: before a test has moved, that is the project of whoever started it."""
     for name, what in (files or {}).items():
-        path = Path(cwd or os.getcwd()) / name
+        path = Path(cwd) / name
         if what is None:
             path.unlink()
         else:
@@ -95,7 +89,6 @@ def template(with_files: bool) -> tuple[Path, list[str]]:
 
 class Project(unittest.TestCase):
     files = False
-    commit = staticmethod(commit)
 
     def setUp(self):
         here = os.getcwd()
@@ -109,6 +102,16 @@ class Project(unittest.TestCase):
         shutil.copytree(made, self.tree)
         os.chdir(self.tree)
         common.git("worktree", "add", "-q", self.main, "main")
+
+    def commit(self, text: str, files: dict | None = None, cwd=None) -> str:
+        """In the folder it stands in. The kit's settings go to the hidden one, unless it stands in a job's."""
+        cwd, files = Path(cwd or os.getcwd()), files or {}
+        ours = {} if cwd.is_relative_to(self.top) else {x: y for x, y in files.items() if x.startswith(".kit/")}
+        if ours:
+            commit(text, ours, cwd=self.top)
+            if len(ours) == len(files):
+                return common.git("rev-parse", "HEAD", cwd=cwd)
+        return commit(text, {x: y for x, y in files.items() if x not in ours}, cwd=cwd)
 
     def put(self, path: str, what) -> None:
         if what is None:

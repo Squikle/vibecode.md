@@ -635,7 +635,7 @@ class ConfigElsewhere(unittest.TestCase):
             commands += [f"$env:{var}='{at}'; git commit --allow-empty -m x", f"{var}={at.as_posix()} git commit -m x"]
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
         calls = [("shell", a, c) for c in commands for a in ("reviewer", "build", "builder")]  # round 8: main_hook.mjs
-        said = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri()], input=json.dumps(calls), capture_output=True,
+        said = subprocess.run([NODE, str(tmp / "h.mjs"), PLUGIN.as_uri(), str(repo)], input=json.dumps(calls), capture_output=True,
                               text=True, encoding="utf-8", timeout=60).stdout.splitlines()
         for (_, a, command), got in zip(calls, said, strict=True):
             with self.subTest(agent=a, command=command):

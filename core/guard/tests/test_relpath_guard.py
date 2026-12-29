@@ -82,11 +82,17 @@ class RelpathGuard(unittest.TestCase):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "h.mjs").write_text(HARNESS, encoding="utf-8")
-        said = node(str(tmp / "h.mjs"), PLUGIN.as_uri(), json.dumps(calls)).splitlines()
+        # This guard logs a refusal in the checkout its own file lies in, so a copy in a made-up one is loaded.
+        (tmp / ".git").mkdir()
+        shutil.copytree(WORK, tmp / "guard", ignore=shutil.ignore_patterns("tests", "__pycache__"))
+        said = node(str(tmp / "h.mjs"), (tmp / "guard" / PLUGIN.name).as_uri(), json.dumps(calls)).splitlines()
         self.assertTrue(said[0].startswith("REFUSE relpath-guard: [IO.File]::WriteAllText reads 'web/src/x.ts'"), said)
         self.assertIn("Join-Path $PWD", said[0])
         self.assertTrue(said[1].startswith("REFUSE relpath-guard"), said)
         self.assertEqual(said[2:], ["PASS", "PASS", "PASS"])
+        log = tmp / ".work/kit/refused.jsonl"
+        self.assertEqual([json.loads(x)["role"] for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else [],
+                         ["builder", "integrator"], "each refusal is logged in the made-up checkout, not in the one this test lies in")
 
 
 if __name__ == "__main__":
