@@ -4,7 +4,7 @@ import io
 import json
 import os
 import re
-import time
+import threading
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
@@ -18,11 +18,17 @@ from view import cli, words
 
 SHOWN = "## What changed\n\n## Asked\n- 1: done, `a.txt`\n"
 LONG = "The shed gets a shelf for each of the tools that hang on the wall today.\n\n" + "It is dry in there and there is room. " * 12 + "And the last word is blue."
+PATIENT = 600  # seconds for the reading: how fast the computer is, is not what these tests are about
+HANGS = 60  # seconds until a call that hangs answers after all: who waits for it is caught
+WAIT = words.WAIT  # as the program has it, setUp changes it
 
 
 class Words(Shop):
     def setUp(self):
         super().setUp()
+        patient = mock.patch.object(words, "WAIT", PATIENT)
+        patient.start()
+        self.addCleanup(patient.stop)
         at = lambda minutes, text, who="owner": {**said(text, who), "at": ago(minutes=minutes)}
         head = lambda minutes: f"# x\n\n## 1. {ago(minutes=minutes)[:16].replace('T', ' ')}\n\n"
         self.put(".work/lamp/brief.md", "They said: let the lamp by the door burn all night long.\n")
@@ -53,6 +59,17 @@ class Words(Shop):
         with contextlib.redirect_stdout(out):
             self.assertEqual(cli.main(["words", *args]), 0)
         return out.getvalue()
+
+    def hanging(self):
+        """(a call that gives no answer while the test runs, an event: it was made, an event: somebody waited until it answered)."""
+        over, made, waited_out = threading.Event(), threading.Event(), threading.Event()
+        self.addCleanup(over.set)
+
+        def call(_):
+            made.set()
+            if not over.wait(HANGS):
+                waited_out.set()
+        return call, made, waited_out
 
     def blocks(self, *args):
         """[(its head without the time, the text, [where it stands])]"""
@@ -438,9 +455,11 @@ class Words(Shop):
 
     def test_the_goal_comes_whatever_is_wrong_with_the_rest(self):
         self.put(".work/goal.md", "The kettle is light.")
-        for what, wrong in (("OSError: database is locked", mock.Mock(side_effect=OSError("database is locked"))), ("not done in 0.2 s", lambda days: time.sleep(2))):
-            with self.subTest(what), mock.patch.object(words, "_said", wrong), mock.patch.object(words, "WAIT", .2):
+        hangs, made, _ = self.hanging()
+        for what, wrong, wait in (("OSError: database is locked", mock.Mock(side_effect=OSError("database is locked")), PATIENT), ("not done in 0.2 s", hangs, .2)):
+            with self.subTest(what), mock.patch.object(words, "_said", wrong), mock.patch.object(words, "WAIT", wait):
                 now = self.words("--after", "ses_c")
+                self.assertTrue(wrong is not hangs or made.wait(HANGS), "one that comes late would read, and write, once the stand-in is gone")
                 self.assertIn("The kettle is light.", now)
                 self.assertIn(f"NOT READ: what you were told to do, or what the owner said and is still open ({what})", now)
                 self.assertNotIn("open-words", now)
@@ -454,8 +473,12 @@ class Words(Shop):
 
     def test_a_server_that_does_not_answer_costs_no_words(self):
         self.day("Paint the door")
-        with mock.patch.object(fake, "window", lambda model: time.sleep(3)), mock.patch.object(words, "ASK", .1), mock.patch.object(words, "WAIT", 2):
+        self.assertLess(words.ASK, WAIT, "the server may take all the time there is for the words")
+        hangs, made, waited_out = self.hanging()
+        with mock.patch.object(fake, "window", hangs), mock.patch.object(words, "ASK", .1):
             self.assertEqual([x[1] for x in self.told()[0].values()], ["Paint the door"])
+            self.assertTrue(made.wait(HANGS), "nobody asked the server")
+        self.assertFalse(waited_out.is_set(), "the words came only once the server had answered")
 
     def test_another_chat_gets_only_what_is_open(self):
         self.day()

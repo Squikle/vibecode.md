@@ -129,6 +129,14 @@ class App(unittest.TestCase):
     def state(self):
         return follow.state(follow.Place(self.top, None, self.out))
 
+    def lose(self):
+        """Ends the app and its keeper as a power cut does, so nobody has written down how it ended. `stop` ends the app first: a keeper
+        that is left a moment longer, as on a busy computer, still writes it."""
+        was = self.state()
+        follow.stop(was["pid"], was["born"])
+        self.until(lambda: follow.born(was["pid"]) != was["born"])
+        self.place.ended.unlink(missing_ok=True)
+
     def note(self, name):
         return (self.notes / name).read_text() if (self.notes / name).exists() else ""
 
@@ -184,7 +192,7 @@ class App(unittest.TestCase):
         said = (self.out / "app.log").read_text(encoding="utf-8")
         self.assertIn(f"nothing restarts for {head[:8]}: the app runs this state already", self.call("kick"))
         self.assertEqual(((self.out / "app.log").read_text(encoding="utf-8"), self.place.pending.exists()), (said, False))
-        follow.stop(self.state()["pid"], self.state()["born"])
+        self.lose()
         self.assertIn("restarts in the background", self.call("kick"))  # it went down since
         self.until(lambda: len(self.starts()) == 3 and self.page() and not follow.held(self.place))
 
@@ -207,9 +215,7 @@ class App(unittest.TestCase):
 
     def test_an_app_that_a_reboot_ended_starts_again(self):
         self.version("one"), self.call("run")
-        was = self.state()
-        follow.stop(was["pid"], was["born"])
-        self.until(lambda: self.page() is None)
+        self.lose(), self.until(lambda: self.page() is None)
         self.assertRegex(self.call("status", code=1), "^app: DOWN .*/health does not answer 200 now")
         self.merged()
         self.assertEqual((self.page(), self.starts()), ("one", ["one", "one"]))
@@ -319,8 +325,7 @@ class App(unittest.TestCase):
 
     def test_another_program_at_the_address(self):
         self.version("one"), self.call("run")
-        was = self.state()
-        follow.stop(was["pid"], was["born"]), self.until(lambda: self.page() is None)
+        self.lose(), self.until(lambda: self.page() is None)
         other = subprocess.Popen([sys.executable, "-I", self.top / "serve.py", self.notes, str(self.port)])
         self.addCleanup(lambda: (other.kill(), other.wait()))
         self.until(self.page)
@@ -606,7 +611,7 @@ class App(unittest.TestCase):
                 follow.mark(self.place)
                 self.assertEqual((follow.run(self.place), self.state()["word"]), (int(word == "fail"), word))
                 self.assertIn(said, follow.status(self.place)[0])
-        follow.stop(self.state()["pid"], self.state()["born"])
+        self.lose()
         self.assertIn("it does not run now", follow.status(self.place)[0])
         self.assertIn("restarts in the background", self.call("kick"))
         self.until(lambda: not self.place.pending.exists() and not follow.held(self.place))
