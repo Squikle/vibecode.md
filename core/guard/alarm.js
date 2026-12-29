@@ -48,7 +48,7 @@ export function dead(work, now = Date.now()) {  // the line, or ""; saying it is
   writeFileSync(said, "")
   if (files.length) return `TICK DEAD since ${clock(since)}: the kit in ${HIDDEN} differs from its last commit, so the timer does not start it: ` +
     `${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}. A pull may have brought that. Tell the owner and change nothing there before they answer. ` +
-    `Theirs? They commit it there themselves, with VIBECODE_MAIN=1 for that one command. Not theirs? Take it back there (git -C ${HIDDEN} status shows it); then kit tick once says what is left`
+    `They say it is theirs: they commit it there themselves, with VIBECODE_MAIN=1 for that one command. They say it is not: take it back there (git -C ${HIDDEN} status shows it); then kit tick once says what is left`
   return `TICK DEAD since ${clock(since)}: ${state.last_error ?? (state.last_ok ? "no error noted" : error)}. Run: kit tick once`
 }
 

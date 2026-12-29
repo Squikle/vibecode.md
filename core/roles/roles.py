@@ -14,7 +14,7 @@ NONE = type(None)
 KEYS = {"model": str, "effort": str, "color": str, "on": (str, NONE), "unless_level": [str], "reviews": bool, "may_spawn": [str],
         "edit": [str], "agent": dict, "deny": list, "brief_tokens": int, "default": bool, "chat": bool, "kit": [str],
         "when": str, "gives": str, "with": [str], "shared": [str], "values": [str], "starts": str, "kinds": dict, "skills": [str], "his": str}
-KIND = {"model": str, "effort": str, "his": str}
+KIND = {"model": str, "effort": str, "when": str, "his": str}
 AGENT = {"git_argv": [str], "delete_guard": bool, "main_commit": [str], "main_merge_ff_only": bool, "own_lane": bool,
          "owner_chat": bool, "outward_allow": [str]}  # what the guards read
 MODEL = {"id": str, "rank": (int, float), "input": (int, NONE), "price": (dict, list)}
@@ -128,14 +128,14 @@ def table(top):
 
 
 def _kinds(roles):
-    """The table with each kind as a role of its own behind its plain one: the same but for the model. Who may start the one
-    may start the other."""
+    """The table with each kind as a role of its own behind its plain one: the same but for the model and for when it is called. Who may
+    start the one may start the other."""
     out = {}
     for name, role in roles.items():
         out[name] = {key: value for key, value in role.items() if key != "his"}
         for kind, says in role.get("kinds", {}).items():
-            out[f"{name}-{kind}"] = {**{key: value for key, value in out[name].items() if key != "kinds"},
-                                     "model": says["model"], "effort": says.get("effort", role["effort"]), "kind_of": name}
+            out[f"{name}-{kind}"] = {**{key: value for key, value in out[name].items() if key not in ("kinds", "when")},
+                                     **{key: value for key, value in says.items() if key != "his"}, "kind_of": name}
     for role in out.values():
         role["may_spawn"] = [x for child in role.get("may_spawn", [])
                              for x in (child, *(f"{child}-{kind}" for kind in roles[child].get("kinds", {})))]
@@ -360,13 +360,14 @@ def _starts(name, rows):
     out = ["## The roles you may start", "", "| Role | When | What it hands in | How it starts |", "|---|---|---|---|"]
     for child, role in rows.items():
         named = child in rows[name].get("may_spawn", [])
-        if "model" not in role or role.get("default") or not (named or role.get("when")):
+        plain = role.get("kind_of")
+        when = rows[plain or child].get("when", "")
+        if "model" not in role or role.get("default") or not (named or when):
             continue
         how = "`subagent`" if named else "`kit spawn`"
         how += ", with a line `Asked:` (and `Row:`), `Round:` or `Ask:`" * (role.get("starts") == "asked")
         how += ", with a line `Kind: other` for what is of none of its kinds" * bool(role.get("kinds"))
-        plain = role.get("kind_of")
-        when = f"the part of `{plain}`'s work that is `{child[len(plain) + 1:]}`, on {role['model']}" if plain else role.get("when", "")
+        when = f"the part of `{plain}`'s work that is `{child[len(plain) + 1:]}`, on {role['model']}" if plain else when
         out.append(f"| {' | '.join(x.replace('|', '/').replace(chr(10), ' ') for x in (f'`{child}`', when, role.get('gives', ''), how))} |")
     return "\n".join(out)
 

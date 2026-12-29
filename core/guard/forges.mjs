@@ -30,7 +30,7 @@ const READS = {
     changelog: some("generate"), "check-update": ALL, help: ALL, version: ALL, completion: ALL, whatsnew: ALL,
   },
 }
-export const HIS = "the owner does it himself, or asks for it in his own chat"  // the way past what an agent may not do
+export const HIS = "the owner does it themselves, or asks for it in their own `build` chat"  // the way past what an agent may not do
 
 // What git may bring in from elsewhere: a branch or a tag by its name, from where the project gets its own. A server keeps each pull request beside them
 // (`refs/pull/<n>/head`, GitLab `refs/merge-requests/`), git reads `pull/7/head` as that, and a number can be anybody's. The commits `kit pulls` reads
@@ -44,7 +44,7 @@ export function strangers(args, ours) {  // {why, fix} when this git call brings
   const sub = args[k]?.toLowerCase(), pos = [], rest = args.slice(k + 1)
   for (let i = 0; i < rest.length; i++) TAKES.test(rest[i]) ? i++ : rest[i].startsWith("-") || pos.push(rest[i])
   const no = (what) => ({ why: `\`git ${sub}\` ${what} brings a stranger's commits into this project, unseen`,
-    fix: "a branch or a tag of this project by its name: `git fetch origin <branch>`; a pull request: `kit pulls look <n>`, then the coordinator's `kit pulls take <n>`; else the owner does it" })
+    fix: "a branch or a tag of this project by its name: `git fetch origin <branch>`; a pull request: `kit pulls look <n>`, then the coordinator's `kit pulls take <n> --words \"<the owner's words>\"`; else the owner does it" })
   if (sub === "submodule" && pos[0] === "add") return no("add")
   if (!/^(fetch|pull)$/.test(sub ?? "") || pos[0] === ".") return null
   const from = (rest.includes("--multiple") ? pos : pos.slice(0, 1)).find((v) => !ours(v)), specs = rest.includes("--multiple") ? [] : pos.slice(1)
@@ -135,7 +135,7 @@ export function forge(prog, args) {
   if (prog === "gh" && at.join(" ") === "pr diff") return { prog, at, why: `\`${name}\` hands a stranger's change to the shell as it is, one step from this folder`,
     fix: "`kit pulls show <n>`, or `kit pulls show <n> <path>`, once `kit pulls look <n>` was there; of a branch of this project: `git diff main...<branch>`" }
   if (/^(co|(pr|mr) (checkout|co))$/.test(at.join(" "))) return { prog, at, why: `\`${name}\` puts a stranger's files into this folder, where hooks, tests and the kit run them`,
-    fix: prog === "gh" ? "`kit pulls look <n>`, then `kit pulls show <n>`; to work on it the coordinator has `kit pulls take <n>`; a branch of this project: `git switch <branch>`" : "`glab mr diff <n>`; a branch of this project: `git switch <branch>`" }
+    fix: prog === "gh" ? "`kit pulls look <n>`, then `kit pulls show <n>`; to work on it the coordinator has `kit pulls take <n> --words \"<the owner's words>\"`; a branch of this project: `git switch <branch>`" : "`glab mr diff <n>`; a branch of this project: `git switch <branch>`" }
   return { prog, at, why: `\`${name}\` writes on ${HOSTS[prog]}, or is no read this guard knows`,
     fix: /^(pr|mr) (create|new)$/.test(at.join(" ")) ? `the coordinator's \`kit send\` opens it on the owner's word; or ${HIS}` : HIS }
 }

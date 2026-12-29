@@ -43,7 +43,7 @@ def remove(project, back=None, dry=False):
         same = common.git("rev-parse", f"{tag}^{{commit}}", cwd=top) == common.git("rev-parse", "HEAD", cwd=top) and has(top, "HEAD", OLDER)
         if same and (out := common.git("diff", "--name-only", "--diff-filter=D", "HEAD", "--", *older_kit.ZONES, *older_kit.RULES, *older_kit.DOCS, cwd=top)):
             common.refuse("a `kit move` was cut off while it took the older kit out",
-                          f"bring back what it took out, in {top}: git restore -- {' '.join(out.splitlines())}, then this again, if you still want to go back")
+                          f"to bring back what it took out, in {top}, the owner asks in their own `build` chat: git stash push -- {' '.join(out.splitlines())}, then this again, if they still want to go back")
     if beside := _beside(top, tag):
         if typed not in (None, "HEAD"):
             common.refuse(f"the kit lies in {common.HIDDEN}, and no commit of this project put it in, so --back has nothing to undo", f"the same command without --back{_older_back(top)}")
@@ -53,9 +53,9 @@ def remove(project, back=None, dry=False):
                       '--keep-branch "going back"')
     ours, theirs = (set(), set()) if look.is_kit(top) else _sort(top, look.in_head(top))
     if odd := deploy.in_the_way(top, {*ours, KIT + "x"}, {}):
-        common.refuse(f"a link or a file in place of a folder: {names(odd)}", "look where it leads, and take it out by hand")
+        common.refuse(f"a link or a file in place of a folder: {names(odd)}", "look where it leads; the owner takes it out by hand")
     if odd := theirs & look.marked(top):  # it stops every command once its guard is gone
-        common.refuse(f"changed by hand: {names(odd)}", "take the change back with git or remove the file (a .tmp is what a cut off deploy left), then run this again")
+        common.refuse(f"changed by hand: {names(odd)}", "the owner asks in their own `build` chat: git stash push -- <file>, which keeps the change in the stash, or git revert <commit> if it is committed; a file that git does not follow, such as the .tmp that a cut off deploy left, they remove by hand; then run this again")
     known, timer = _known(top), common.engine().timer_off(dry=True)
     here = ours or timer or _hooks(top, known, {}, True)[0]
     out = not here and not way.record().exists() and common.git("log", "-1", "--diff-filter=A", "--format=%h", "--", MANIFEST, cwd=top)
@@ -91,7 +91,7 @@ def remove(project, back=None, dry=False):
     tags, stay = way.index(top), plan["new"] if plan else ()
     if odd := [path for path in paths if path not in stay and tags.get(path, "H") in "Ss"]:  # git would stop in the middle
         common.refuse(f"git was told to leave these alone (skip-worktree), and the way back takes them out: {names(odd)}",
-                      "for each: git update-index --no-skip-worktree -- <file>" + ", or for all: git sparse-checkout disable" * (len(odd) > 8)
+                      "somebody set these marks, so ask the owner first; then for each: git update-index --no-skip-worktree -- <file>" + ", or for all: git sparse-checkout disable" * (len(odd) > 8)
                       + "; then run this again")
     _held(top, paths)
     if not dry:
@@ -163,9 +163,8 @@ def _idle(top):
         time.sleep(0.2)
     else:
         way_past = (f'in {top}, {look.CALL}"{common.HERE / "kit.py"}" drop --lock {Path(os.path.relpath(lock, shares)).as_posix()}, and the same line again every 5 minutes until it removes the lock: it goes at the third look, 10 minutes after the first'
-                    if (top / KIT / "kit.py").is_file() else f'delete "{lock.as_posix()}", if nothing has changed it in that time')
-        common.refuse(f"another git command is at work in {top}, or one was cut off", "wait until it ends. If that lasts over 10 minutes, first ask "
-                      "whether a commit message is open there, also in a container: without its lock that commit lands with an old index. "
+                    if (top / KIT / "kit.py").is_file() else f'the owner deletes "{lock.as_posix()}", if nothing has changed it in that time')
+        common.refuse(f"another git command is at work in {top}, or one was cut off", "wait until it ends. If that lasts over 10 minutes, first ask the owner whether a commit message is open there, also in a container: without its lock that commit lands with an old index. "
                       f"If none is: {way_past}; then run this again")
     deploy.no_merge(top)
     ask_git = {"REVERT_HEAD": "revert", "CHERRY_PICK_HEAD": "cherry-pick", "sequencer": "revert", "rebase-apply": "am", "rebase-merge": "rebase"}
@@ -189,8 +188,7 @@ def _held(top, paths):
         if not held:
             return
         if time.monotonic() > end:
-            common.refuse(f"held open by another program: {names(held)}", "close the program that has it open (an editor, a viewer, a script "
-                          "that runs), then run this again")
+            common.refuse(f"held open by another program: {names(held)}", "end the program that has it open (an editor, a viewer, a script that runs) if you started it, else ask the owner to close it; then run this again")
         paths = held
         time.sleep(0.1)
 
@@ -212,7 +210,7 @@ def _older_back(top):
     if not (gone := not has(top, "HEAD", OLDER) and _gone(top)):
         return ""
     many = len(common.git("rev-parse", f"{gone}^@", cwd=top).split()) > 1
-    return f"; the older kit's files come back with git revert --no-edit {'-m 1 ' * many}{gone}"
+    return f"; for the older kit's files the owner asks in their own `build` chat: git revert --no-edit {'-m 1 ' * many}{gone}"
 
 
 def _gone(top):

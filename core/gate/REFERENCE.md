@@ -3,11 +3,11 @@
 One call per sha: it runs what the diff needs on a clean checkout of that sha, reruns each red alone, and prints **one
 status line**. Stdlib Python only; Windows, macOS and Linux. The project's stack lives in `ci.json`, not in the code.
 
-`gate.py` is the command; its code sits in 12 files beside it, each importing only those before it: `gate_core.py`
+`gate.py` is the command; its code sits in `gate_*.py`, `hosts.py`, `shares.py` and `skips.py` beside it; the main ones, each importing only those before it: `gate_core.py`
 (config, `run`, `git`, pid liveness), `gate_slots.py` (CPU slots, precheck), `gate_queue.py` (gate slots, the gate line, the urgent gate), `gate_hold.py` (the ship
 gate's hold), `gate_part.py` (one part, its JUnit), `gate_base.py` (the base check), `gate_reds.py` (reruns, the cap, the verdict), `gate_line.py` (the run loop), `gate_history.py` (the history
 log, fail-first order), `gate_pick.py` (the test pick), `gate_cache.py` (part reuse, the carry), `gate_ship.py`
-(`take`, `wait`, `status`, `ship`), `gate_cancel.py` (`cancel`). Copy or upgrade them together with `lock.py`.
+(`take`, `wait`, `status`, `ship`), `gate_cancel.py` (`cancel`). `kit deploy` brings all of them, and `lock.py` too.
 
 ## How it is called
 
@@ -35,8 +35,7 @@ kit gate hosts                   # each other machine reached, or its refusal an
   - `KNOWN-RED`: every red is listed in `known-reds.json`, or green alone 2 of 2 (3 of 3 for a listed `flake`).
     Alone counts only when the report of that run shows this very test passed: a `rerun` that matches no test leaves
     the red a red, and the line says to correct it.
-    An unlisted red green alone 2 of 2 is named **new-flaky** (in the line, the json and the ship's line): whoever ships
-    lists it in `known-reds.json` as a `flake` with its `docs/QUESTIONS.md` row.
+    An unlisted red green alone 2 of 2 is named **new-flaky** (in the line, the json and the ship's line): whoever ships has it listed in `known-reds.json` as a `flake`, by `kit own`, with its `docs/QUESTIONS.md` row.
   - `NEW-RED`: a red the batch owns.
   - `WAITED`: a part's lock or CPU slot stayed taken past `wait_minutes` (180) and the part never ran: `WAITED e2e: 180 min for e2e,
     held by <who> since <time>` under the line. No test counted red; run again when the holder is done. A wait of the
@@ -131,8 +130,7 @@ kit gate hosts                   # each other machine reached, or its refusal an
   - **The red test may be in another part now** (its part renamed, split, or gone and its name taken): a red is held against
     its own part and against each part of this gate that the gate which noted it had not (its line names them). Each of them whose
     machines this machine's config names runs whole in each gate of the range, until it is published. No other part runs
-    for it, so one that cannot pass here holds nobody up; one that is new in the range does: give it a `host` and another
-    name, or take it out until the range is published. A `host` alone is not enough: its own red asks for it by name.
+    for it, so one that cannot pass here holds nobody up; one that is new in the range does: give it a `host` and another name by `kit own`, or, on the owner's yes, take it out until the range is published. A `host` alone is not enough: its own red asks for it by name.
     When its line is of an older kit, which did not name them, and the red part is gone: every part, as for a line that
     cannot be read, and then one that cannot pass here does hold the range up; the same two ways lead out.
   - **Not seen: a test moved into a part that the red commit had already,** or two parts that exchanged their names.
@@ -260,7 +258,7 @@ kit gate hosts                   # each other machine reached, or its refusal an
   is one for all worktrees, and `git clone` does not copy it. Not so where the owner made git's folder a plain folder
   of the project (`git init --separate-git-dir`): a pull can then write git's own settings too.
 - **An older `.work/ci/machine.json` is not read;** each `kit gate` names it. `kit gate take-over` shows all of it and where the
-  code would go, and moves it with `--yes`: only the owner does that. It refuses, exit 1, and changes nothing: a file that git tracks, whose content git holds (a
+  code would go, and moves it with `--yes`: only the owner does that, or their `build` chat when they ask there. It refuses, exit 1, and changes nothing: a file that git tracks, whose content git holds (a
   merge that broke off leaves one) or that a commit had; one that is no JSON object; and when the new file is there.
 
 - A commit without `.kit/ci.json`: main's is used, one line on stderr says so.
@@ -273,8 +271,7 @@ kit gate hosts                   # each other machine reached, or its refusal an
   committed: exit 2, its fix named.
 - `ship` reads its settings from the main checkout.
 
-**A gate of the project's own:** with `"gate": "<command>"` in the main checkout's `.kit/kit.json` every word goes to that
-command, run in the caller's folder; its exit code comes back unchanged. A file it names is the main checkout's. `run`
+**A gate of the project's own:** with `"gate": "<command>"` in the main checkout's `.kit/kit.json` every word goes to that command (`ship` looks for secrets first), run in the caller's folder; its exit code comes back unchanged. A file it names is the main checkout's. `run`
 gets `--attached`. A command that does not start, or a `kit.json` that does not parse: exit 2, never this gate instead.
 
 ## `ci.json`: the parts
@@ -290,9 +287,9 @@ A new project starts from `kit deploy`'s; its first batch fills a `cmd` left emp
 | `no_tests` | `true`: this part may end with no test run. Without it a `junit` part whose report shows no test passed or failed is `ERROR`, and so is a part of another machine that names no `junit`. With it such a part's exit 0 counts once its log has the line that only a shell which ran the command writes |
 | `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report; the base check and the count of green runs alone read its `junit` report, so it writes one |
 | `files_cmd`, `match` | `--only` with files: a file matching `match` runs `files_cmd` with `{files}`; `file:<line>` (one test by its line) matches as the file and is passed as given |
-| `order` | `true`: the fail-first order (below); needs `files_cmd`, `match`, `junit`, and a part on this machine |
+| `order` | `true`: the fail-first order (above); needs `files_cmd`, `match`, `junit`, and a part on this machine |
 | `pick` | the map file's path in the repository (`core/gate/pick.json`): the test pick (above); unset: no pick |
-| `stop_flag` | the runner's stop flag with `{n}` (pytest `--maxfail={n}`, Playwright `--max-failures={n}`): a lane's cap (below); empty: never capped |
+| `stop_flag` | the runner's stop flag with `{n}` (pytest `--maxfail={n}`, Playwright `--max-failures={n}`): a lane's cap (above); empty: never capped |
 | `timeout` | minutes; past it the part's process tree is killed and the part is ERROR |
 | `lock` | a machine lock name (the same `.work/<name>.lock` a hand run takes with `core/gate/lock.py`, the one module both use), or a list of them (stacks, above); waits up to `wait_minutes` |
 | `heavy` | BUSY instead of a run while a process in `busy.processes` runs (a game, a render, another benchmark); never at once with a ship gate's heavy parts (Hold, above) |
@@ -306,7 +303,7 @@ A new project starts from `kit deploy`'s; its first batch fills a `cmd` left emp
 
 Top level: `base`, `lock_minutes` (50: a hold older is stale), `wait_minutes` (180: a longer wait is WAITED), `cpu_slots`, `cpu_max`, `software_slots` (above; 0 slots: off), `gate_slots`, `gate_wait_minutes`, `precheck`, `precheck_minutes`, `wide_least`, `wide_share`, `quiet_cpu`, `quiet_minutes`, `stop_reds` (above; 0: no cap), `cache` (reuse, above; `false`: off), `setup` (once per export, e.g. installing dependencies), `docs_only` (globs of a
 diff that redeploys nothing), `ship.deploy` (the command that redeploys the owner's app), `ship.health` (a URL that
-must answer 200 after it). This machine's overrides go in `.git/vibecode/machine.json` (merged over `ci.json`):
+must answer 200 after it). This machine's overrides, which the owner writes or asks for in OpenCode's `build` chat, stand in `.git/vibecode/machine.json` (merged over `ci.json`):
 `name`, `busy`, `remote`, `hosts` (below), `ship` (above), `timeouts` per part, the slot keys.
 
 Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwright a `junit` reporter, `go test` via
@@ -316,7 +313,7 @@ Most runners write JUnit with one flag: pytest `--junitxml`, vitest/jest/Playwri
 
 `kit gate ship <sha>` publishes `main` at exactly that sha, once it has passed its gate. `main` may have moved on since:
 what stands above the sha is not pushed, and `HEAD` is not looked at (but for a deploy, below).
-- main's `.kit/ci.json` is there but empty or no JSON object: `CONFIG`, exit 1, nothing done; correct it, then ship again.
+- main's `.kit/ci.json` is there but empty or no JSON object: `CONFIG`, exit 1, nothing done; correct it by `kit own`, then ship again.
 - It needs a git remote `origin`: with none it refuses, `NO REMOTE`, nothing done.
 - `main` here is the project's main branch: `master` where there is that one and no `main`.
 - **The newest run of the sha counts,** never an older green one: it runs: `NOT-NOW`, exit 3; it was killed, cancelled or
@@ -336,12 +333,12 @@ what stands above the sha is not pushed, and `HEAD` is not looked at (but for a 
   reads the diff again and does not trust the reason in the json. Any other gap is refused: `--only`, `--parts`,
   `--no-remote`, another base, no reason. A reused part did run.
 - **A path no part has in its `paths`** makes the plan run nothing for it. Ship then refuses, also when every part ran for
-  other paths, and names the path: give it to a part, or gate with `--all`. Paths in `docs_only` need no part. A
+  other paths, and names the path: give it to a part by `kit own`, or gate with `--all`. Paths in `docs_only` need no part. A
   `ci.json` without parts ships only those.
 - Old reds ship only judged at the sha's merge-base with `origin/main` as fetched (`old_base`): a gate run before the
   fast-forward onto `main` judged them at local main's tip, where another branch's unshipped red is old too. Else
   `NOT-GREEN: 1 old red(s) judged at <sha8>, not at origin/main's <sha8>: gate it again`. Shipped, the line names them,
-  `old=<part>:<id>`: whoever ships commits each `listing` (the entry and its row).
+  `old=<part>:<id>`: whoever ships has each `listing` put in: the entry by `kit own`, its row by a commit in `docs/`.
 - Then: the push of that one commit to that one branch, never forced, no tag, whatever git's settings add, and a look that
   origin holds it now; the deploy (`ship.deploy`, not for a docs-only diff) and its health check; the remote's
   fast-forward. What `ship.deploy` prints stands in `.work/ci/deploy.log`, its errors in `deploy.err.log`; if it fails, the line names both.
@@ -353,7 +350,7 @@ what stands above the sha is not pushed, and `HEAD` is not looked at (but for a 
   that was killed says nothing against it.
 - **With an `up` in `.kit/app.json`** (`core/app/README.md`) `ship.deploy` and `ship.health` are not used: the app restarts by it, once,
   together with a merge just before. When nobody can say which version runs then: `NOT-SURE` and why, exit 1, the deploy still owed.
-- **A deploy needs the checkout at the sha.** `main` moved on: `NOT-NOW`, exit 3, nothing pushed; gate and ship the newer one.
+- **A deploy needs the checkout at the sha.** `main` moved on: `NOT-NOW`, exit 3, nothing pushed; the newer one needs its own gate, and the owner's word or their `ship` at `auto`.
 - One line: `SHIP <sha8> OK pushed=.. deploy=yes|no remote=ok|skip [new-flaky=..]` or `SHIP <sha8> FAIL <step>: <reason>`.
 - Documents a merge must change are the project's: `before_merge` and `after_merge` in `.kit/profile.py`.
 
@@ -408,13 +405,12 @@ skipped on every machine (unit: <reason>; unit-box: <reason>)`, and the line sho
 `<classname>::<name>`; or with `title` the classname, and the whole name in `title`: a piece of a name matches nothing), `kind` (`red` or `flake`), `machines`
 (`["any"]` or names), `renderer` (optional: only parts drawing that way), `at` (optional, an old red's: failing at
 another line it is not known), `why`, `source`. A red seen on one machine or
-renderer only is scoped by those and the test's title, never by its line alone. **Each one also has its `docs/QUESTIONS.md` row**; the librarian drops both once
-the test has been green for two full gates.
+renderer only is scoped by those and the test's title, never by its line alone. **Each one also has its `docs/QUESTIONS.md` row**; once the test has been green for two full gates, the coordinator has the entry taken out by `kit own`, and then the librarian drops the row.
 
 ## Set up a machine
 
-**Docker-native (the default for a new project):** the gate's parts run in one `ci` image, the same on every host.
-1. Install Docker Desktop (or Docker Engine) and Python 3.10 or later (`python3`).
+**In Docker, for a project whose owner wants it:** the gate's parts run in one `ci` image, the same on every host.
+1. On the owner's yes, install Docker Desktop (or Docker Engine) and Python 3.10 or later (`python3`).
 2. Add a `Dockerfile.ci` with the toolchain and a `docker-compose.ci.yml` beside it:
    ```yaml
    services:
@@ -431,7 +427,7 @@ with its part and machine. A failed write never fails the gate.
 **macOS:** run it as `kit gate ...`. Over ssh, Docker Desktop's keychain can block `docker`: set
 `DOCKER_CONFIG` to a config without `credsStore` for those runs.
 
-**A second machine:** add it to `hosts` (Hosts, above), name it on its parts (`"host": "<name>"`), then check it with
-`kit gate hosts`. The older way still works: `remote` in `.git/vibecode/machine.json` (`{"name": "box",
-"ssh": "<host alias>", "repo": "<path>", "git": "<host alias>:<path>"}`) and `"remote": true` on its parts; the ship
+**A second machine:** the owner adds it to `hosts` (Hosts, above), or asks for it in OpenCode's `build` chat; then name it by `kit own` on its parts (`"host": "<name>"`), then check it with
+`kit gate hosts`. The older way still works: the owner's `remote` in `.git/vibecode/machine.json` (`{"name": "box",
+"ssh": "<host alias>", "repo": "<path>", "git": "<host alias>:<path>"}`) and, by `kit own`, `"remote": true` on its parts; the ship
 fast-forwards its checkout.

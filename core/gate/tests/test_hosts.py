@@ -44,7 +44,7 @@ class Checks(unittest.TestCase):
                                   ("no os", [{**GOOD, "os": ""}], "no os")):
             with self.subTest(name), self.assertRaises(hosts.Refused) as e:
                 hosts.hosts({"hosts": given})
-            self.assertIn(f"a host with {want}: add it to `hosts` in .git/vibecode/machine.json", str(e.exception))
+            self.assertIn(f"a host with {want}: the owner, or their `build` chat when they ask there, adds it to `hosts` in .git/vibecode/machine.json", str(e.exception))
         old = {"name": "other", "ssh": "m", "repo": "src/app", "git": "m:src/app"}
         self.assertEqual(hosts.hosts({"hosts": [GOOD], "remote": old}),
                          [{**GOOD, "os": "linux"}, {"name": "other", "ssh": "m", "folder": "src/app", "os": "?",
@@ -64,10 +64,10 @@ class Checks(unittest.TestCase):
                 ("another os", {"hosts": [GOOD]}, (0, "os=Darwin\n", ""),
                  "REFUSED: its entry says os 'linux', the host says 'darwin'; fix: its `os` in hosts", 1),
                 ("no tar there", {"hosts": [GOOD]}, (0, "os=Linux\nmissing=tar\n", ""),
-                 "REFUSED: no tar there; fix: install it on the host", 1),
+                 "REFUSED: no tar there; fix: ask the owner to install it on the host; do it yourself only where `kit status` says that you may", 1),
                 ("a part's host missing", {"hosts": [GOOD], "parts": [part]}, (0, "os=Linux\n", ""),
-                 "PART e2e REFUSED: host 'other' is not in hosts; fix: add it to `hosts` in .git/vibecode/machine.json: "
-                 "{\"name\": \"other\"", 1),
+                 "PART e2e REFUSED: host 'other' is not in hosts; fix: the owner, or their `build` chat when they ask there, adds it to `hosts` in "
+                 ".git/vibecode/machine.json: {\"name\": \"other\"", 1),
                 ("a bad entry", {"hosts": [{**GOOD, "ssh": ""}]}, None, "HOSTS REFUSED: hosts: a host with ssh ''", 1)):
             def run(argv, **kw):
                 if answer == "timeout":
@@ -89,7 +89,7 @@ class Checks(unittest.TestCase):
         self.assertEqual((code, out.getvalue().split(":")[0]), (1, "PART e2e REFUSED"))
         with self.assertRaises(SystemExit) as e:
             hosts.resolve([{"name": "e2e", "host": "box"}], {}, [])
-        self.assertEqual(str(e.exception), "part e2e: host 'box' is not in hosts (hosts: none): add it to `hosts` in "
+        self.assertEqual(str(e.exception), "part e2e: host 'box' is not in hosts (hosts: none): the owner, or their `build` chat when they ask there, adds it to `hosts` in "
                          ".git/vibecode/machine.json: {\"name\": \"box\", \"ssh\": \"<ssh target>\", \"folder\": \"<folder "
                          "under its home>\", \"os\": \"linux|darwin|..\"}; or run with --no-remote")
         parts, skipped = [{"name": "e2e", "host": "box"}], []
@@ -138,7 +138,7 @@ class Blind(unittest.TestCase):
                          ("NEW-RED", "ERROR", "blind 1"))
         self.assertEqual(skips.lines(red), ["  BLIND unit t::a: skipped on every machine (unit: no unit; unit-box: no "
                                             "unit-box); NEW: this diff changed its file: make it run on one machine, "
-                                            "or list it in .kit/blind-ok.json with its reason"])
+                                            "or ask the coordinator to list it in .kit/blind-ok.json with its reason, by `kit own`"])
         self.assertEqual(skips.listed(Path("nope.json")), set())
         self.assertIsInstance(skips.listed(), set)  # the shipped blind-ok.json reads
 

@@ -287,6 +287,23 @@ sys.exit(kit.main(["deploy", {str(self.main)!r}]))"""
         self.deploy()
         self.assertEqual((self.dirt(), git(self.top, "status", "--porcelain")), ("", ""))
 
+    def test_a_first_set_up_cut_off_before_its_first_commit(self):
+        """The hidden folder is new then: its agent files lie there, and git has no `HEAD` to compare them with."""
+        self.project("fresh")
+        shutil.rmtree(self.main)
+        put(self.top / "app.txt", "one\n")
+        commit(self.top)
+        self.change_kit("common.py", (CORE / "common.py").read_bytes().decode().replace('"engine": "opencode"', '"engine": "fake"'))
+        real, line = (CORE / "deploy/deploy.py").read_bytes().decode("utf-8"), "    commit(top, _lay(top, manifest, files), title("
+        self.assertEqual(real.count(line), 1)
+        self.change_kit("deploy/deploy.py", real.replace(line, f"    _lay(top, manifest, files), os._exit(9)\n{line}"))
+        self.deploy(code=9)
+        self.assertTrue((self.main / ".fake/agents/builder.json").is_file())
+        self.assertEqual(git(self.main, "rev-list", "--all"), "")
+        self.change_kit("deploy/deploy.py", real)
+        self.assertRegex(self.deploy(), "^DEPLOYED ")
+        self.assertEqual((self.dirt(), self.deploy()), ("", "KIT 0.1.0 in sync"))
+
     def test_a_project_that_never_had_it(self):
         self.project("fresh")
         shutil.rmtree(self.main)
@@ -569,6 +586,28 @@ print([bool(ready.thinner({base!r}, {head!r}, report)) for report in (sys.argv[1
         self.assertRegex(report, r"- nothing new\n\nTaken back:\n- \w+ Change guard/fresh.js\n")
         self.assertIn("batch.json", os.listdir(self.main / ".work" / f"{name}-2"))
 
+    def test_back_to_a_kit_that_does_not_know_the_newer_agent_files(self):
+        """How the kit marks its agent files can change: an older one would take the newer ones for somebody else's, and refuse to come back."""
+        engine, mark = (CORE / "engine/fake.py").read_bytes().decode("utf-8"), '"text" not in common.read(common.desk() / path)'
+        self.assertEqual(engine.count(mark), 1)
+        first = self.change_kit("engine/fake.py", engine.replace(mark, f'({mark} or "when" in common.read(common.desk() / path))'))
+        self.deploy()
+        agents = lambda at: {path.stem: json.loads(path.read_text(encoding="utf-8")) for path in (at / ".fake/agents").iterdir()}
+        old = agents(self.main)
+        put(self.kit / "core/roles/roles.json", '{"roles": {"builder": {"text": "b", "when": "asked"}, "judge": {"text": "j", "when": "asked"}}}\n')
+        sha = self.change_kit("engine/fake.py", engine)
+        self.deploy()
+        lane = self.main / "jobs" / f"kit-0.1.0-{sha[:7]}"
+        self.assertEqual({name: says["when"] for name, says in agents(lane).items()}, {"builder": "asked", "judge": "asked"})
+        git(self.main, "merge", "-q", "--ff-only", git(lane, "rev-parse", "HEAD"))
+        self.deploy("--from", first)
+        lane = self.main / "jobs" / f"kit-0.1.0-{first[:7]}"
+        self.assertEqual((agents(lane), git(lane, "status", "--porcelain")), (old, ""))
+        his = lane / ".fake/agents/builder.json"  # the lane still stands, and the next run writes into it again
+        put(his, '{"by": "him"}\n')
+        self.assertIn("not the kit's, and in its way: .fake/agents/builder.json", self.deploy("--from", first, code=1))
+        self.assertEqual(his.read_text(encoding="utf-8"), '{"by": "him"}\n')
+
     def test_the_file_of_a_role_that_is_gone(self):
         """`kit roles gen` takes it away, and that is committed; what someone else deleted is not, and stays deleted."""
         agents = self.main / ".fake/agents"
@@ -637,7 +676,7 @@ print([bool(ready.thinner({base!r}, {head!r}, report)) for report in (sys.argv[1
                 undo()
         yes = {"words": "yes, you may set up web1", "at": "2026-01-10T10:00:00"}
         put(self.main / ".work/kit/owner.json", json.dumps({"yes": {"live.web1": yes, "live.web2": {**yes, "off": True}, "roles": yes}}))
-        self.assertEqual(self.run_kit("status", self.main), "KIT 0.1.0 in sync\nKIT the coordinator may set up web1, by the owner's words of 2026-01-10: \"yes, you may set up web1\" (back: kit owner yes live.web1 --drop)")
+        self.assertEqual(self.run_kit("status", self.main), "KIT 0.1.0 in sync\nKIT the coordinator may set up web1, by the owner's words of 2026-01-10: \"yes, you may set up web1\" (back: the coordinator runs kit owner yes live.web1 --drop)")
         (self.main / ".work/kit/owner.json").unlink()
         world(away=True)
         state = self.main / ".work/kit/state.json"
@@ -671,12 +710,12 @@ print([bool(ready.thinner({base!r}, {head!r}, report)) for report in (sys.argv[1
                 put(fake, '{"guards": ["git-guard", "outside"]}')
                 said = self.deploy(code=1)
                 self.assertTrue(said.startswith(first), said)
-                self.assertRegex(said, "\nKIT guard not loaded: git-guard, outside\nkit: restart the coding tool, then kit status")
+                self.assertRegex(said, "\nKIT guard not loaded: git-guard, outside\nkit: tell the owner: a restart of the coding tool loads them, and cuts every agent; then kit status")
                 self.assertIn("\nKIT guard not loaded: git-guard, outside\n", self.run_kit("status", self.main, code=1))
                 put(fake, "{}")
                 self.assertNotIn("guard", self.deploy())
         put(fake, '{"guards": ["home-out"]}')  # no guard: it is said, and stops nothing
-        self.assertIn("\nKIT home-out not loaded: your own rule files", self.run_kit("status", self.main))
+        self.assertIn("\nKIT home-out not loaded: the owner's own rule files", self.run_kit("status", self.main))
         put(fake, '{"away": true}')
         done = subprocess.run([sys.executable, "-I", "-X", "utf8", str(self.kit / "core/kit.py"), "deploy", str(self.main)],
                               capture_output=True, text=True, encoding="utf-8")
@@ -720,7 +759,7 @@ print([bool(ready.thinner({base!r}, {head!r}, report)) for report in (sys.argv[1
 const hooks = [], shown = [], resolves = []
 let failed = false
 try {
-  await g.setup({ agent: { list: async () => ["build", "builder"].map((id) => ({ id, description: id === "build" ? "x" : `The ${id} of the kit` })) },
+  await g.setup({ agent: { list: async () => ["build", "builder"].map((id) => ({ id, description: id === "build" ? "x" : `The ${id} of the kit${process.argv[3] ?? ""}` })) },
     session: { get: async () => ({ agent: "builder" }), hook: async (_, f) => { resolves.push(f) } }, tool: { hook: async (_, f) => { hooks.push(f) } },
     command: { transform: async (f) => f({ add: (c) => shown.push(c.name) }) } })
 } catch { failed = true }
@@ -756,10 +795,11 @@ console.log(JSON.stringify([g.id, shown, failed, Object.keys(said).filter((k) =>
             with self.subTest(what=what, name=name):
                 was = path.read_text()
                 put(path, text) if text is not None else path.unlink()
-                done = subprocess.run(["node", str(probe), (self.main / f".fake/plugins/{name}.js").as_uri()],
-                                      capture_output=True, text=True, check=True)
-                *got, said = json.loads(done.stdout)
-                self.assertEqual(got, want)
+                for when in ("", ": a wish")[:1 + (name == "model-there")]:  # what may stand behind the kit's mark of an agent
+                    done = subprocess.run(["node", str(probe), (self.main / f".fake/plugins/{name}.js").as_uri(), when],
+                                          capture_output=True, text=True, check=True)
+                    *got, said = json.loads(done.stdout)
+                    self.assertEqual(got, want)
                 if want[3]:
                     self.assertRegex(said, f"^(Nothing was sent: )?gate: {name} did not load: .*; fix: .*: run git -C \"{re.escape(self.main.as_posix())}\" checkout HEAD -- tools/kit/guard$")
                 put(path, was)
@@ -1221,12 +1261,12 @@ sys.exit(kit.main(sys.argv[1:]))
         lock = self.main / ".git/index.lock"
         put(lock, "")  # with this kit in the project its own command is the way past it
         self.assertRegex(self.run_kit("deploy", self.main, "--remove", code=1),
-                         "first ask whether a commit message is open .* If none is: in .*, .*kit.py\" drop --lock index.lock, and the same line again every 5 minutes until .* 10 minutes after the first; then run this again$")
+                         "first ask the owner whether a commit message is open .* If none is: in .*, .*kit.py\" drop --lock index.lock, and the same line again every 5 minutes until .* 10 minutes after the first; then run this again$")
         self.assertTrue(lock.exists())
         lock.unlink()
         if sys.platform == "win32":  # nothing else keeps a file that is open from being removed
             with open(self.main / "tools/kit/common.py"):
-                self.assertRegex(self.run_kit("deploy", self.main, "--remove", code=1), "held open by another program: tools/kit/common.py; fix: close ")
+                self.assertRegex(self.run_kit("deploy", self.main, "--remove", code=1), "held open by another program: tools/kit/common.py; fix: end the program that has it open .* if you started it, else ask the owner to close it")
         self.assertEqual((self.dirt(), self.run_kit("status", self.main)), ("", "KIT 0.1.0 in sync"))
 
     def test_the_way_back(self):
@@ -1604,13 +1644,13 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             with self.subTest(what=what):
                 put(rules, good + "his open edit\n")
                 act()
-                refused("open edits in files that the way back changes: rules.md; fix: commit them, or .*git stash push", *back)
+                refused("open edits in files that the way back changes: rules.md; fix: whoever made them commits them, or the owner asks .*git stash push", *back)
         git(self.main, "reset", "-q", "--hard", head)
         for flag, no in (("--skip-worktree", "--no-skip-worktree"), ("--assume-unchanged", "--no-assume-unchanged")):
             with self.subTest(what=flag):
                 git(self.main, "update-index", flag, "rules.md"), put(rules, good + "his, and git does not show it\n")
                 self.assertEqual(self.dirt(), "")
-                refused(f"open edits .*: rules.md; fix: git was told not to show rules.md: first git update-index {no} -- <file>; then commit", *back)
+                refused(f"open edits .*: rules.md; fix: git was told not to show rules.md: ask the owner first, then git update-index {no} -- <file>; then whoever made them commits", *back)
                 git(self.main, "update-index", no, "rules.md"), git(self.main, "checkout", "-q", "--", "rules.md")
         with self.subTest(what="a new file of his in the way"):
             put(self.main / "tools/work/main_hook.mjs", "his\n")
@@ -1633,7 +1673,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             refused("--back goes with --remove", "--back", "before-core", code=2)
         with self.subTest(what="the same lines changed later"):
             put(rules, good.replace("line one\n", "line 1 of his\n")), commit(self.main)
-            refused("changed since the kit came in.*: rules.md; fix: for each: git checkout before-core -- <file>", *back)
+            refused("changed since the kit came in.*: rules.md; fix: the owner does this in a terminal, .*; for each: git checkout before-core -- <file>", *back)
         with self.subTest(what="a revert half done"):
             self.assertNotEqual(subprocess.run(["git", "revert", "--no-edit", "before-core..HEAD~1"], cwd=self.main, capture_output=True).returncode, 0)
             refused("a git revert is half done.*--continue.*--abort", *back)
@@ -1651,7 +1691,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         put(self.main / "tools/kit/guard/mine.mjs", "// his\n"), commit(self.main, "His")  # git: tools/kit/guard/ was tools/work/
         git(self.main, "update-index", "--skip-worktree", "rules.md")  # as committed: nothing to lose
         said = self.deploy("--remove", code=1)
-        self.assertRegex(said, "changed since .*: settings.json; fix: settings.json, which before-core has not: move it back or remove it, .*: "
+        self.assertRegex(said, "changed since .*: settings.json; fix: the owner does this in a terminal, .*; settings.json, which before-core has not: move it back or remove it, .*: "
                                'git mv "settings.json" ".kit/rules.json"; then run this again$')
         git(self.main, "mv", "settings.json", ".kit/rules.json"), commit(self.main, "Back")
         head = git(self.main, "rev-parse", "HEAD")
@@ -1714,13 +1754,13 @@ runpy.run_path(sys.argv[0], run_name="__main__")
                 put(rules, good + "open\n")
                 self.assertIn("open edits in files that the way back changes: rules.md; ", self.deploy("--remove", code=1))
                 put(rules, good), put(self.main / "his.txt", "staged\n"), git(self.main, "add", "his.txt")
-                self.assertIn("staged, and git revert does not start then: his.txt; fix: git restore --staged -- ", self.deploy("--remove", code=1))
+                self.assertIn("staged, and git revert does not start then: his.txt; fix: the owner asks for it in their own `build` chat: git restore --staged -- ", self.deploy("--remove", code=1))
                 git(self.main, "restore", "--staged", "--", "his.txt")
                 said = self.deploy("--remove", code=1)
                 self.assertRegex(said, "no commit after before-core put the kit in; there is only the change before it: " + "[0-9a-f]+ Take the older kit out; " * older
-                                 + "[0-9a-f]+ Settings; [0-9a-f]+ Tests; [0-9a-f]+ Chart \\(your own, .*\\); fix: git revert")
+                                 + "[0-9a-f]+ Settings; [0-9a-f]+ Tests; [0-9a-f]+ Chart \\(the owner's own, .*\\); fix: the owner asks for it in their own `build` chat: git revert")
                 call = f"git revert --no-edit {more}before-core..HEAD"
-                self.assertIn(f"; fix: {call} undoes all of these, and git cherry-pick ", said)
+                self.assertIn(f"chat: {call} undoes all of these, and git cherry-pick ", said)
                 chart = git(self.main, "rev-parse", "HEAD")
                 self.paste(said, call)
                 self.assertEqual((git(self.main, "diff", "--name-only", "before-core", "HEAD"), self.dirt()), ("", "M his.txt"))

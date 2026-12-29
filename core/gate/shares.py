@@ -7,7 +7,7 @@ browser machines each ran the whole suite while the second could have halved it.
 import gate_core as core
 import hosts
 
-FIX = f"add it to `hosts` in {core.PLACE} with its `tests_per_min`"
+FIX = f"the owner, or their `build` chat when they ask there, adds it to `hosts` in {core.PLACE} with its `tests_per_min`"
 
 
 def rate(host: dict, among: list[dict]) -> float:

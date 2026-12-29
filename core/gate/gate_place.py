@@ -11,7 +11,7 @@ from pathlib import Path
 
 import gate_core as core
 
-BY_HAND = f"read it, and write what is yours into {core.PLACE} by hand; then delete it"
+BY_HAND = f"the owner reads it, and writes what is theirs into {core.PLACE} by hand; then they delete it"
 SENDS = (*core.THIS_COMPUTERS, "lts")  # `lts`: `kit follow` pushes `main` there
 LOGIN = re.compile(r'(://)[^"\s/]*@')  # what stands before the `@` may hold a password
 NEWLINE, IDENT = re.compile(rb"\r?\n"), re.compile(rb"\$Id: [^$\n]*\$")
@@ -41,7 +41,7 @@ def main(argv: list[str]) -> int:
     where = {k: said[k] for k in SENDS if said.get(k)}
     print(f"{core.BEFORE} holds, whole:\n{shown(said, indent=1)}\nit names {'these places for the code: ' + shown(where) if where else 'no place for the code'}; its commands are above")
     if not a.yes:
-        print("TAKE-OVER: nothing is changed; if all of it is yours, its commands too: kit gate take-over --yes")
+        print("TAKE-OVER: nothing is changed; if all of it is the owner's, its commands too, they say in their own `build` chat: run python -I -X utf8 tools/kit/kit.py gate take-over --yes (python3 on macOS and Linux)")
         return 0
     new.parent.mkdir(exist_ok=True)
     core.write(new, text)  # as it was written, so nothing of it is lost

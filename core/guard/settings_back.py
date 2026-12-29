@@ -10,7 +10,7 @@ import common
 from branch import land, shared
 
 FILE = ".kit/kit.json"
-HELD = "close the program that holds it open, then run this again"
+HELD = "run this again; if it is refused again, tell the owner what the error names, and close no program that you did not start"
 LAST_WHOLE = f"git log -- {FILE}; tell the owner which commit has the last whole one"
 
 
@@ -23,14 +23,14 @@ def main(argv):
     common.OF = "vibecode" if common.home().name == common.HIDDEN else None  # the settings lie in the hidden folder's repository, where there is one
     top = common.main_checkout()
     if top != common.home():
-        common.refuse(f"{common.home()} is not on main", "git switch main")
+        common.refuse(f"{common.home()} is not on main, but {top} is", "git lets only one folder have main: tell the owner, and change neither")
     with common.lock("merge"):
         return _back(top)
 
 
 def _back(top):
     if stop := land.busy():
-        common.refuse(stop, "end it there", 3)
+        common.refuse(stop, "end it only if you began it; else wait, and tell the owner if it lasts and no way out is named here; then run this again", 3)
     saved = _text(top, f"HEAD:{FILE}")
     if saved is None:
         common.refuse(f"the last commit in {top} has no {FILE}", LAST_WHOLE)
@@ -42,7 +42,7 @@ def _back(top):
     lies, staged = _lies(path), _staged_differs(top)
     commit = shared.told("log", "-1", "--format=%h of %as", "--", FILE, cwd=top).strip()
     if not staged and _same(lies, saved):
-        print(f"SETTINGS as saved: {FILE} is as commit {commit} has it, nothing to bring back")
+        print(f"SETTINGS as saved: {FILE} is as commit {commit} has it, nothing to bring back. If a guard still says that it could not be read, the owner types opencode service restart in a terminal (it cuts every agent on this computer)")
         return 0
     in_index = _text(top, f":{FILE}") if staged else None
     kept = _keep(lies, None if _same(in_index, lies) else in_index)
@@ -53,12 +53,12 @@ def _back(top):
     if done.returncode:
         gone = _put_again(path, lies)
         common.refuse(f"git could not write {FILE}{gone}: {shared.said(done)}",
-                      f"mend what git names, such as a program that holds the file open, then run this again; what stood there is kept too: {_names(kept)}", 3)
+                      f"run this again; if git still cannot, tell the owner what it says, and close no program that you did not start; what stood there is kept too: {_names(kept)}", 3)
     if _staged_differs(top) or not _same(path.read_bytes(), saved):
-        common.refuse(f"{FILE} is still not as the last commit has it", f"git status; what stood there: {_names(kept)}")
+        common.refuse(f"{FILE} is still not as the last commit has it", f"tell the owner what git status says; what stood there: {_names(kept)}")
     print(f"SETTINGS back: {FILE} is as commit {commit} has it")
     print(f"  what stood there: {_names(kept) or 'no file'}")
-    print("  tell the owner both. Was the coding tool started meanwhile, its guards go by the old file until the next start: kit restart")
+    print("  tell the owner both: their change may be in what stood there. If OpenCode started while the file was wrong: kit restart, or, where a guard refuses it, the owner types opencode service restart in a terminal (it cuts every agent on this computer)")
     return 0
 
 

@@ -300,7 +300,7 @@ MORE = [
     *[(want, {"kit": f"<tmp>/{k}.json", **who, "command": c}) for k in ("kit", "list") for want, who in (("fetch", {}), ("fetch", {"agent": "reviewer"}), (PASS, {"agent": "build", "chat": True})) for c in FETCHES],
     *[(PASS, {"kit": f"<tmp>/{k}.json", "command": c}) for k in ("kit", "list") for c in FETCHES_NOT],
     *[("in this form too", {"kit": "<tmp>/list.json", "command": c}) for c in ("pnpm dlx --no eslint", "yarn dlx --no eslint", "pnpx --no eslint", "bunx --no eslint", "npm exec --no eslint --yes", "npx --no --yes eslint", "npm --yes exec --no eslint")],  # a list allows no more than none
-    ("the owner starts it in their own chat", {"kit": "<tmp>/kit.json", "command": "npm create vite@latest web"}), ("into the project's own dependencies", {"kit": "<tmp>/kit.json", "command": "uv tool run ruff"}),
+    ("the owner starts it in their own `build` chat", {"kit": "<tmp>/kit.json", "command": "npm create vite@latest web"}), ("into the project's own dependencies", {"kit": "<tmp>/kit.json", "command": "uv tool run ruff"}),
     # a delete the delete guard cannot read: the file must be shown to lie in `.work/` or in the temp folder, as this whole checkout does
     *[("`Remove-Item <path>`", {**who, "command": c}) for who in ({}, {"agent": "coordinator"}, {"agent": "build", "chat": True}) for c in (
       "[void][IO.File]::Delete('/p/x')", "$null=[IO.File]::Delete('/p/x')", "$r=[System.IO.File]::Delete($f)", "pwsh -c \"[IO.File]::Delete('/p/AGENTS.md')\"", "$t=[IO.File]; $t::Delete('/p/x')", "([IO.File])::Delete('/p/x')", "[IO.FileInfo]::new('/p/x').Delete()", "(New-Object IO.FileInfo '/p/x').Delete()",

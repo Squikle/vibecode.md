@@ -38,7 +38,7 @@ export async function start(table, { agent, input, session, dir }, how) {
   const role = String(input.agent ?? input.subagent_type ?? ""), of = (name) => Object.hasOwn(table.roles ?? {}, name) && table.roles[name]
   if (!table.broken && !of(role) && (!of(agent) || of(agent).chat)) return ""  // the owner's own chat, an agent of their own
   const call = { by: agent, session, role, title: String(input.description ?? ""), text: String(input.prompt ?? ""), resumes: input.sessionID ?? input.task_id ?? null }
-  const no = (why) => gate(`this start could not be looked at (${why})`, "do the job yourself, and say so to the owner")
+  const no = (why) => gate(`this start could not be looked at (${why})`, "start it again; still so: what `helper` was to read, read yourself; leave any other job undone, and tell the owner")
   const { code, said, word } = await ask(["roles", "start"], { cwd: dir, input: JSON.stringify(call) }, how)
   if (code === null) return no(said)
   if (code === 0) {

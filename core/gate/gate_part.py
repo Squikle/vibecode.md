@@ -178,7 +178,7 @@ def untested(parts: list[dict], plan: dict, config: dict, changed) -> str:
         return ""
     every = plan["mode"] != "all" and any(not p.get("no_tests") for p in config["parts"])  # else `--all` ends here again
     return (f"no test ran: {stray[0]} is in no part's `paths` in .kit/ci.json, and no document: `docs_only` counts once it is in main's "
-            f".kit/ci.json too; fix: {'gate every part once: kit gate run --all, or ' if every else ''}add it to the `paths` of a part")
+            f".kit/ci.json too; fix: {'gate every part once: kit gate run --all, or ' if every else ''}add it to the `paths` of a part: the coordinator does that, by `kit own`")
 
 
 def ran(part: dict, cmd: str) -> tuple[str, str]:

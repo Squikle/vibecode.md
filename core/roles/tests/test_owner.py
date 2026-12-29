@@ -136,7 +136,7 @@ class Owner(Project):
         with contextlib.redirect_stdout(lines):
             changed.show(self.main, ())
         self.assertIn("WEAKER auditor runs on mine", lines.getvalue())
-        self.assertIn("not by a word of theirs", lines.getvalue())
+        self.assertIn("no word of theirs to `kit owner role` is on record for it", lines.getvalue())
         # the kit's models by other providers: the same ones, as strong as they are
         others = {"opus-5.6": "anthropic/claude-opus-5-6", "sonnet-5.6": "bedrock/us.anthropic.claude-sonnet-5-6-v1:0", "haiku-5.5": "openrouter/anthropic/claude-haiku-5.5", "fable-5.2": "work/big"}
         self.world(models={x: {"input": 400000, "efforts": ["low", "medium", "high", "default"]} for x in others.values()})
@@ -169,7 +169,7 @@ class Owner(Project):
                 changed.show(self.main, ())
             self.assertIn("WEAKER auditor ", lines.getvalue())
             return lines.getvalue().strip().partition(" it may miss more; ")[2]
-        nobody, theirs = "not by a word of theirs to `kit owner role`", 'their words: "put the auditor on haiku at low"'
+        nobody, theirs = "no word of theirs to `kit owner role` is on record for it", 'their words: "put the auditor on haiku at low"'
         self.chat(("owner", "put the auditor on haiku at low"))
         self.assertEqual((said := self.kit("owner", "role", "auditor", "haiku-5.5", "--effort", "low", "--words", "put the auditor on haiku at low"))[0], 0, said)
         was, his = common.read(kept), path.read_bytes()

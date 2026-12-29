@@ -11,7 +11,7 @@
 | `lane.mjs` | whose tree a path lies in: a builder's own lane opens, the main checkout and other lanes stay closed |
 | `relpath.mjs`, `nested_rules.mjs` | a relative .NET path; another worktree's `AGENTS.md` |
 | `outside.js`, `outside.mjs` | what would leave this machine, a secret shown, a guard's file in the main checkout, the kit's records in `.work/kit/`, a file that says what an agent may do, what starts by itself, another role's `kit` command; for a role that only reads (`helper`) each program but a few that read, and each path on another machine |
-| `key-wall.js` | a secret stays out of a chat: a shell starts without the secret variables (`x # needs NAME` gives one command one key), and in every tool's result, in OpenCode's store and on the way to the model a secret is `[hidden: NAME]`. A login file is not opened. What it cannot check is not shown; without it no shell and no edit runs, and no result is shown (`../deploy/stub.js`). The kit in `skills/vibecode` and OpenCode's global `plugins/` have the same file |
+| `key-wall.js` | a secret stays out of a chat: a shell starts without the secret variables (`x # needs NAME` gives one command one key), and in every tool's result, in OpenCode's store and on the way to the model a secret that it knows is `[hidden: NAME]`. A login file is not opened. What it cannot check is not shown; without it no shell and no edit runs, and no result is shown (`../deploy/stub.js`). The kit in `skills/vibecode` and OpenCode's global `plugins/` have the same file |
 | `forges.mjs` | what of `gh` and `glab` only reads (`READS`); any other call of them is refused |
 | `bans.mjs` | does a call fit a role's own ban |
 | `alarm.js` | tells the owner's chat when the tick has stood still for 15 minutes, and which of the kit's files are not as they were committed, for then the timer starts nothing; when a program that they had watched (`kit watch add`) stopped, and when nobody looks at those: in a message of the kit's own just before theirs, for what stands in theirs counts as their yes |
@@ -31,7 +31,7 @@
 - **Who gets which rule** stands in `../roles/roles.json`, field `agent`: `git_argv` (sets `discard`, `delete`, `hooks`,
   `history`, `push`, `lose`), `delete_guard`, `owner_chat`, `own_lane`, `main_commit`, `main_merge_ff_only`. A project's `.kit/kit.json` adds a
   `deny` to a role, or a role of its own, which gets every rule. Anything else there is refused as in `roles.py`.
-- **The coordinator's push on the owner's word** (his yes, 2026-12-24): in the owner's own chat a call that is nothing but
+- **The coordinator's push on the owner's word** (his yes, 2026-12-24): in the coordinator's chat with the owner a call that is nothing but
   `git [-C <dir>] push origin <what>[:<branch>]` goes to `../branch/asked.py`. It wants "push it" as the
   newest word there, typed, not older than a day and good for one push, and what `kit send` asks: tested together, reviewed, no secret. Then the push of that one commit by its hash runs instead.
   Every other form and every other role is refused as before.
@@ -50,7 +50,7 @@
   - What stood there, and what was staged when that is another text, is kept in `.work/kit/settings/`, and the command names it. The coordinator tells the owner. A change that they had not committed yet is taken back too: it lies there.
   - It refuses, and changes nothing: while a merge or another git is at work there, off `main`, when the last commit has no such file or a torn one, over a link, when the file cannot be read. When git cannot write it, for example because another program holds it open, the file lies there as before, or the refusal says that it is gone; what was staged may be taken back, and the refusal names the copies.
   - Every other way to throw away what is not committed stays refused, for the coordinator and for this file too: `git restore`, `git checkout <path>`, `git reset --hard`. `git-guard` names the command where one of them names this file.
-  - The guards read the settings when OpenCode starts. Was it started while the file was broken, every rule holds until the next start: `kit restart`.
+  - The guards read the settings when OpenCode starts. Was it started while the file was broken, every rule holds until the next start. The owner restarts it by `opencode service restart`: `kit restart` is refused then.
   - It believes the file and not git, which can be told not to look at it (`skip-worktree`, `assume-unchanged`).
   - Not held: another role that runs it from a script or by a program that nobody can read (`& $x settings back`), as with each command of the coordinator's. A word behind `settings` that cannot be read (`$(echo back)`) opens nothing. All it can do there is this same step.
   - Not covered: a whole file that something wrote, in a project whose coordinator runs on a provider that only its own `.kit/kit.json` names. Its chat sends nothing then. OpenCode's own `build` chat still answers there, and runs the command when the owner asks for it in words. Not so when OpenCode was started with settings that can be read and that the guards refuse, such as `"roles": []`: every rule holds for `build` too then, and only a person at the keyboard brings the file back.
@@ -61,7 +61,7 @@
   A program in a variable nobody can read is refused for a role with a `kit` list, and passes for the others.
 - **What starts by itself** (`SELF`, `RCS`, `timed` in `outside.mjs`) no role writes: it would run later, past every guard. Files: PowerShell's folders in `Documents` and `$PROFILE`, a shell's
   settings in the home folder (`.zshrc`, also by a link), Startup, `Library/LaunchAgents`, `.config/fish`, `autostart` and `systemd`. Calls: `schtasks /create` and `/change`, `Register-ScheduledTask`,
-  `crontab` but for `-l`, `launchctl load`, `systemctl enable`, a `Run` key of the registry. In his own chat it goes. The kit's own timer lives in OpenCode and needs none of it. A folder of
+  `crontab` but for `-l`, `launchctl load`, `systemctl enable`, a `Run` key of the registry. In the owner's `build` chat it goes. The kit's own timer lives in OpenCode and needs none of it. A folder of
   that name in the project's own tree or the temp folder is open (`onlyNamed`), unless it is the real place or the home folder links to it. Not seen: a file that a program writes by an option (`curl -o ~/.zshrc`),
   `${PROFILE}` without quotes, `~/.gitconfig` and git's hooks for all projects, services of Windows.
   - **One machine that the owner named** (`lets` in `outside.mjs`): with `kit owner yes live.<machine>` the coordinator, and no other role, may do all this behind `ssh <machine> ..` or `docker exec <box> ..`. `calls.mjs`
@@ -69,11 +69,10 @@
     `$( )`), its own names and addresses, any option of `ssh` but `-i -p -l -t -T` (behind the host too), one machine from another, `docker run`, `docker -H`, `--context` and `--privileged`, and a line that bash and
     PowerShell cut in two ways (`ODD`: a `$`, a backtick, a `#`, `\;`). Nothing else loosens: a push, a login or a delete over `ssh` is judged as before.
   - Not seen: a name that `~/.ssh/config` or the hosts file leads back to this computer, a docker context chosen earlier, a program named `ssh` that stands first in the path, a box that has this computer's disk.
-- **`gh` and `glab`: only what `READS` in `forges.mjs` names passes,** for every role. A list of writes was never whole: `gh secret set` passed. A read that
-  is missing goes into `READS`. `gh api` reads by a GET; a field makes it a POST, unless `-X GET` stands there; `graphql` passes with a query written out.
+- **`gh` and `glab`: only what `READS` in `forges.mjs` names passes,** for every role. A list of writes was never whole: `gh secret set` passed. A read that is missing goes into `READS` by a reviewed job. `gh api` reads by a GET; a field makes it a POST, unless `-X GET` stands there; `graphql` passes with a query written out.
   A pull request comes into the project by `kit pulls take` alone. Before that the project does not have its commits (`pulls/room.py`), so there is nothing for
   `merge`, `show` or `cherry-pick` to find and no list of them here. What is left is the way in: `git fetch` and `pull` take a branch or a tag by its name from a
-  remote that is noted, a lane or `.`; `git submodule add`, `gh pr checkout` and `gh pr diff` are refused (`strangers`). His own chat may.
+  remote that is noted, a lane or `.`; `git submodule add`, `gh pr checkout` and `gh pr diff` are refused (`strangers`). The owner's `build` chat may.
   `--help` passes. Options stand behind the command's words (`gh pr list -R <repo>`), else nobody can tell which word is the command. The coordinator is
   sent to `kit pulls close` and `kit pulls take`, which ask for the owner's words. What shows a login (`gh auth token`, `auth status -t`) or GitLab's CI variables is refused in the
   owner's own chat too. `kit send` opens a merge request from Python and does not come by here.
@@ -85,9 +84,9 @@
   `..`, a folder itself (`.work/`), a variable nobody can read, and `xargs` fit no case. It goes by the text, not by the folder the call runs in. A project's
   `.kit/kit.json` may hold one too.
 - **No agent fetches a program and runs it** by one of these, also with options in between: `npx eslint`, `npm exec`, `pnpm dlx`, `yarn dlx`, `bunx`, `bun x`, `uvx`, `pipx`,
-  `uv tool run`, `uv run --with` or with an address, `npm create`, `npm init <name>`, `pnpm create`, `yarn create`, `bun create`, `deno x`, `deno run` with an address, `go run <path>@<version>`, `dnx`, `dotnet tool exec`. The owner's own chat may. What passes: `npx --no eslint`
+  `uv tool run`, `uv run --with` or with an address, `npm create`, `npm init <name>`, `pnpm create`, `yarn create`, `bun create`, `deno x`, `deno run` with an address, `go run <path>@<version>`, `dnx`, `dotnet tool exec`. The owner's `build` chat may. What passes: `npx --no eslint`
   runs one that is installed and fetches nothing (also `--no-install`, `npm exec --no`), and so do the project's own commands (`npm run`, `uv run`). A project that
-  wants less names its tools: with `"npx_tools": ["eslint"]` in `.kit/kit.json` no other one runs; the list allows nothing that is refused without it. Still open, so this is no wall:
+  wants less names its tools: with `"npx_tools": ["eslint"]` in `.kit/kit.json` no other one runs; the list allows nothing that is refused without it. This is no wall, for the guard does not see:
   a download piped into a shell (`curl .. | sh`), one that is saved and then run, what installs (`npm install -g`, `pip install`, `cargo install`, `winget`, `brew`), `docker run`, `nix run`, a script that fetches.
 - **No role deletes in `.work/kit/` or `.work/vault/`,** nor behind a `cd` or a `workdir` into it: the kit's records, the owner's notes with their history. A vault that
   `.kit/kit.json` puts elsewhere under `.work/`, and a note written over, are not covered.
@@ -109,7 +108,7 @@
   way to run a program gets its row there first.
 - **The tool `grep`:** the coding tool's own search prints what it finds, so `searched` refuses a known login file or a `.env`, a folder known to hold a login unless
   `include` names files that are none, and an `include` that takes in a `.env` git ignores, spells a login by a pattern (`.cred*`), or has a `[` or a `\`. `places` judges the path as typed,
-  as a tool reads it, and each one's real path. The text from `LOGIN_FILE` to `searched` is the same in the older kit's `git-guard.js`: change both.
+  as a tool reads it, and each one's real path. The lists from `LOGIN_FILE` to `NAMED` stand in `key-wall.js` too: change both, a test holds them alike.
   Not covered: in a search without `include`, a `.env` or an `auth.json` that git does not ignore, or ignores only with the folder `path` names; an ignored `auth.json` under `include` `*.json`;
   a hard link to a login, a share of the home folder under a name of its own, a private key outside `.ssh`.
 - **A new file here** goes into `levels.json` `"fixed"` by name (a test asks for it). A project adds its guards in

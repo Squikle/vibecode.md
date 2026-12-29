@@ -259,7 +259,7 @@ def finish(old, out, briefs, settings):
         out.drop.add(".kit/kit.json")
         out.put[".kit/kit.json"] = json.dumps(settings, indent=1, ensure_ascii=False) + "\n"
     if odd := sorted(path for path in out.put if path in old.files and path not in out.drop):
-        common.refuse(f"in the way: {names(odd)}", "move or rename them, commit that, then run this again")
+        common.refuse(f"in the way: {names(odd)}", "ask the owner before you move or rename them, commit that, then run this again")
     _work_out(out)
 
 
@@ -282,7 +282,7 @@ def _work_out(out):
     out.marked = mark == head
     if mark and mark != (halted(top) or {}).get("head") and not _whole_way_back(top, mark, head, RECORD if RECORD in out.files else min(out.drop & {*out.files})):
         common.refuse(f"the tag {remove.START} stands on another commit, from an earlier try",
-                      f"git tag -f {remove.START}, then run this again")
+                      f"ask the owner, for that tag marks the way back to before the earlier try: git tag -f {remove.START}, then run this again")
     out.work = {"tree": tree, "paths": paths, "new": new, "head": head}
 
 
@@ -307,17 +307,17 @@ def _quiet(top, branch=None):
             open_.append((at.get("branch", at["HEAD"][:7]).removeprefix("refs/heads/"), tree.as_posix()))
     if open_:
         common.refuse(f"work of the older kit is not in main yet: {', '.join(f'{name} in {tree}' for name, tree in open_)}",
-                      "let the older kit merge it. Or put it aside: in that folder git add -A and git commit -m \"Put aside\", copy out what git ignores there and you still need, on Windows "
-                      "first take out each link to a shared folder, as web/node_modules (cmd /c rmdir \"<the link>\"): git empties the folder behind it. Then "
+                      "let the older kit merge it. Or put it aside: in that folder git add -A and git commit -m \"Put aside\", show the owner what git ignores there, ask which of it they still need and copy that out, on Windows "
+                      "first the owner takes out, in a terminal, each link to a shared folder, as web/node_modules (cmd /c rmdir \"<the link>\"): git empties the folder behind it. When no such link is left there, "
                       + "; ".join(f'git worktree remove "{tree}"' for _, tree in open_) + ": its branch stays. Then run this again")
     try:
         busy = [s for s in common.engine().sessions(24 * 7) if s["busy"] and s["id"] != os.environ.get("OPENCODE_SESSION_ID")]
     except common.Refused as e:
-        print(f"kit: not looked at, whether a chat is at work: {e.why}. Close every chat of this project first", file=sys.stderr)
+        print(f"kit: not looked at, whether a chat is at work: {e.why}. See that no other chat of this project is at work before you go on", file=sys.stderr)
         return
     if busy:
         common.refuse(f"{len(busy)} chats of this project are at work: {', '.join(sorted({str(s['role']) for s in busy}))}",
-                      "let them end or stop them, then run this again")
+                      "let them end, then run this again")
 
 
 def _sort(old, out, made):
@@ -590,7 +590,7 @@ def _roles(old, out, gone, briefs, named):
                    for more in ({}, settings.get("roles", {})))
     if stay := [name for name in LEAD if name not in now_on and would[name][0] in (live or {}) and gets[name] != would[name] and gets[name][0] == _id(rows[name])]:
         kits_say = " and ".join(sorted({f"{id_}, effort {effort}" for id_, effort in map(would.get, stay)}))
-        out.carried.append(f'your models stay. The new kit would take {kits_say}: take "model" and "effort" of {_and(stay)} out of "roles" in .kit/kit.json, then kit roles gen')
+        out.carried.append(f'your models stay. The new kit would take {kits_say}. Only if the owner wants those: take "model" and "effort" of {_and(stay)} out of "roles" in .kit/kit.json, then kit roles gen')
     out.lost += RIGHTS if old.record else []
     ends = {**{name: kits[name] for name in LEAD}, **{name: {**kits.get(name, {}), **one} for name, one in settings.get("roles", {}).items()}}
     if live is not None:
@@ -1012,7 +1012,7 @@ def _jobs(old, out, gone):
     try:
         there, others = common.engine().older_jobs(out.jobs)
         if others:
-            out.stays.append(f"your own timers in OpenCode that call the older kit: {', '.join(others)}. Take them out yourself, they only fail now")
+            out.stays.append(f"the owner's own timers in OpenCode that call the older kit: {', '.join(others)}. They only fail now: the owner takes them out")
         if there:
             out.lost.append(f"the older kit's timers in OpenCode: {', '.join(there)}")
     except common.Refused as e:
@@ -1173,7 +1173,7 @@ def undo(top, dry=False, past=()):
         if once.pending():
             return remove.remove(top, dry=dry)
         common.refuse("no `kit move` was cut off here while it took the older kit out",
-                      f'to go back after a move: {look.CALL}"{common.HERE / "kit.py"}" deploy "{top}" --remove')
+                      f'to go back after a `kit move`: {look.CALL}"{common.HERE / "kit.py"}" deploy "{top}" --remove. After a move done by `UPDATE.md` it takes this kit out alone, and the older kit\'s files do not come back by it')
     if dry:
         paths, taken = _between(top, said)
         _free(top, said, paths, taken)

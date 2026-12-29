@@ -494,7 +494,7 @@ const RULES = {
     if (sub === "apply" && (s.short.has("R") || has(s, "--reverse", 5))) return "`apply -R` reverts uncommitted work"
     if (sub === "worktree" && s.pos[0] === "prune" && !s.short.has("n") && !has(s, "--dry-run"))
       return "`worktree prune` drops the git data, staged work with it, of every worktree whose folder is away just now; " +
-        "fix: delete your own folder, its entry does no harm; `--dry-run` only lists"
+        "fix: delete your own folder and leave its entry; `git branch <name> <commit>` keeps a commit that no branch holds; `--dry-run` only lists"
     if (sub === "worktree" && s.pos[0] === "remove" && (s.short.has("f") || has(s, "--force"))) return "`worktree remove --force` deletes a dirty tree"
     if (sub === "branch" && (anyShort(s, "mMcC") || has(s, "--move") || has(s, "--copy")) && isMain(s.pos.at(-1) ?? ""))
       return "a branch renamed or copied to `main` moves it, and git runs no hook there; fix: take another name; a batch merges by `kit merge`"
@@ -689,9 +689,9 @@ const WAY = {  // the way past each set, in one line
   lose: "keep the work first (`git stash` and a commit pass), change branch with `git switch <branch>`, drop a merged one " +
     "with `git branch -d`; what is left stays, and you name it in your answer",
   discard: "do it in your own lane, or in a scratch clone in the temp folder; in main it stays, and you name it in your answer",
-  delete: "a builder deletes in its own lane; anyone in a scratch clone in the temp folder; a lane goes by `kit drop <id>`",
+  delete: "a builder deletes in its own lane; anyone in a scratch clone in the temp folder; a lane goes by the coordinator's `kit drop <id>`",
   hooks: "let the hook run and fix what it names",
-  history: "rewrite only on your own lane's branch; `main` moves by `kit merge`, a lane goes by `kit drop <id>`",
+  history: "rewrite only on your own lane's branch; `main` moves by `kit merge`, a lane goes by the coordinator's `kit drop <id>`",
 }
 
 // Deletes (roles.json `agent.delete_guard`): a builder removed its probe files and an uncommitted new file under `src/`
@@ -929,7 +929,7 @@ export function deleteRefusal(command, opts = {}) {
     if (!paths.length || why.bad.length)
       return `delete-guard: no delete outside \`.work/\`, the temp folder and a builder's own lane ` +
         `(${why.bad.join(" ") || "no path named"}): a probe lives in \`.work/<id>/\`; a builder deletes in its own ` +
-        "lane, a reviewer in a scratch clone in the temp folder; a lane goes by `kit drop <id>`; " +
+        "lane, a reviewer in a scratch clone in the temp folder; a lane goes by the coordinator's `kit drop <id>`; " +
         (opts.plain ? "in this chat a delete with no force and no recursion passes, but for a guard's own file; " : "") +
         "a link's target, a linked folder and what holds one stay; a `$variable` path is read only when this call " +
         "assigns it a literal or a `Join-Path`."

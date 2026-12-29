@@ -123,14 +123,14 @@ function leaves(s, val, coordinator, found) {
   // a session opened so has no parent, and one with the agent `build` would count as the owner's own chat
   if (to.some((v) => TALKS.test(v)) || (s.prog === "opencode" && (plain(s.args).slice(0, 3).some((v) => /^(run|mini|acp)$/.test(v))
     || (!/^(api|serve|service)$/.test(a) && args.some((v) => /^(--prompt(=|$)|-p$)/.test(v))))))
-    return gate("this opens or writes to an OpenCode session in the owner's name", "`kit spawn <role> <batch>`; to a running one `--note \"<text>\"`")
+    return gate("this opens or writes to an OpenCode session in the owner's name", "the coordinator's `kit spawn <role> <batch>`; to a running one `--note \"<text>\"`")
   if (s.prog === "opencode" && a === "service" && /^(restart|stop)$/.test(plain(s.args)[1] ?? ""))
     return gate(`\`opencode service ${plain(s.args)[1]}\` cuts every agent on this machine and tells nobody`, "`kit restart`, the coordinator's, on the owner's words; else say in your report why it is needed")
   if (s.prog === "opencode" && a === "api") {
     const what = plain(s.args).slice(1).join(" ")
     const reads = /^get\s/i.test(what) || /^[\w.]*\.(get|list|messages?|children|status|active|context|history|diff|todo)(\s|$)/i.test(what)
     if (/session|prompt/i.test(what) && (!reads || args.some((v) => /^(-d|--data)/.test(v))))
-      return gate("`opencode api` on a session writes in the owner's name", "`kit spawn <role> <batch> --note \"<text>\"`; a GET passes")
+      return gate("`opencode api` on a session writes in the owner's name", "the coordinator's `kit spawn <role> <batch> --note \"<text>\"`; a GET passes")
   }
   return ""
 }
@@ -230,7 +230,7 @@ const TEMPS = [tmpdir(), ...(process.platform === "win32" ? [] : ["/tmp"])]
 const onlyNamed = (path, p, tree) => !lives(p) && [tree, ...TEMPS].some((t) => t && inside(p, real(t))
   && (inside(path, t) || inside(path, real(t))) && !(inside(real(homedir()), real(t)) && [p, path].some((x) => inside(x, real(homedir())))) && !SELF.test(real(t)))
 const startsItself = (path, p, tree) => RCS.some((f) => same(real(join(homedir(), f))) === same(p)) || ((SELF.test(path) || SELF.test(p)) && !onlyNamed(path, p, tree))
-const itself = (what, first = "") => gate(`\`${what}\` starts by itself, with a shell, the computer or a clock, so no agent writes it`, `${first}say in your report what it should hold; or the owner asks for it in his own \`build\` chat`)
+const itself = (what, first = "") => gate(`\`${what}\` starts by itself, with a shell, the computer or a clock, so no agent writes it`, `${first}say in your report what it should hold; or the owner asks for it in their own \`build\` chat`)
 const KITS_OWN = /^core\/(guard|roles)(\/|$)/i  // in the kit's own repository
 
 function fenced(p, first, mine) {  // where the kit lies in a project's hidden folder: a role writes in its own places, and nowhere else
@@ -256,7 +256,7 @@ function guardFile(path, root, mine) {  // why no agent writes `path`, or null; 
     if (/^\.work\/kit(\/|$)/i.test(rel)) return { why: gate("`.work/kit/` holds the kit's own records, so no role writes there", "the `kit` command they belong to") }
     // the older place too: `kit gate take-over` makes that file the one that counts
     if (/^\.git\/vibecode(\/|$)|^\.work\/ci(\/machine\.json)?$/i.test(rel)) return { soft: true, why: gate(`\`${rel}\` says which machines get this code, so no agent writes it`,
-      "the owner asks for it in his own `build` chat, or writes it himself") }
+      "the owner asks for it in their own `build` chat, or writes it themselves") }
     if (!lane && (OWN.test(rel) || (KITS_OWN.test(rel) && existsSync(join(top, "core", "VERSION")))))
       return { why: gate(`\`${rel}\` is a guard's own file, and this is the main checkout`, /^\.git\//i.test(rel)
         ? "let it stand, and say in your answer what is wrong with it" : `change it in a lane: \`kit ${first ? "own" : "start"} <id>\`; its review is \`fixed\``) }
@@ -269,7 +269,7 @@ function guardFile(path, root, mine) {  // why no agent writes `path`, or null; 
 const settings = (file) => { try { return JSON.parse(readFileSync(file, "utf8"))?.docs_folder } catch { return undefined } }
 const rights = (rel, first = "") => gate(`\`${rel}\` says what an agent may do, so no agent writes it`, first + (AGENTS.test(rel)
   ? "a ban or a role goes into `.kit/kit.json` in a lane, then `kit roles gen`" : RUNS.test(rel) ? "change it in a lane: `kit start <id>`"
-    : "say in your report what it should hold") + "; or the owner asks for it in his own `build` chat")
+    : "say in your report what it should hold") + "; or the owner asks for it in their own `build` chat")
 
 function netFiles(s) {  // `[IO.File]::WriteAllText(<path>, ..)`: its path; both of a copy or a move
   return s.flatMap((w) => {
@@ -410,7 +410,7 @@ function linked(s, dirs, val, kitFile) {  // `git worktree remove <tree>` while 
   if (sub?.v !== "worktree" || verb?.v !== "remove") return ""
   const to = rest.find((w) => w.q || !w.v.startsWith("-")), f = to && val(to) !== null ? full(String(val(to)), val) : null
   const tree = f && (f[1] ? f[0] : dirs && resolve(...dirs, f[0]))
-  const how = "`kit drop <id>`: it takes the links out first"
+  const how = "the coordinator's `kit drop <id>`: it takes the links out first"
   if (tree && f[1] && !existsSync(tree)) return ""  // nothing stands there; a bare name can be a tree's last folder
   if (!tree || !existsSync(tree)) return gate(`the tree of this \`git worktree remove\` cannot be read`, `${how}; or write its full path out`)
   let links
@@ -460,7 +460,7 @@ function fetched(s, read, kitFile) {  // `npx <tool>` and its like: what fetches
   const list = tools === undefined ? null : Array.isArray(tools) && tools.every((x) => typeof x === "string") ? tools : []
   const rest = s.args.map((w) => String(read(w) ?? w.v)), [at, why] = all.map((i) => [i, fetches([...own.slice(i), ...rest], list)]).find((x) => x[1]) ?? []
   if (!why) return ""
-  if (/^`\w+ create`/.test(why)) return gate(why, "the owner starts it in their own chat, or a lane writes the files")
+  if (/^`\w+ create`/.test(why)) return gate(why, "the owner starts it in their own `build` chat, or a lane writes the files")
   if (/^(uvx?|pipx|deno|go|dotnet|dnx)$/.test(called(own[at]))) return gate(why, "a lane puts the tool into the project's own dependencies; then `uv run <tool>`, or its own command, runs it")
   return gate(why, !list ? "`npx --no <tool>` runs one that is installed; one that is missing goes into the project's own dependencies first, in a lane" : list.length ? `\`npx --no <tool>\` with one of ${list.map((x) => `\`${x}\``).join(", ")}; a new one goes into \`npx_tools\` in \`.kit/kit.json\`, in a lane`
     : "`npx_tools` in `.kit/kit.json` is a list of names, and holds none")
@@ -581,7 +581,7 @@ function asTheOwner(args) {  // without his words such a call counts as typed at
   if (ON_WORDS.has(listed(args))) return gate(`\`kit ${listed(args)}\` needs the owner's own words`, "`--words \"<their words>\"`, letter by letter from a message of theirs; else ask them")
   if (!/^(owner|menu)$/.test(args[0]) || (args[1] === "yes" && args.length === 4 && /^live\./.test(args[2]) && args[3] === "--drop")) return ""  // to take a yes back asks for no words
   if (args[1] === "model") return gate("`kit owner model` says where this project's code goes, so it takes no words and no chat runs it", "give the owner that line, to type in a terminal in the folder of the kit")
-  return gate(`\`kit ${args[0]}\` without \`--words\` counts as typed by the owner himself`, "`kit owner set <key> <value> --words \"<his words>\"`")
+  return gate(`\`kit ${args[0]}\` without \`--words\` counts as typed by the owner themselves`, "`kit owner set <key> <value> --words \"<their words>\"`")
 }
 
 function denied(s, deny, read) {  // a role's `{"shell": "npm ci", "why": ...}`: the call by what its words stand for, whole and from its program on
@@ -714,7 +714,7 @@ const patched = (text) => [...String(text ?? "").matchAll(/^\*\*\* (?:(?:Add|Upd
 export async function judge(table, at, { tool, agent, input, session, dir, chat }) {
   // "" or why this call is refused. `at`: {root: the checkout this guard runs from, kit: its `.kit/kit.json`, starts: what
   // runs instead of the kit's own code, in a test}; `dir`: the session's folder and `chat`: is this a chat of the owner's own, both async
-  if (tool === "opencode_worktree_remove") return gate("this tool removes a worktree past every check", "`kit drop <id>`")
+  if (tool === "opencode_worktree_remove") return gate("this tool removes a worktree past every check", "the coordinator's `kit drop <id>`")
   const named = !table.broken && Object.hasOwn(table.roles, agent), role = named ? table.roles[agent] : { broken: !!table.broken }
   const own = async () => !!role.chat && !!(await chat())
   const far = role.looks ? farOff(tool, input ?? {}) : ""

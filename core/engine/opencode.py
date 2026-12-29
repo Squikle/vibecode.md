@@ -57,13 +57,13 @@ class _Gone(common.Refused):
 
 
 def _exe():
-    found = shutil.which("opencode") or common.refuse("no `opencode` on the path", "install OpenCode", 2)
+    found = shutil.which("opencode") or common.refuse("no `opencode` on the path", "ask the owner to install OpenCode", 2)
     if common.WIN and found.lower().endswith((".cmd", ".bat")):
         # `cmd.exe` would run what stands behind a `&` in a message, so call the program behind npm's launcher.
         launcher, found = found, Path(found).parent / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe"
         if not found.is_file():
             common.refuse(f"{launcher} is a batch file with no {found} behind it: a message could run as a command",
-                          "npm install -g @opencode/cli, or put the folder of opencode.exe first on the path", 2)
+                          "ask the owner first, as all their projects use this OpenCode: npm install -g @opencode/cli, or put the folder of opencode.exe first on the path", 2)
     return [str(found)]
 
 
@@ -381,7 +381,7 @@ def session_id(role, batch):
 
 def _awake():
     if gone := guards():
-        common.refuse(f"guard not loaded: {', '.join(gone)}", "wait a minute if it only now started, then kit status; still named there: restart OpenCode", 2)
+        common.refuse(f"guard not loaded: {', '.join(gone)}", "wait a minute if it only now started, then kit status; still named there: tell the owner, a restart cuts every agent", 2)
 
 
 def _say(sid, text, key, wake=True):
@@ -466,11 +466,16 @@ def _rules(role, spawns):
     return out + [(tool, "*", "deny") for tool in role.get("deny") or [] if isinstance(tool, str)]
 
 
+def described(name, role):
+    """The agent's line in the list that whoever may start it reads. It begins as the kit marks its files: see `foreign_agents`."""
+    return f"The {name} of the kit" + (f": {role['when']}" if role.get("when") else "")
+
+
 def write_agents(roles):
     """`roles`: {name: its entry in roles.json, plus "text", its brief, and "starts_on", [model, effort]: a child without them
     runs on the model of whoever starts it}. A file of the project itself is never replaced."""
     if theirs := foreign_agents(roles):
-        common.refuse(f"not the kit's, and in its way: {', '.join(theirs)}", "move or rename them, then run this again")
+        common.refuse(f"not the kit's, and in its way: {', '.join(theirs)}", "ask the owner before you move or rename them, then run this again")
     children = {name for role in roles.values() for name in role.get("may_spawn") or []}
     if missing := children - set(roles):
         common.refuse(f"may_spawn names no role: {', '.join(sorted(missing))}", "add it to roles.json")
@@ -478,8 +483,9 @@ def write_agents(roles):
     for name, role in roles.items():
         lines = [f"  - {json.dumps(dict(zip(('action', 'resource', 'effect'), rule)))}"
                  for rule in _rules(role, role.get("may_spawn") or [])]
+        says = json.dumps(described(name, role), ensure_ascii=False) if role.get("when") else described(name, role)
         files[f".opencode/agents/{name}.md"] = "\n".join([
-            "---", f"description: The {name} of the kit", f"mode: {'primary' if name not in children else 'all' if role.get('chat') else 'subagent'}",
+            "---", f"description: {says}", f"mode: {'primary' if name not in children else 'all' if role.get('chat') else 'subagent'}",
             *([f"model: {json.dumps('#'.join(role['starts_on']))}"] if "starts_on" in role else []),
             *([f"color: {json.dumps(role['color'])}"] if "color" in role else []),
             "permissions:", *lines, "---", "## This role, every turn", "", role.get("text", "").strip(), ""])
@@ -746,9 +752,9 @@ def elsewhere():
 
 def foreign_agents(names):
     """The agent files of these names that `write_agents` did not write: `kit deploy` leaves them alone."""
-    files = {f".opencode/agents/{name}.md": f"\ndescription: The {name} of the kit\n" for name in names}
-    return [path for path, mark in files.items() if (at := common.desk() / path).exists() and not (
-        at.is_file() and mark.encode() in at.read_bytes().replace(b"\r\n", b"\n"))]
+    files = {f".opencode/agents/{name}.md": (f"\ndescription: The {name} of the kit\n", f'\ndescription: "The {name} of the kit: ') for name in names}
+    return [path for path, marks in files.items() if (at := common.desk() / path).exists() and not (
+        at.is_file() and any(mark.encode() in at.read_bytes().replace(b"\r\n", b"\n") for mark in marks))]
 
 
 def version(most=60):
@@ -760,7 +766,7 @@ def check():
     """Refuses an OpenCode the kit cannot work with, before `kit deploy` writes anything."""
     said = version()
     if tuple(map(int, re.findall(r"\d+", said)[:3])) < (2, 4, 1):
-        common.refuse(f"OpenCode {said or 'without a version'} is too old", "install 2.4.1 or newer", 2)
+        common.refuse(f"OpenCode {said or 'without a version'} is too old", "ask the owner to install 2.4.1 or newer", 2)
 
 
 def owner_said(words, days=7):
@@ -936,7 +942,7 @@ def deepen(levels):
         own = json.loads(text)
         own.setdefault("experimental", {})["subagent_depth"] = levels
     except (ValueError, AttributeError, TypeError):  # with comments: they would be lost
-        common.refuse(f"{path} is no plain JSON", f"write {say} into it by hand")
+        common.refuse(f"{path} is no plain JSON", f"the owner writes {say} into it by hand")
     indent = re.search(r"\n([ \t]+)", text)
     text = json.dumps(own, ensure_ascii=False, indent=indent[1] if indent else 2) + "\n"
     common.write(path, text)

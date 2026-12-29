@@ -33,7 +33,7 @@ class Cut(unittest.TestCase):
                 ("not a list", {**UNIT, "split": "box"}, config, "split 'box': a list of distinct host names"),
                 ("a host twice", {**UNIT, "split": ["box", "box"]}, config, "a list of distinct host names"),
                 ("no files_cmd", {**UNIT, "files_cmd": ""}, config, "split needs `files_cmd`, `match` and `junit`"),
-                ("no hosts set", UNIT, {}, "host 'box' is not in hosts (hosts: none): add it to `hosts` in "
+                ("no hosts set", UNIT, {}, "host 'box' is not in hosts (hosts: none): the owner, or their `build` chat when they ask there, adds it to `hosts` in "
                                            ".git/vibecode/machine.json"),
                 ("a rate of no number", UNIT, {"hosts": [{**BOX, "tests_per_min": "fast"}, BOX2]},
                  "host box has tests_per_min 'fast': a number over 0")):

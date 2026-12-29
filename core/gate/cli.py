@@ -57,8 +57,7 @@ def left_out(argv: list[str], own: str) -> int:
         for sha in [at for x in argv if not x.startswith("-") and (at := shared.sha(x, cwd=core.caller()))] or [core.trunk(common.main_checkout())]:
             missing.hold(whole := shared.sha(sha) or sha)
             if own and (why := secret(whole, shared.sha(server.ORIGIN))):
-                print(f"SHIP {sha[:8]} SECRET: {why}; nothing pushed; fix: tell the owner. It is theirs to take it out of the commits, or, if "
-                      f"it holds none, to publish it by hand")
+                print(f"SHIP {sha[:8]} SECRET: {why}; nothing pushed; fix: tell the owner. It is theirs to take it out of the commits, or, if no secret is in them, to publish them by hand and then ship again")
                 return 1
     except common.Refused as e:
         if e.code != 3:
@@ -84,7 +83,7 @@ def secret(sha: str, there: str | None) -> str:
         if files := send._secrets(new, known):
             return f"by its name this is a secret, and git keeps it for good: {shared.names(files)}"
         if files := send._keys(new, known):
-            return f"a key stands in the lines of {shared.names(files)}, and git keeps it for good; one that opens something is made new where it comes from"
+            return f"a key stands in the lines of {shared.names(files)}, and git keeps it for good; if it opens anything, the owner replaces it where it comes from"
     except common.Refused as e:
         raise SystemExit(str(e))
     return ""
@@ -110,7 +109,7 @@ def no_stranger(argv: list[str], own: str) -> None:
         for sha in [shared.sha(x, cwd=here) for x in (runs, *argv[argv.index("run") + 1:]) if not x.startswith("-")]:
             if sha and not start.ours(sha, here):
                 common.refuse(f"no branch or job of ours holds {sha[:12]}, so its tests are a stranger's programs: nothing ran",
-                              "a pull request: kit pulls look <n>, then kit pulls take <n> on the owner's word; one of ours: give it a branch")
+                              "a pull request: kit pulls look <n>, then the coordinator's kit pulls take <n> --words \"<the owner's words>\"; one of ours: give it a branch")
     except common.Refused as e:
         raise SystemExit(str(e))
 

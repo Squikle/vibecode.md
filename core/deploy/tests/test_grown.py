@@ -69,7 +69,7 @@ class Grown(unittest.TestCase):
                      "1 role that the new kit does not have, so nothing starts it. The files stay: merger (tools/coordinate/merge.md)",
                      "tools/coordinate/roles.json: budget of each role", "2 standing rules of how it should look",
                      "`kit gate` runs tools/ci/gate.py", "told to search .work/coordinator.md, docs/BACKLOG.md", ".kit/app.json is not there: ",
-                     "SWITCH OFF BY HAND\n- the plug-in spawn-gate.ts: the new kit's guards say who may start whom\n", ".claude/: 1 Claude Code's files",
+                     "SWITCH OFF BY HAND, ON THE DAY OF THE MOVE\n- the plug-in spawn-gate.ts: the new kit's guards say who may start whom\n", ".claude/: 1 Claude Code's files",
                      "role builder: 2 forbidden commands with a `*`", "role coordinator: 2 commands forbidden but for some cases", "role builder: `npx` for 2 tools only", "tools/coordinate/ (4)",
                      "role coordinator: writes only in .work/ and docs/; before: everywhere but web/. It has no `searxng_*` any more",
                      "role reviewer: writes only in .work/; before: everywhere\n", "its colour, no websearch and no browser and 4 forbidden commands",
@@ -124,8 +124,8 @@ class Grown(unittest.TestCase):
         before, ways = self.all(), self.ways()
         said = self.move("--dry-run", "--with", "own", code=1)
         self.assertRegex(said, "nobody has said what becomes of them: the timer \"the thirteenth\" \\(sends a message; the whole of it stands in OpenCode\\)"
-                         ', the hook "post-commit"; fix: for each: --off')
-        self.assertRegex(said, "SWITCH OFF BY HAND\n- the timer \"demo:flow-mine\": `kit habits` does it\n"
+                         ', the hook "post-commit"; fix: for each, as the owner says: --off')
+        self.assertRegex(said, "SWITCH OFF BY HAND, ON THE DAY OF THE MOVE\n- the timer \"demo:flow-mine\": `kit habits` does it\n"
                                "- the timer \"nightly\": it ends: .* no run at night\n- the plug-in spawn-gate.ts: ")
         self.assertIn("the branch own: its 7 files go in with the move", said)
         self.assertRegex(said, "CARRY OVER BY HAND .*\n(- .*\n)*- the hook \"pre-push\" and the hook \"reference-transaction\": an earlier copy of the kit wrote it, and the new one's text takes its place\n")
@@ -239,7 +239,7 @@ once._put, once._turn = cut(once._put), cut(once._turn)
         """On Windows `git worktree remove` walks through a junction and empties the shared folder behind it."""
         lane = self.main.with_name("lane")
         git(self.main, "worktree", "add", "-q", "-b", "job", lane), put(lane / "new.txt", "open\n")
-        self.assertRegex(self.move("--dry-run", code=1), r"what git ignores there.* first take out each link to a shared folder.*rmdir.* Then git worktree remove ")
+        self.assertRegex(self.move("--dry-run", code=1), r"what git ignores there.* first the owner takes out, in a terminal, each link to a shared folder.*rmdir.* When no such link is left there, git worktree remove ")
 
     def test_a_git_hook_that_refuses_each_commit(self):
         """It is the project's, and no commit of the kit goes by it: the look does not even run it."""

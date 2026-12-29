@@ -78,8 +78,8 @@ def runs(one):
 
 def asks(some):
     return ("these work at this project too, and nobody has said what becomes of them: " + ", ".join(words(one) + (f" ({runs(one)}; the whole of it stands in {'OpenCode' if one['kind'] == 'timer' else 'the Task Scheduler'})" if one.get("said") else "") for one in some),
-            'for each: --off "<name>" when the new kit or nobody is to do it, --keep "<name>" when it is to go on; '
-            "a git hook can only be kept, or taken out by hand")
+            'for each, as the owner says: --off "<name>" when the new kit or nobody is to do it, --keep "<name>" when it is to go on; '
+            "a git hook is kept, or the owner switches it off by hand")
 
 
 # What there is

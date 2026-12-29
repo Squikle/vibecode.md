@@ -50,7 +50,7 @@ def status(project=None):
     late = [] if odd else unsaved(top, head, paths) + (extras(top, head) if man else [])
     print(f"KIT edited: {names(odd)}" if odd else f"KIT not committed: {names(late)}" if late else line)
     for name, his in common.machines().items() if top == common.home() else ():
-        print(f"KIT the coordinator may set up {name}, by the owner's words of {his['at'][:10]}: \"{' '.join(his['words'].split())[:160]}\" (back: kit owner yes live.{name} --drop)", flush=True)
+        print(f"KIT the coordinator may set up {name}, by the owner's words of {his['at'][:10]}: \"{' '.join(his['words'].split())[:160]}\" (back: the coordinator runs kit owner yes live.{name} --drop)", flush=True)
     if man and top == common.home() and top.name == common.HIDDEN:
         from deploy import changed
         changed.show(top, odd)
@@ -87,11 +87,11 @@ def unguarded():
         return []
     if "home-out" in gone:  # no guard: the chats go on without it
         gone.remove("home-out")
-        print("KIT home-out not loaded: your own rule files and skills reach this project's chats; restart the coding tool, then kit status", flush=True)
+        print("KIT home-out not loaded: the owner's own rule files and skills reach this project's chats; tell the owner: a restart of the coding tool loads it, and cuts every agent; then kit status", flush=True)
     if gone:
         print(f"KIT guard not loaded: {', '.join(gone)}", flush=True)
-        print("kit: restart the coding tool, then kit status. Named again: the guard does not fit this version of the tool; repair "
-              "it in the kit, then kit deploy. While git-guard or outside is named, shell and edits are refused", file=sys.stderr)
+        print("kit: tell the owner: a restart of the coding tool loads them, and cuts every agent; then kit status. Named again: the guard does not fit this version of the tool; repair "
+              "it in the kit, then the coordinator runs kit deploy <the project's folder>. While git-guard or outside is named, shell and edits are refused", file=sys.stderr)
     return gone
 
 
@@ -149,9 +149,9 @@ def hidden(top):
     """The folder of ours in this project, and from here on the current one, for `common` too. None: there is none yet."""
     at = top / common.HIDDEN
     if os.path.lexists(at) and (at.is_symlink() or not at.is_dir() or at.resolve() != at or any(at.iterdir()) and not (at / ".git").is_dir()):
-        common.refuse(f"{at} is there and is not the kit's", "move or rename it, then run this again")
+        common.refuse(f"{at} is there and is not the kit's", "ask the owner before you move or rename it, then run this again")
     if held := ask(top, "ls-files", "--", f":(icase){common.HIDDEN}"):
-        common.refuse(f"git holds {names(held.splitlines())} of this project, where the kit's own folder belongs", "take that out of the project's git, then run this again")
+        common.refuse(f"git holds {names(held.splitlines())} of this project, where the kit's own folder belongs", "the owner asks in their own `build` chat to take that out of the project's git, then run this again")
     if not common.has_git(at):
         return None
     common.HOME = at
@@ -463,7 +463,7 @@ def source(where):
         kit, ref = common.main_tree(at), common.git("rev-parse", "HEAD", cwd=at)
         if dirty := ask(at, "status", "--porcelain", "--", "core"):
             common.refuse(f"not committed in {at}: {names(line[2:].strip() for line in dirty.splitlines())}",
-                          "commit it: a copy always names its commit")
+                          "whoever wrote it commits it: a copy always names its commit")
     else:
         kit = _kit() or common.refuse("the kit's folder is not known here", "--from <the kit's folder>", 2)
         ref = where or _branch(kit)

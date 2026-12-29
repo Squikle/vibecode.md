@@ -72,7 +72,7 @@ class Red(Reds):
         for name, change, says in (
                 ("gone", {"parts": [lint]}, "name the part again"), ("no part at all", {"parts": []}, "name the part again"),
                 ("on a machine left out", {"parts": [{**unit, "host": "far"}, lint], "no_remote": True}, "without --no-remote"),
-                ("on a machine this one does not know", {"parts": [{**unit, "remote": True}, lint]}, "name its `remote`"),
+                ("on a machine this one does not know", {"parts": [{**unit, "remote": True}, lint]}, "the owner names its `remote`"),
                 ("there", {}, "")):
             with self.subTest(name):
                 plan = gate.build_plan({**self.config, **change}, sha, "main", None, None)

@@ -244,7 +244,7 @@ def load(path: str | None) -> dict:
         shown = run(["git", "show", f"{default_base(at)}:.kit/ci.json"], cwd=at)
         if an_object(shown.stdout if shown.returncode == 0 else "") is not None:
             print("gate: .kit/ci.json is gone from main's checkout, or no JSON object there, though main has a good one "
-                  "committed; fix: `git restore .kit/ci.json` there", file=sys.stderr)
+                  "committed; fix: whoever changed it corrects it; if it is gone, or nobody wants that change, the owner asks in their own `build` chat: `git stash push -- .kit/ci.json` there (it brings the committed one back and keeps the change in the stash)", file=sys.stderr)
             raise SystemExit(2)
         if text is not None or shown.returncode == 0:
             broken = {"_unread": "main's .kit/ci.json is no JSON object"}
@@ -252,7 +252,7 @@ def load(path: str | None) -> dict:
     if named := [k for k in THIS_COMPUTERS if (own or {}).get(k)]:
         own = {k: v for k, v in own.items() if k not in named}
         print(f"gate: {' and '.join(f'`{k}`' for k in named)} in .kit/ci.json counts for nothing: a pull can bring that file, "
-              f"and where the code is sent is this computer's to say; fix: move it to {PLACE}", file=sys.stderr)
+              f"and where the code is sent is this computer's to say; fix: the owner moves it to {PLACE}, if it is theirs", file=sys.stderr)
     if not path and (main_tree() / BEFORE).exists():
         print(f"gate: {BEFORE} is not read: a pull can bring a file to that place; `kit gate take-over` shows it, and its owner "
               f"moves it to {PLACE} with --yes, or deletes it", file=sys.stderr)
@@ -614,9 +614,9 @@ def entries(name: str, text: str, kind: str, key: str) -> list[dict]:
         out = json.loads(text.strip() or "{}").get(kind, [])
         odd = next((n for n, e in enumerate(out, 1) if not isinstance(e.get(key), str)), None)
     except (ValueError, TypeError, AttributeError) as e:
-        raise SystemExit(f"gate: .kit/{name} cannot be read ({e}), and nothing ran; fix: correct it")
+        raise SystemExit(f"gate: .kit/{name} cannot be read ({e}), and nothing ran; fix: correct it by `kit own`")
     if odd:
-        raise SystemExit(f"gate: entry {odd} of `{kind}` in .kit/{name} has no `{key}`, and nothing ran; fix: give it one")
+        raise SystemExit(f"gate: entry {odd} of `{kind}` in .kit/{name} has no `{key}`, and nothing ran; fix: give it the right one, by `kit own`")
     return out
 
 

@@ -229,7 +229,7 @@ ${lines}if [ -n "$mails" ]; then
   fi
   IFS=' '; set -- $bad; IFS=$nl
   [ $# -lt 10 ] || bad=" $1 $2 $3 and $(($# - 3)) more"
-  [ -z "$bad" ] || no "this project sends no private mail address (\\\`mails\\\` in .kit/kit.json), and these have a mail that is no noreply address:$bad. To write them anew: git config user.email <a noreply address>, and a user.name that is no address, then git commit --amend --reset-author --no-edit for the last one, git rebase -r --exec 'git commit --amend --reset-author --no-edit' <the commit before the first> for more; a tag: git tag -f -a; the merge of a signed tag: merge <tag>^{commit} instead. Not for commits of others: bring the server's branch level with theirs first"
+  [ -z "$bad" ] || no "this project sends no private mail address (\\\`mails\\\` in .kit/kit.json), and these have a mail that is no noreply address:$bad. The owner may ask their own build chat to write them anew: git config user.email <a noreply address>, and a user.name that is no address, then git commit --amend --reset-author --no-edit for the last one, git rebase -r --exec 'git commit --amend --reset-author --no-edit' <the commit before the first> for more; a tag: git tag -f -a; the merge of a signed tag: merge <tag>^{commit} instead. Not for commits of others: bring the server's branch level with theirs first"
 fi
 [ "$${PERMIT}" != 1 ] || exit 0
 grep -q ${MARK} "\${0%/*}/reference-transaction" 2>/dev/null || exit 0  # alone it stands in the project beside a hidden kit

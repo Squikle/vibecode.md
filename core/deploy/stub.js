@@ -20,7 +20,7 @@ async function refuse(ctx, why) {
   if (name === "model-there") return ctx.session.hook("experimental.model.resolve", async (e) => {
     const chat = await ctx.session.get({ sessionID: e.sessionID }).catch(() => null), all = await ctx.agent.list()
     const agents = all?.data ?? all, at = e.kind === "primary" ? e.agent : (chat?.data ?? chat)?.agent ?? agents[0]?.id
-    if (agents.some((a) => a.id === at && a.description === `The ${at} of the kit`)) throw new Error(`Nothing was sent: ${why}`)
+    if (agents.some((a) => a.id === at && `${a.description}: `.startsWith(`The ${at} of the kit: `))) throw new Error(`Nothing was sent: ${why}`)
   })
   if (!HARD.includes(name)) return
   if (name === "key-wall") await ctx.tool.hook("execute.after", (call) => { // its results can hold a key: none is shown

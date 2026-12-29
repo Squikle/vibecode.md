@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 import unittest
+from datetime import datetime
 
 import common
 from branch import land
@@ -110,7 +111,11 @@ class Hidden(Project):
         self.assertIn(".env.example", said)
         subprocess.run(re.search(r"git -C .*?:refs/heads/main", said)[0], shell=True, check=True, capture_output=True)
         self.assertEqual((self.git("rev-parse", "main", cwd=self.remote), up.with_name("up.py.ran").exists()), (sha, False))
-        self.assertIn("deploy=yes", self.kit(*re.search(r"`kit (gate ship \w+)`", said)[1].split()))
+        word = "yes, publish that one"
+        self.world(lambda world: (world["sessions"].append({"id": "ses_owner", "ours": False, "parent": None}),
+                                  world["messages"].update(ses_owner=[{"at": datetime.now().isoformat(timespec="seconds"), "who": "owner", "text": word}])))
+        ship = re.search(r'`kit (gate ship \w+ --words) "<their words>"`', said)[1].split()
+        self.assertIn("deploy=yes", self.kit(*ship, word))
         self.assertTrue(up.with_name("up.py.ran").exists())
 
     def test_the_project_s_own_gate(self):

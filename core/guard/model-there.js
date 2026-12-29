@@ -78,7 +78,7 @@ export const plugin = ({ root = rootOf(), kit = fileURLToPath(new URL("../roles/
       } catch (x) {
         torn = x.message
       }
-      if (!roles[name]?.model && agent?.description !== `The ${name} of the kit`) return // `kit roles gen` marks its files so
+      if (!roles[name]?.model && !`${agent?.description}: `.startsWith(`The ${name} of the kit: `)) return // `kit roles gen` marks its files so, and may say behind it when the role is called
       const turn = { tool: "model", role: name, session: e.sessionID, input: { model: id(e.model) } }
       if (torn) throw new Error(refused(root, "model-there", turn, `Nothing was sent: ${torn}.`))
       // The model in the agent's file comes first, for that one OpenCode looks for: a new one in kit.json is not in it yet.

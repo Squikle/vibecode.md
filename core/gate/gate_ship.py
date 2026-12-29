@@ -261,8 +261,7 @@ def ship(sha: str, a, config: dict, secret=lambda sha, there: "") -> str:
     if wrong:
         return f"SHIP {short} CONFIG: `ship.deploy` {wrong}: nothing pushed"
     if "origin" not in core.run(["git", "remote"], cwd=str(tree)).stdout.split():  # ship pushes there: nothing done yet
-        return (f"SHIP {short} NO REMOTE: {tree} has no git remote `origin`, so there is nowhere to push; add it "
-                f"(`git remote add origin <url>`), then ship again")
+        return (f"SHIP {short} NO REMOTE: {tree} has no git remote `origin`, so there is nowhere to push; the owner adds it (`git remote add origin <url>`), then ship again")
     try:
         ask = {"cwd": str(tree), "env": core.git_env(), "timeout": core.GIT_NET_S}
         # by its name: git's own fetch settings may leave this branch out, and an old copy of it would answer
@@ -312,7 +311,7 @@ def ship(sha: str, a, config: dict, secret=lambda sha, there: "") -> str:
             if why := secret(sha, there):  # what is owed is noted by now, so after a push by hand the next ship does it
                 return (f"SHIP {short} SECRET: {why}; nothing pushed; fix: tell the owner. It is theirs to take it out of the commits. If it "
                         f"holds none, as a `.env.example` with made-up values, they push it: git -C \"{tree.as_posix()}\" push origin "
-                        f"{sha[:12]}:refs/heads/{branch} ; then `kit gate ship {short}` once more"
+                        f"{sha[:12]}:refs/heads/{branch} ; then `kit gate ship {short} --words \"<their words>\"` once more"
                         + (", for only that brings the app to it" if due else ""))
             step("push", [*core.PUSH, "origin", f"{sha}:refs/heads/{branch}"], env=core.git_env())
             step("look", look, env=core.git_env())  # the push itself moved `there`, also when it went to a `pushurl`
@@ -343,8 +342,8 @@ def ship(sha: str, a, config: dict, secret=lambda sha, there: "") -> str:
     flaky = (result or {}).get("new_flaky") or []
     old = [f"{p['name']}:{i['id']}" for p in (result or {}).get("parts") or [] for i in p.get("old") or []]
     line = (f"SHIP {short} OK {already + ':' if pushed else f'pushed={short}'} deploy={deployed} remote={remote}"
-            + (f" new-flaky={','.join(f['part'] + ':' + f['id'] for f in flaky)} (list it in .kit/known-reds.json)" if flaky else "")
-            + (f" old={','.join(old)} (list each: its `listing` in .work/ci/{short}.json)" if old else "")
+            + (f" new-flaky={','.join(f['part'] + ':' + f['id'] for f in flaky)} (list it in .kit/known-reds.json by `kit own`)" if flaky else "")
+            + (f" old={','.join(old)} (list each by `kit own`: its `listing` in .work/ci/{short}.json)" if old else "")
             + (f" ({said})" if said else "")
             + (" (dry run: nothing changed)" if a.dry_run else ""))
     if not record(shipped={"summary": f"{short} deploy={deployed}", "line": line, "steps": steps}):
@@ -380,7 +379,7 @@ def under(old: str, new: str, tree: Path) -> bool:
 
 
 def no_main(short: str, branch: str) -> str:
-    return f"SHIP {short} NO MAIN: origin has no branch `{branch}`; its first push is made by hand"
+    return f"SHIP {short} NO MAIN: origin has no branch `{branch}`; the owner makes its first push"
 
 
 def rerun(sha: str, result: dict | None) -> str:
@@ -440,7 +439,7 @@ def unrun(sha: str, result: dict, config: dict, machine: str | None, tree: Path)
     if nobodys := core.strays(changed, own, list(globs.values())):
         named = nobodys[0] + (f" and {len(nobodys) - 1} more" if nobodys[1:] else "")
         if not globs:
-            return f"its .kit/ci.json names no part, so nothing tested {named}; add a part"
+            return f"its .kit/ci.json names no part, so nothing tested {named}; add a part by `kit own`"
         if result.get("mode") != "all":
             return f"no part has {named} in its `paths`"
 

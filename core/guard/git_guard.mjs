@@ -86,7 +86,7 @@ export function guarded(file, kitFile = "") {
     return { roles, broken: "", own }
   } catch (x) {
     return { roles: {}, own, broken: `${reading} could not be read (${x?.message ?? x}), so every rule holds for every ` +
-      `role; fix: ${reading === ".kit/kit.json" ? "the coordinator runs `kit settings back`; does that refuse, " : ""}the owner puts ${reading} right` }
+      `role; fix: ${reading === ".kit/kit.json" ? "the coordinator runs `kit settings back`, then the owner restarts OpenCode by `opencode service restart`; if either does not help, " : ""}the owner puts ${reading} right` }
   }
 }
 
@@ -127,7 +127,7 @@ export async function judge(table, root, call) {
   const why = await read(child ? ALL : role, root, call, table.own)
   if (why && table.broken) return `${why} (${table.broken})`
   if (why && child) return `${why} (role \`${agent}\` has its own rules in the owner's chat only; as another session's ` +
-    "child every rule holds; fix: the owner asks for it in their own chat)"
+    "child every rule holds; fix: the owner asks for it in their own `build` chat)"
   return why && !named ? `${why} (role \`${agent}\` is in no role table, so every rule holds; ` + (table.own === ".kit/kit.json"
     ? "a role that `.kit/kit.json` adds gets the same; fix: a role of the kit does it, or the owner)"
     : `fix: the owner names it under \`roles\` in \`${table.own}\`)`) : why

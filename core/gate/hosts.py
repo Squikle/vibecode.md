@@ -23,7 +23,7 @@ SSH = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._@:-]*")  # an ssh target: never a lea
 LOOK_S = 60  # `look`, `fetch` and `clean`: a host that answers takes seconds
 FIX = ("`ssh {ssh} true` must work with no prompt (its key in the ssh agent, the host in ~/.ssh/config), or drop "
        "the host's parts with --no-remote")
-WHERE = "add it to `hosts` in " + core.PLACE + ": {\"name\": \"<name>\", \"ssh\": \"<ssh target>\", \"folder\": " \
+WHERE = "the owner, or their `build` chat when they ask there, adds it to `hosts` in " + core.PLACE + ": {\"name\": \"<name>\", \"ssh\": \"<ssh target>\", \"folder\": " \
         "\"<folder under its home>\", \"os\": \"linux|darwin|..\"}"
 
 
@@ -253,7 +253,7 @@ def look(host: dict, run=subprocess.run) -> str:
     pairs = [line.split("=", 1) for line in got.stdout.splitlines() if "=" in line]
     facts, seen = dict(pairs), dict(pairs).get("os", "?").lower()
     if missing := [v for k, v in pairs if k == "missing"]:
-        return f"{head} REFUSED: no {', '.join(missing)} there; fix: install it on the host"
+        return f"{head} REFUSED: no {', '.join(missing)} there; fix: ask the owner to install it on the host; do it yourself only where `kit status` says that you may set that machine up"
     if host["os"] not in ("?", seen):
         return f"{head} REFUSED: its entry says os {host['os']!r}, the host says {seen!r}; fix: its `os` in hosts"
     free = int(facts.get("free_kb") or 0) // (1024 * 1024)

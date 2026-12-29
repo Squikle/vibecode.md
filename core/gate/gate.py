@@ -158,7 +158,7 @@ def build_plan(config: dict, sha: str, base: str, picked: list[str] | None, only
 
 
 LEFT_OUT = {"--no-remote": "run it without --no-remote",
-            "no remote in the config": "name its `remote` in " + core.PLACE}  # a `skipped` reason: the way back
+            "no remote in the config": "the owner names its `remote` in " + core.PLACE}  # a `skipped` reason: the way back
 
 
 def blocked(opened: list[dict], red: set, parts: list[dict], known: dict, skipped: list[dict], only, picked) -> str:
@@ -172,7 +172,7 @@ def blocked(opened: list[dict], red: set, parts: list[dict], known: dict, skippe
     if not names:
         return ""
     left = {s["name"]: s["reason"] for s in skipped}
-    fixes = dict.fromkeys(LEFT_OUT.get(left.get(n), f"name the part again in .kit/ci.json or {core.PLACE}")
+    fixes = dict.fromkeys(LEFT_OUT.get(left.get(n), f"ask the coordinator to name the part again in .kit/ci.json, by `kit own`, or the owner names it in {core.PLACE}")
                           for n in sorted(names))
     return (f"an earlier run of this commit was red in {', '.join(sorted(names))}, and that red is open, but this gate has no "
             f"such part to run; {' and '.join(fixes)}, or make a new commit")

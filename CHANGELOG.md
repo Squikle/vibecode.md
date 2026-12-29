@@ -1412,6 +1412,23 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.10
+
+The second half of the reworded lines: what the guard, the gate, the engine and the installer say, in the new kit, `core/`.
+
+- **A refusal says who does what it asks for:** the coordinator, the owner in OpenCode's own `build` chat or in a terminal, or whoever started it. Most lines
+  that told an agent to install a program, to move or delete a file, or to close a program that it did not start, now tell it to ask first.
+- **What is refused and what passes is the same as before.** Only the words changed.
+- **Where a change would be thrown away, most lines now name a way that keeps it,** such as `git stash push` in place of `git restore`.
+- **After `kit settings back` the restart is named too.** If OpenCode started while the settings could not be read, only the owner can restart it, by
+  `opencode service restart`; the lines say so, and that it cuts every agent on this computer. The guide has a way out that works in that state as well.
+- **Settings that something wrote over are not saved by mistake:** `kit deploy` tells the agent to ask you whether to keep an uncommitted change of
+  `.kit/kit.json`, before it is committed or taken back.
+- **Each agent that another one may start says when it is called,** in the list that OpenCode shows to agents. Before, that line held only its name. A role of
+  the project's own takes it from its `when` in `.kit/kit.json`, and a kind of a role can have a `when` there now too.
+- **You can still go back to an older version:** `kit deploy <project> --from <version>`, run by the project's own copy. The older version does not know the new
+  line in the agent files, so the installer takes those files out first and lets it write its own. Take a `when` of a kind out of `.kit/kit.json` before.
+
 ## core v3.1.0.9
 
 The texts that agents work by, and most lines that `kit` prints, gone through once more, in the new kit, `core/`.
@@ -1459,8 +1476,8 @@ A project in the temp folder keeps to itself, in the new kit, `core/`.
 - **Not covered:** a whole file written over the settings of a project whose coordinator runs on a provider that only those settings name. Then ask for
   the command in OpenCode's own `build` chat.
 - **Chats that waited for the same used-up limit go on one after the other, also on a busy computer.** When the computer was full, or had stood still for a
-  moment, several of them could go at the same time and hit the limit's provider together. Now each keeps its place, and none goes less than 5 seconds after
-  another.
+  moment, several of them could go at the same time and hit the limit's provider together. Now each keeps its place, as a rule 5 seconds after the one before. The gap can be
+  shorter after a quick answer, `kit waits go` lets a chat go at once, and two OpenCode servers on one project can still send at the same moment.
 
 ## core v3.1.0.6
 

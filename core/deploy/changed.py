@@ -44,7 +44,7 @@ def _judges(top) -> None:
         words = " ".join(str(meant and one.get("words") or "").split())[:160]
         open_ = " (of the model; which effort they meant was not kept)" * ("effort" not in one and runs["effort"] != ships["effort"])
         print(f"WEAKER {who} runs on {runs['model']}, effort {runs['effort']}, and vibecode ships {ships['model']}, effort {ships['effort']}: it may miss more; "
-              + (f'their words: "{words}"{open_}' if words else "not by a word of theirs to `kit owner role`"), flush=True)
+              + (f'their words: "{words}"{open_}' if words else "no word of theirs to `kit owner role` is on record for it"), flush=True)
 
 
 def _stands(top, sha: str, odd) -> bool:

@@ -248,7 +248,7 @@ ALLOWED = {
     "core/gate/gate_core.py": 9,  # Windows' way to start, wait for and end processes, beside the other systems'
     "core/gate/gate_end.py": 1,  # Windows' way to start, wait for and end processes, beside the other systems'
     "core/gate/gate_line.py": 1,  # Windows' way to start, wait for and end processes, beside the other systems'
-    "core/gate/gate_place.py": 1,  # no window on Windows
+    "core/gate/gate_place.py": 2,  # no window on Windows; a command to say in a chat, with `python3` for the others beside it
     "core/gate/gate_queue.py": 1,  # Windows does not let go of a file in use
     "core/gate/gate_ship.py": 2,  # how each system splits a command; a batch file of Windows would read the words as commands
     "core/gate/gate_slots.py": 5,  # junctions, long paths and read-only files of Windows; the project's own check runs in a shell
@@ -308,6 +308,7 @@ ALLOWED = {
     "S/scripts/setup_new.py": 2,  # no_break(): a Windows console hands Ctrl+C to children by a switch of its own, elsewhere by the signal
     "S/scripts/tests/test_setup_new.py": 1,  # the Ctrl+C case runs where a signal goes to one process
     "core/guide/daily-use.md": 3,  # the new kit's commands with `python`; each page says `python3` for macOS
+    "core/guide/parts/guard.md": 1,  # a command to type when no chat may, and `python3` for macOS beside it
     "core/guide/start-here.md": 2,  # the new kit's commands with `python`; each page says `python3` for macOS
     "core/branch/land.py": 1,  # where a git may work that no list of processes shows
     "core/guard/main_rule.mjs": 1,  # `/c/x` is a drive for a shell on Windows, a folder elsewhere

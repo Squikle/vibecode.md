@@ -801,6 +801,11 @@ class Agents(World):
                 fits = [r["effect"] for r in rules[role] if fnmatch.fnmatchcase(action, r["action"])
                         and fnmatch.fnmatchcase(resource, r["resource"])]
                 self.assertEqual(fits[-1], want)
+        for name, role, want in (("helper", {"when": 'a "big" read: `x` # é'}, '"The helper of the kit: a \\"big\\" read: `x` # é"'), ("builder", {}, "The builder of the kit")):
+            with self.subTest("the line that says when it is called", name=name):  # in quotes, for ": " and " #" end a plain value there
+                engine.write_agents({name: role})
+                self.assertEqual(common.read(self.lane / f".opencode/agents/{name}.md").splitlines()[1], f"description: {want}")
+                self.assertEqual(engine.foreign_agents([name]), [])
         his = self.lane / ".opencode/agents/mine.md"
         his.write_bytes(b"---\ndescription: \xff\n---\n")  # in an encoding of his own
         self.assertEqual(engine.foreign_agents([*roles, "mine", "none"]), [".opencode/agents/mine.md"])

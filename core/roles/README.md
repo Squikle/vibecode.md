@@ -64,7 +64,7 @@ Each call of `subagent` is judged by `start.py`, whoever makes it. A second mess
 
 **`edit` shuts the tools that edit, not the shell:** `echo x > src/a.py` by `designer` goes through. Only a role with no `edit` at all and a list of `kit` commands, `helper`, has a shell that runs readers alone (`READERS` in `guard/outside.mjs`). What holds there are the walls of [`guard/`](../guard/README.md) and the review.
 
-**A kind** is a role of its own, `<role>-<kind>`: the same text and rights on another model. A session that began as one stays one.
+**A kind** is a role of its own, `<role>-<kind>`: the same text and rights on another model. `"when"` in its entry says when it is called; without one its `description` says nothing of it. A session that began as one stays one.
 
 **What was started stands in `.work/kit/started/`** for 30 days: role, title, its file, who started it, what opened it, `Kind: other` where that was said. The rule `planning` of the tick tells whoever started a role that ended without its file, once. A file that `product`, `architect` or `designer` wrote in a chat the owner opened is told to the coordinator, once.
 
@@ -80,6 +80,6 @@ Each call of `subagent` is judged by `start.py`, whoever makes it. A second mess
 
 **`security`** attacks what was built and mends nothing. Three things start it: the `reviewer` of a batch that changed a guard or opened a new way in for foreign text, whose verdict its `stop` goes into; a release of vibecode; `/audit security`, after a yes. Or the owner opens a chat with it (`/agents`) and asks.
 
-**A new role of the kit** is an entry and a brief, nothing else. `on` names the batch state that starts it, `null` means by hand. `when` and `gives` make its row in the coordinator's prompt, `with` names files of the kit that its prompt takes in, `shared`, `starts` and `kit` are above. `values` is for a small reader: how each line of `values.md` begins that stands above its orders, in place of all of them and of the goal; is one not found there, all come. The guards read the same two files (`guard/git_guard.mjs`); a test holds both readings equal.
+**A new role of the kit** is an entry and a brief, nothing else. `on` names the batch state that starts it, `null` means by hand. `when` and `gives` make its row in the coordinator's prompt, `when` its `description` in the coding tool's list of agents too, `with` names files of the kit that its prompt takes in, `shared`, `starts` and `kit` are above. `values` is for a small reader: how each line of `values.md` begins that stands above its orders, in place of all of them and of the goal; is one not found there, all come. The guards read the same two files (`guard/git_guard.mjs`); a test holds both readings equal.
 
 After a change of any of these files: `kit roles gen`, then commit the agent files with it. `architect.md`, `builder.md`, `reviewer.md` and `security.md` say some things alike, such as on good practices, leaks, stack overflow, keys in code and comments: before you change such a line, look for it in all four and change it in each that has it. Tests: `kit selftest roles`.

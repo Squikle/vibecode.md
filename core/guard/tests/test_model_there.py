@@ -21,7 +21,7 @@ await plugin({ root, kit: join(root, "kit/") }).setup({
   session: { hook: async (name, f) => { if (name === "experimental.model.resolve") hook = f },
     get: async () => ({ id: "ses_1", agent: c.agent, model: model(c.chosen) }), synthetic: async (m) => { told.push(m) } },
   agent: { list: async () => ({ data: Object.entries(c.files ?? {}).map(([id, m]) => ({ id, model: model(m),
-    description: ["poet", "build"].includes(id) ? "x" : `The ${id} of the kit` })) }) },
+    description: c.says ?? (["poet", "build"].includes(id) ? "x" : `The ${id} of the kit`) })) }) },
   model: { list: async () => need(c.has).map((x) => ({ ...model(x), settings: { baseURL: c.at } })) } })
 try {
   for (const _ of [1, 2]) await hook({ sessionID: c.sid ?? "ses_1", agent: c.kind ? c.kind : c.agent, kind: c.kind ?? "primary", model: model(c.got) })
@@ -74,6 +74,8 @@ CASES = [  # name, the chat, .kit/kit.json, what the refusal says, or None: it i
     ("named, and the agent file not written again", {"agent": "coordinator", "got": FREE, "has": [MINE, FREE]}, MAPPED, GONE),
     ("the list cannot be had", {"agent": "coordinator", "got": FREE, "has": None}, {}, GONE),
     ("a torn kit.json", {"agent": "coordinator", "got": OPUS, "has": [OPUS]}, "{", TORN),
+    *[(f"the same, and the agent's line is {says!r}", {"agent": "judge", "got": OPUS, "has": [OPUS], "files": {"judge": OPUS}, "says": says}, "{", want)
+      for says, want in (("The judge of the kit: a verdict is asked", TORN), ("The judge of the kitchen", None), ("The judges of the kit: x", None), ("", None))],
     ("a role of the project beside it", {"agent": "painter", "got": FREE, "has": [FREE], **AS_PAINTER}, "{", TORN),
     ("a torn table of the kit", {"agent": "builder", "got": FREE, "has": [FREE], "files": {"builder": OPUS}, "torn": "roles"}, {}, TORN),
     ("torn models of the kit", {"agent": "coordinator", "got": FREE, "has": [FREE], "torn": "models"}, {}, TORN),

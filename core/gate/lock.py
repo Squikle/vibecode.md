@@ -255,7 +255,7 @@ class Lock:
         for path in self.paths:
             old = path.with_name(path.name + ".d")
             if old.is_dir():
-                say(f"{self.tag}: {old} is a lock of the old format, not honoured: delete it")
+                say(f"{self.tag}: {old} is a lock of the old format, not honoured: delete it once no run of the older kit is at work (the owner does this)")
         while True:
             for i, path in enumerate(self.paths):
                 if self.try_take(path):

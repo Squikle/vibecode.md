@@ -82,8 +82,7 @@ def lines(found: dict | None) -> list[str]:
         if item["listed"]:
             continue
         why = "; ".join(f"{part}: {reason}" for part, reason in item["reasons"].items())
-        fix = ("; NEW: this diff changed its file: make it run on one machine, or list it in .kit/blind-ok.json "
-               "with its reason") if item["red"] else ""
+        fix = ("; NEW: this diff changed its file: make it run on one machine, or ask the coordinator to list it in .kit/blind-ok.json with its reason, by `kit own`") if item["red"] else ""
         out.append(f"  BLIND {item['suite']} {item['id']}: skipped on every machine ({why}){fix}")
     for suite in (found or {}).get("unsure", []):
         out.append(f"  BLIND ? {suite}: a part of it did not run, so no test of it can be called blind")

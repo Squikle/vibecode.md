@@ -32,7 +32,7 @@ def main(argv):
             print(f"  {at(rec['until'])} {chat['id']} {chat['title']}, since {at(rec['since'])}")
     for rec, chat in ended:
         print(f"ENDED {chat['id']} {chat['title']}, {at(rec['since'])}, {rec['provider']}: {why(rec)}. It said: {one_line(rec['says'])}")
-        print(f"  to do: {step(rec)}, then write `go on` in that chat")
+        print(f"  for the owner to do: {step(rec)}, then write `go on` in that chat")
     print("They go on by themselves; at once: kit waits go [<chat>]" if waiting else "nobody waits")
     return 0
 

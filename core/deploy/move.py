@@ -100,8 +100,8 @@ def _show(plan, chats, seat):
         print(f"- {many} chat{'s' * (many > 1)} in {NAMES[tool]}, the newest of {when}: they stay "
               + ("in OpenCode's list, but the work goes on in a new coordinator chat" if tool == "opencode" else
                  f"on this computer, and {NAMES[tool]} still opens them, but the work goes on in a new chat in OpenCode"))
-    for title, rows in (("", plan.lost), ("CARRY OVER BY HAND (this look writes nothing)", plan.carried), ("SWITCH OFF BY HAND", plan.off), ("STAYS AS IT IS", plan.stays)):
-        if rows or title != "SWITCH OFF BY HAND":
+    for title, rows in (("", plan.lost), ("CARRY OVER BY HAND (this look writes nothing)", plan.carried), ("SWITCH OFF BY HAND, ON THE DAY OF THE MOVE", plan.off), ("STAYS AS IT IS", plan.stays)):
+        if rows or title != "SWITCH OFF BY HAND, ON THE DAY OF THE MOVE":
             print(*([f"\n{title}"] if title else []), *(f"- {row}" for row in rows), sep="\n")
     if some := deploy.left_out():
         print("\nSTAYS OUT OF THE NEW CHATS (your own setup of OpenCode; in your other projects it works as before)", *(f"- {row}" for row in some),

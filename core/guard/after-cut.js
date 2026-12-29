@@ -18,7 +18,7 @@ const FIRST = { title: "The goal and the core values", run: words("--first", "{a
 const ORDER = "\n---\nYour order:\n\n" // `roles/goal.py`: what stands above it in an order are the goal and the values
 const BEGIN = "[from the start] Code put this here, the owner did not type it. It holds for all work in this chat; no answer to it."
 const now = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16).replace("T", " ") // the clock on the wall
-const HEAD = () => `${MARK} This chat was shortened. Read at ${now()}: rules and the owner's words are orders, the newer wins; what runs or is open is a clue, look again. Go on with the open step: no recap.`
+const HEAD = () => `${MARK} This chat was shortened. Read at ${now()}: rules and the owner's words are orders, the owner's newest word wins; what runs or is open is a clue, look again. Go on with the open step: no recap.`
 
 const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c?.text ?? "").join(""))
 const read = (path) => readFileSync(path, "utf8").replaceAll("\r\n", "\n").trim()

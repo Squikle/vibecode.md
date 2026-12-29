@@ -1303,7 +1303,7 @@ class ShipTry(unittest.TestCase):
             for name, old_base, want in (("judged at local main's tip", "f" * 40,
                                           f"SHIP {sha[:8]} NOT-GREEN: 1 old red(s) judged at ffffffff, not at origin/main's "
                                           f"{shipped[:8]}: gate it again"),
-                                         ("judged there", shipped, "old=unit:x::a (list each: its `listing` in")):
+                                         ("judged there", shipped, "old=unit:x::a (list each by `kit own`: its `listing` in")):
                 with self.subTest(name):
                     (tree / f".work/ci/{sha[:8]}.json").write_text(json.dumps(
                         {"sha": sha, "verdict": "KNOWN-RED", "mode": "auto", "old_base": old_base,

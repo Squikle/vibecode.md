@@ -460,9 +460,9 @@ class Move(unittest.TestCase):
                 ("a tag of an earlier try", lambda: git(self.main, "tag", "before-core", "HEAD^"), "the tag before-core .* git tag -f before-core", True),
                 ("an open merge", lambda: put(self.main / ".git/MERGE_HEAD", head + "\n"), "a merge is open in ", True),
                 ("a git that was cut off", lambda: put(self.main / ".git/index.lock", ""), "another git command is at work .*, or one was cut off; "
-                 "fix: .*over 10 minutes, first ask whether a commit message is open .*: delete \".*/.git/index.lock\", if nothing has changed it", True),
+                 "fix: .*over 10 minutes, first ask the owner whether a commit message is open .*: the owner deletes \".*/.git/index.lock\", if nothing has changed it", True),
                 *([("a file open elsewhere", lambda: held.append(open(self.main / "tools/work/lk.py")),
-                    "held open by another program: tools/work/lk.py; fix: close ", True)] if sys.platform == "win32" else []),
+                    "held open by another program: tools/work/lk.py; fix: end the program that has it open .* if you started it, else ask the owner to close it", True)] if sys.platform == "win32" else []),
                 ("no list of files", lambda: (put(self.main / "tools/work/kit.json", "{}"), commit(self.main)), "does not say which files .* upgrade", True)):
             with self.subTest(what=what):
                 act()
@@ -685,7 +685,7 @@ class Move(unittest.TestCase):
                     for name in lead if "the kit's provider" in what and "no list" not in what else ():
                         self.assertIn(f"role {name}: its model {HAIKU[:-5]}: this OpenCode does not have it. It starts on {kits}, effort high", shown)
                     for some, who in ((("all there", "nobody changed them, a small one"), "coordinator, builder and reviewer"), (("only the effort is his", "he changed the builder alone"), "builder")):
-                        line = f'your models stay. The new kit would take {kits}, effort high: take "model" and "effort" of {who} out of "roles" in .kit/kit.json'
+                        line = f'your models stay. The new kit would take {kits}, effort high. Only if the owner wants those: take "model" and "effort" of {who} out of "roles" in .kit/kit.json'
                         self.assertEqual(line in shown, what in some, who) if what in some or "the kit's provider" in what else None
 
                 got, says, no = self.asked(rows, words, files, [*late, live], more)
@@ -774,7 +774,7 @@ class Move(unittest.TestCase):
         git(self.main, "tag", "-f", "before-core")
         for path in (".opencode/commands/ask.md", "tools/work/lk.py"):  # as when a move is cut off while it takes files out
             (self.main / path).unlink()
-            self.assertRegex(self.run_kit("deploy", self.main, "--remove", code=1), f"a `kit move` was cut off .*; fix: bring back what it took out, in .*: git restore -- {re.escape(path)}, then")
+            self.assertRegex(self.run_kit("deploy", self.main, "--remove", code=1), f"a `kit move` was cut off .*; fix: to bring back what it took out, in .*, the owner asks in their own `build` chat: git stash push -- {re.escape(path)}, then")
             git(self.main, "restore", path)
 
     def test_the_move_itself_goes_by_the_page(self):

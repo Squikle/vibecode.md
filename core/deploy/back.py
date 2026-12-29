@@ -96,19 +96,18 @@ def _never_deployed(top, back, start, head, now, then):
         return  # it is undone already
     _no_open_edits(top, [path for path in {*now, *then} if now.get(path) != then.get(path)], now, then, start)
     if held := common.git("diff", "--cached", "--no-renames", "--name-only", "-z", "HEAD", cwd=top).strip("\0"):
-        common.refuse(f"staged, and git revert does not start then: {names(held.split(chr(0)))}", "git restore --staged -- <file> keeps "
-                      "the text; then run this again")
+        common.refuse(f"staged, and git revert does not start then: {names(held.split(chr(0)))}", "the owner asks for it in their own `build` chat: git restore --staged -- <file> (it keeps the text); then run this again")
     said, own, merged = [], False, False
     for row in common.git("log", "--first-parent", "--reverse", "--format=%h%x09%p%x09%at %ct%x09%s", f"{start}..{head}", cwd=top).splitlines():
         sha, parents, times, subject = row.split("\t", 3)
         files = common.git("diff", "--no-renames", "--name-only", f"{sha}^", sha, cwd=top).splitlines()
         # `git am` keeps the time of the patch, `git commit` gives one time to both.
         his = len(set(times.split())) == 1 and not any(path.startswith((".kit/", OLDER)) for path in files)
-        said.append(f"{sha} {subject}" + " (your own, by its files and its time)" * his)
+        said.append(f"{sha} {subject}" + " (the owner's own, by its files and its time)" * his)
         own, merged = own or his, merged or " " in parents
     common.refuse(f"no commit after {back} put the kit in; there is only the change before it: {'; '.join(said)}",
-                  f"git revert --no-edit {'-m 1 --first-parent ' * merged}{back}..HEAD undoes all of these"
-                  + f", and git cherry-pick {'-m 1 ' * merged}<commit> brings one of your own back" * own
+                  f"the owner asks for it in their own `build` chat: git revert --no-edit {'-m 1 --first-parent ' * merged}{back}..HEAD undoes all of these"
+                  + f", and git cherry-pick {'-m 1 ' * merged}<commit> brings one of the owner's own back" * own
                   + "; then, and also when that is done already, the same command with --back HEAD: it takes out what a deploy left")
 
 
@@ -168,7 +167,7 @@ def _merge(top, back, first, start, head, files, ours):
             fix += [f"{'but ' * bool(fix)}{names(new)}, which {back} has not: move it back or remove it, and commit that"
                     + f": {'; '.join(moves)}" * bool(moves)]
         common.refuse(f"changed since the kit came in, on lines that the way back changes too: {names(set(odd))}",
-                      "; ".join([*fix, "then run this again"]))
+                      "; ".join(["the owner does this in a terminal, for what was changed in these files later goes out of them", *fix, "then run this again"]))
     if done.returncode:
         common.refuse(f"git merge-tree: {done.stderr.strip()}", "see git's message")
     return _tree(top, tree, kept, []) if kept else tree, sorted(kept)
@@ -208,6 +207,5 @@ def _no_open_edits(top, paths, now, new, tree, what="the way back"):
             ("--no-skip-worktree", any(tags[path] in "Ss" for path in his & marked)),
             ("--no-assume-unchanged", any(tags[path].islower() for path in his & marked))) if on]
         common.refuse(f"open edits in files that {what} changes: {names(his)}", (
-            f"git was told not to show {names(his & marked)}: first {'; '.join(calls)}; then " if calls else "") + "commit them, or put them aside "
-            "with git stash push -- <file>, and after this git stash pop (does it say CONFLICT, the edit stays in the stash until it "
+            f"git was told not to show {names(his & marked)}: ask the owner first, then {'; '.join(calls)}; then " if calls else "") + "whoever made them commits them, or the owner asks in their own `build` chat to put them aside with git stash push -- <file> and, once this has gone through, to bring them back with git stash pop (does it say CONFLICT, the edit stays in the stash until it "
             "fits); then run this again")

@@ -107,7 +107,7 @@ class AfterCut(unittest.TestCase):
         self.assertEqual([x["kept"] for x in (first, again, second, still)], [1] * 4)
         self.assertEqual({x["order"] for x in (first, again, summary, second, still)}, {"<conv [afte tool user"}, "in one place, or it is paid for twice")
         line = text.splitlines()[0]
-        self.assertRegex(line, r"Read .*the newer wins.* clue\b.*look again", "it stands in the chat for hours")
+        self.assertRegex(line, r"Read .*newest word wins.* clue\b.*look again", "it stands in the chat for hours")
         self.assertNotIn("question", line, "who waited for a yes read it as leave to go on without one")
         read = datetime.strptime(re.search(r"\d{4}-\d\d-\d\d \d\d:\d\d", line)[0], "%Y-%m-%d %H:%M")
         self.assertLess(abs((datetime.now() - read).total_seconds()), 180, "the clock on the wall here")

@@ -63,7 +63,7 @@ def _deploy(top, kit, sha, version, files, dry, past, where):
             _after(kit, old, sha, version, where)
         tools_there(top, files)
         if old and ask(top, "diff", "--quiet", "HEAD", "--", ".kit/kit.json") is None:
-            common.refuse(".kit/kit.json has changes that nobody committed, and the kit's lane would not have them", "commit it, or if nobody meant that change, in that project: kit settings back; then run this again")
+            common.refuse(".kit/kit.json has changes that nobody committed, and the kit's lane would not have them", "ask the owner whether to keep that change. Yes: they commit it. No: the coordinator there runs kit settings back, which keeps a copy; if the kit there has no such command, the owner puts the file back. Then run this again")
         models_there(files, common.settings())
         if old and KIT + "branch/cli.py" not in was:
             common.refuse(f"the kit {old['version']} there has no `kit start`, which a later deploy needs",
@@ -92,7 +92,7 @@ def _deploy(top, kit, sha, version, files, dry, past, where):
     if new:
         _left_out(top)
         if "branch/backup.py" in files and KIT + "branch/backup.py" not in was:  # the first kit here that copies them, a new one or an update
-            print(f"NEW, tell the owner: their plans, lessons and records are copied every 30 minutes to {common.notes()}, on this computer alone. No copy: kit owner set backup no")
+            print(f"NEW, tell the owner: their plans, lessons and records are copied every 30 minutes to {common.notes()}, on this computer alone. If they want no copy: kit owner set backup no --words \"<their words>\"")
         if not old:
             _earlier(top)
     return 1 if look.unguarded() else 0
@@ -164,8 +164,7 @@ def commits_there(top, files, text):
         try:
             commit(tree, [KIT], text)
         except common.Refused as e:
-            common.refuse(f"git takes no commit of the new kit here: {e.why}", "mend what it names. It names nothing: a hook that your git runs in "
-                          "every repository refuses it, see `git config core.hooksPath`")
+            common.refuse(f"git takes no commit of the new kit here: {e.why}", "the owner mends what it names. If it names nothing: a hook that their git runs in every repository refuses it, see `git config core.hooksPath`")
 
 
 def _made(at, project):
@@ -232,12 +231,12 @@ def _todo(top, kit, manifest, files):
         odd = {path for path in odd if not (path.startswith(KIT) and re.fullmatch(TEMP, Path(path).name))}
         gone = sorted(path for path in odd if path in head and not os.path.lexists(top / path))
         if odd := odd - set(gone):
-            common.refuse(f"changed by hand: {names(odd)}", "bring the change into the kit and take it back here with git; an "
+            common.refuse(f"changed by hand: {names(odd)}", "ask the owner what of it they want to keep: that goes into the kit; then they ask in their own `build` chat: git stash push -- <file>, which keeps the change in the stash, or git revert <commit> if it is committed; an "
                           "agent file after a change in .kit/, or of your own settings of the coding tool: kit roles gen, then run this again: it commits it")
         late = look.unsaved(top, head, was) + look.extras(top, head)
     new = not old or old["files"] != manifest["files"]
     if new and not gone and (odd := _clash(top, kit, files, set(was), head)):
-        common.refuse(f"not the kit's, and in its way: {names(odd)}", "move or rename them, then run this again")
+        common.refuse(f"not the kit's, and in its way: {names(odd)}", "ask the owner before you move or rename them, then run this again")
     if not old:
         _open_ignore(top, head)
     if not old or gone or late:
@@ -247,12 +246,12 @@ def _todo(top, kit, manifest, files):
 
 def no_merge(top):
     if Path(common.git("rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD", cwd=top)).exists():
-        common.refuse(f"a merge is open in {top}", "finish it, then run this again")
+        common.refuse(f"a merge is open in {top}", "whoever began it finishes it, else the owner; then run this again")
 
 
 def _open_ignore(top, head):
     if _unignored(top) and ask(top, "status", "--porcelain", "--", ".gitignore") and ".gitignore" not in look.extras(top, head):
-        common.refuse("open edits in .gitignore, which needs a line of the kit", "commit them, then run this again")
+        common.refuse("open edits in .gitignore, which needs a line of the kit", "ask whoever made them to commit them, then run this again")
 
 
 def models_there(files, settings, then="Then run this again: a first deploy commits that file"):
@@ -273,14 +272,13 @@ def models_there(files, settings, then="Then run this again: a first deploy comm
 def tools_there(top, files):
     """Refuses a computer on which the kit would not run, and a kit whose guards do not load."""
     if tuple(map(int, re.findall(r"\d+", common.git("--version"))[:2])) < (2, 38):
-        common.refuse(f"{common.git('--version')} cannot compose a merge", "install git 2.38 or newer (macOS: brew "
+        common.refuse(f"{common.git('--version')} cannot compose a merge", "ask the owner before you install git 2.38 or newer (macOS: brew "
                       "install git)", 2)
     name = "python" if common.WIN else "python3"
     # The Windows store's stub is a `python` that only opens the store.
     done = shutil.which(name) and common.run([shutil.which(name), "-I", "-c", "import sys; print(sys.version_info >= (3, 10))"], 60)
     if not done or done.stdout.strip() != "True":
-        common.refuse(f"`{name}` on the path is not Python 3.10 or newer (the store's stub?)", "install Python, put it "
-                      "first on the path", 2)
+        common.refuse(f"`{name}` on the path is not Python 3.10 or newer (the store's stub?)", "ask the owner to install Python and to put it first on the path", 2)
     common.engine().check()
     load(top, files)
 
@@ -290,7 +288,7 @@ def load(top, files):
     guards = look.guards(files)
     if missing := set(HARD) - set(guards):
         common.refuse(f"the kit has no guard {', '.join(sorted(missing))}", "deploy a commit that has it")
-    node = shutil.which("node") or common.refuse("no `node` to try the guards with", "install Node.js 20 or newer", 2)
+    node = shutil.which("node") or common.refuse("no `node` to try the guards with", "ask the owner before you install Node.js 20 or newer", 2)
     with look.trial(top, files) as tree:  # a guard looks for its project, and puts its hooks there
         look.agents(tree)
         common.write(tree / "package.json", {"type": "module"})  # an older Node guesses wrong without it
@@ -364,6 +362,10 @@ def _put(tree, manifest, files, was):
     if lost:
         common.git("--literal-pathspecs", "-c", "core.autocrlf=false", "restore", "--source=HEAD", "--worktree", "--", *lost, cwd=tree)
     there = [path for path in look.listed(tree, folder) if os.path.lexists(tree / path)]
+    # A kit that comes back may be too old to know the agent files of a newer one for the kit's: those of the copy before it make way first.
+    edited = common.git("diff", "--name-only", "-z", "HEAD", "--", folder, cwd=tree).split("\0") if there and look.born(tree) else []
+    for path in set(there) & set(was) - set(edited):
+        (tree / path).unlink()
     # The tree's own copy writes the agent files: in a lane `kit` would hand over to main's older one.
     look.inside(tree, "sys.exit(kit.main(['roles', 'gen']))", "kit roles gen")
     out += look.agents(tree)
@@ -428,7 +430,7 @@ def _lay(top, manifest, files):
 def _first(top, manifest, files, past=()):
     commit(top, _lay(top, manifest, files), title(manifest["version"], manifest["from"]), past)
     if some := held(top):
-        print(f"kit: git still holds {names(some)}, which .gitignore hides. To take it out and keep the file: git rm --cached -- <file>", file=sys.stderr)
+        print(f"kit: git still holds {names(some)}, which .gitignore hides. If the owner wants that out of git (the file itself stays), they ask for it in their own `build` chat: git rm --cached -- <file>", file=sys.stderr)
     try:
         look.inside(top, "try:\n    common.engine().timer()\nexcept common.Refused as e:\n    sys.exit(e.why)",
                     "the 5-minute timer")

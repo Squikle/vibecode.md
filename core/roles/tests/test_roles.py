@@ -35,6 +35,8 @@ FINE = [  # (what a project adds, the role, the key, what holds then)
     ({"auditor": {"model": "opus-5.6", "his": "2026-01-10"}}, "auditor", "model", "opus-5.6"),
     ({"designer": {"kinds": {"visuals": {"model": "sonnet-5.6", "his": "2026-01-10"}}}}, "designer-visuals", "model", "sonnet-5.6"),
     ({"designer": {"kinds": {"visuals": {"model": "sonnet-5.6", "effort": "low"}}}}, "designer-visuals", "effort", "low"),
+    ({"designer": {"kinds": {"visuals": {"model": "sonnet-5.6", "when": "a picture is asked"}}}}, "designer-visuals", "when", "a picture is asked"),
+    ({"designer": {"kinds": {"visuals": {"model": "sonnet-5.6"}}}}, "designer-visuals", "when", None),  # not the line of its plain one
     ({"hand": {"kinds": {"lists": {"model": "haiku-5.5"}}}}, "designer", "may_spawn", ["hand", "hand-lists", "helper"]),
 ]
 WRONG = [  # (what a project adds, what the refusal says)
@@ -157,7 +159,7 @@ class Table(Project):
         for add, name, key, want in FINE:
             with self.subTest(add=add):
                 self.kit_json(roles=add)
-                self.assertEqual(roles.table(self.main)[name][key], want)
+                self.assertEqual(roles.table(self.main)[name].get(key), want)
         for add, want in WRONG:
             with self.subTest(add=add):
                 self.kit_json(roles=add)
@@ -356,13 +358,13 @@ class Files(Project):
         self.put(".kit/briefs/judge.md", "You judge.")
         self.put(".kit/briefs/scout.md", "You look.")
         says = {**NEW, "when": "a verdict | is asked", "gives": "yes or no"}
-        self.kit_json(roles={"judge": says, "scout": says, "coordinator": {"may_spawn": ["judge"]},
+        self.kit_json(roles={"judge": says, "scout": {**says, "kinds": {"far": {"model": "sonnet-5.6"}}}, "coordinator": {"may_spawn": ["judge"]},
                              "designer": {"kinds": {"visuals": {"model": "sonnet-5.6", "his": "2026-01-10"}}}})
         self.assertEqual(self.kit("roles", "gen")[0], 0)
         text = {name: json.loads(data)["text"] for name, data in self.files().items()}
         rows = {line.split("`")[1]: line for line in text["coordinator.json"].partition("## The roles you may start")[2].splitlines() if line.startswith("| `")}
-        self.assertEqual(set(rows), MADE - {"coordinator", "builder", "reviewer"} | {"judge", "scout", "designer-visuals"})
-        for name, want in (("judge", "| a verdict / is asked | yes or no | `subagent` |"), ("scout", "| `kit spawn` |"), ("product", "`Asked:`"),
+        self.assertEqual(set(rows), MADE - {"coordinator", "builder", "reviewer"} | {"judge", "scout", "scout-far", "designer-visuals"})
+        for name, want in (("judge", "| a verdict / is asked | yes or no | `subagent` |"), ("scout", "| `kit spawn`, with a line `Kind: other`"), ("scout-far", "the part of `scout`'s work that is `far`, on sonnet-5.6 | yes or no | `kit spawn` |"), ("product", "`Asked:`"),
                            ("designer", "`Kind: other`"), ("designer-visuals", "the part of `designer`'s work that is `visuals`, on sonnet-5.6"),
                            ("helper", "| a big read with a small answer |")):
             with self.subTest(name=name):
