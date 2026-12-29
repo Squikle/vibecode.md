@@ -571,5 +571,5 @@ def engine():
     """The coding tool of this project, as a module: `engine/<name>.py`."""
     name = settings()["engine"]
     if not re.fullmatch(r"\w+", str(name)) or not (HERE / "engine" / f"{name}.py").is_file():
-        refuse(f"no engine {name!r}", 'set "engine" in .kit/kit.json to a file of engine/', 2)
+        refuse(f"no engine {name!r}", 'set "engine" in .kit/kit.json to a file of engine/, or if nobody meant that change: kit settings back', 2)
     return importlib.import_module(f"engine.{name}")

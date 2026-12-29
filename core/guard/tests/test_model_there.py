@@ -1,6 +1,7 @@
 """`model-there.js`: a table of chats, and what OpenCode would send them to. The coding tool here is a stand-in; that the real
 one asks the hook at every turn, and sends nothing when it throws, is in `core/engine/tests/by_hand.py`."""
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -114,6 +115,45 @@ class ModelThere(unittest.TestCase):
                         on = sorted(x for x, one in table.items() if one.get("model") == "opus-5.6")
                         self.assertGreater(len(on), 1)  # else this proves nothing
                         self.assertEqual((sorted(way[3].split(", ")), way[4]), (on, MINE if own == MAPPED else OPUS), said)
+
+    def test_a_torn_file_stops_every_role_but_the_one_that_brings_it_back(self):
+        """For the coordinator's chats alone the last commit's settings hold meanwhile, and they open no provider that it does not name."""
+        with tempfile.TemporaryDirectory() as folder:
+            project, other = Path(folder).resolve() / "project", Path(folder).resolve() / "other"
+            tmp = project / "inner"  # no name that the guard could know
+            run, kit = Path(tmp, "run.mjs"), Path(tmp, ".kit/kit.json")
+            kit.parent.mkdir(parents=True)
+            run.write_text(RUN, encoding="utf-8")
+            Path(tmp, "kit").mkdir()
+            for part in ("roles", "models"):
+                Path(tmp, f"kit/{part}.json").write_bytes(TABLE.with_name(f"{part}.json").read_bytes())
+            git = lambda *args, at=tmp: subprocess.run(["git", "-C", at, *args], check=True, capture_output=True)
+            git("init", "-q", "-b", "main")
+
+            def said(text, who, got, **env):
+                kit.write_text(text, encoding="utf-8")
+                chat = {"agent": who, "got": got, "chosen": got, "has": [OPUS, MINE, FREE], "files": dict.fromkeys(("coordinator", "builder", "reviewer"), MINE)}
+                done = subprocess.run([NODE, str(run), (GUARD / "model-there.js").as_uri(), tmp, json.dumps(chat)], capture_output=True, text=True, encoding="utf-8", timeout=60,
+                                      env={**os.environ, **env})
+                return done.stdout.strip()
+            self.assertIn(TORN, said("{", "coordinator", MINE))  # nothing is committed yet
+            kit.write_text(json.dumps(MAPPED), encoding="utf-8")
+            git("add", ".kit"), git("commit", "-q", "-m", "a")
+            for text in ("{", ""):
+                for who, got, want in (("coordinator", MINE, "sent"), ("coordinator", FREE, HERE), ("builder", MINE, TORN), ("reviewer", MINE, TORN)):
+                    with self.subTest(text=text, who=who, got=got):
+                        self.assertIn(want, said(text, who, got))
+            self.assertIn("names the provider `openai`", said("{}", "coordinator", MINE))  # a file that can be read counts, whoever wrote it
+            for top, file in ((other, ".kit/kit.json"), (project, "inner/.kit/kit.json")):  # two other repositories, whose settings name one more provider
+                (top / file).parent.mkdir(parents=True, exist_ok=True)
+                (top / file).write_text(json.dumps({"models": {"free": {"id": FREE, "rank": 1}}}), encoding="utf-8")
+                git("init", "-q", "-b", "main", at=top)
+                if top == project:
+                    (tmp / ".git").rename(tmp / "git-away")  # else git takes no file from below another repository; broken from here on
+                git("add", "-f", file, at=top), git("commit", "-q", "-m", "b", at=top)
+                with self.subTest(top=top.name):
+                    env, want = ({"GIT_DIR": str(other / ".git")}, HERE) if top == other else ({}, TORN)
+                    self.assertIn(want, said("{", "coordinator", FREE, **env))
 
     def test_the_names_here_are_the_kits(self):
         known = json.loads(TABLE.with_name("models.json").read_text(encoding="utf-8"))["models"]

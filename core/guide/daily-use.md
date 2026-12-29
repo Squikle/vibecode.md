@@ -77,6 +77,7 @@ In the project's hidden folder, `.vibecode`: every path of the kit on these page
 | `kit menu` | your settings on one screen |
 | `kit waits` | who waits for a used-up limit or a provider that is away, and until when. `kit waits go` asks at once |
 | `kit status` | is the kit itself whole? |
+| `kit settings back` | the project's settings, `.kit/kit.json`, as they were last saved. What stood there is kept. The coordinator runs it by itself when something wrote over them, and tells you |
 | `kit tick once` | gives the clock a push, and says what is wrong with it |
 | `kit tick mode all off` | pause. With `live` it goes on |
 

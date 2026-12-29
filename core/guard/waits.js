@@ -86,7 +86,7 @@ export function reset({ message = "", retryAfterMs, response }, now) {
 const read = (file) => {
   try { return JSON.parse(readFileSync(file, "utf8")) } catch { return null }
 }
-const SLEPT = 60e3 // a look that took this long: the machine slept. A shorter sleep over the reset lets up to 12 chats go at once: no harm
+const SLEPT = 60e3 // a look that took this long: the machine slept, and the places are given anew
 const OVER = 5 * 60e3 // an end this long past, with no new one written: nobody waits there any more, as `branch/steps.py` has it
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
 
@@ -104,13 +104,17 @@ export const plugin = ({ root = rootOf(), minute = 60e3, apart = 5e3, look = 500
         writeFileSync(at(rec.chat), JSON.stringify(rec))
       } catch (x) { console.error(`[waits] ${x?.message ?? x}`) }
     }
-    /** How many chats that still wait met the same wall before this one: they go first, one after the other. */
-    const before = (me) => {
+    /** The records of the other chats that met this provider's wall. */
+    const others = (me) => {
       try {
-        return readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => read(join(dir, f))).filter((r) =>
-          r?.case === "limit" && r.until > Date.now() && r.provider === me.provider && (r.since - me.since || (r.chat < me.chat ? -1 : 1)) < 0 && r.chat !== me.chat).length
-      } catch { return 0 }
+        return readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => read(join(dir, f))).filter((r) => r?.case === "limit" && r.provider === me.provider && r.chat !== me.chat)
+      } catch { return [] }
     }
+    /** How many of them met it before this one and still waited at `then`: they go first, one after the other. Not "still wait now": on a
+     *  full machine an end passes while the others count, and one that slept has the ends of those that did not wake up yet behind it. */
+    const before = (me, then) => others(me).filter((r) => r.until > then && (r.since - me.since || (r.chat < me.chat ? -1 : 1)) < 0).length
+    /** When the next one may go: a machine that stood still has several due at the same moment. */
+    const free = (me) => Math.max(0, ...others(me).filter((r) => r.went && r.until <= Date.now()).map((r) => r.until)) + apart
 
     try { // after a restart, or a new copy of this file: those that waited ask again, and keep since when. A file whose end is long over was left by a turn that ended
       for (const file of readdirSync(dir)) if (file.endsWith(".json") && read(join(dir, file))?.until > Date.now() - OVER) asking.add(file.slice(0, -5))
@@ -138,23 +142,28 @@ export const plugin = ({ root = rootOf(), minute = 60e3, apart = 5e3, look = 500
       drop(go(chat))
       let stopped = false
       ctx.session.wait({ sessionID: chat }).then(() => { stopped = true }, () => {}) // ends when somebody presses Stop
-      const queue = async (from) => {
+      const queue = async (from, then) => {
         note({ ...rec, until: rec.until = from })
         await nap(look) // eight that meet the wall, or wake up, at once have all written their file by now
-        note({ ...rec, until: rec.until += before(rec) * apart })
+        note({ ...rec, until: rec.until += before(rec, then) * apart })
       }
       let seen = now
-      if (ends) await queue(rec.until)
+      if (ends) await queue(rec.until, now)
       while (true) {
-        const gap = Date.now() - seen
+        const last = seen
         seen = Date.now()
-        if (ends && gap > SLEPT && seen > ends) await queue(seen + apart) // slept over the reset: the places count from now
-        if (Date.now() >= rec.until || stopped || existsSync(go(chat))) break
+        if (ends && seen - last > SLEPT && seen > ends) await queue(seen + apart, last) // slept over the reset: the places count from now
+        if (stopped || existsSync(go(chat))) break
+        if (Date.now() >= rec.until) {
+          const next = ends ? free(rec) : 0
+          if (Date.now() >= next) break
+          note({ ...rec, until: rec.until = next })
+        }
         await nap(look)
       }
       drop(go(chat))
       if (stopped) return asking.delete(chat), drop(at(chat))
-      note({ ...rec, until: Date.now() }) // it asks now; stays until there is an answer, or as the reason why it ended
+      note({ ...rec, until: Date.now(), went: true }) // it asks now; stays until there is an answer, or as the reason why it ended
       e.decision = { retry: true, delay: 0 }
     }
     await ctx.session.hook("retry", async (e) => {

@@ -587,6 +587,22 @@ console.log(JSON.stringify(said))"""
         kit.write_text("{", encoding="utf-8")
         self.assertIn("the owner puts .kit/kit.json right", guard_run.judge(self.root, table, [new], kit)[0])
 
+    def test_kit_settings_back_opens_no_other_way_to_throw_work_away(self):
+        """The coordinator's one way back for `.kit/kit.json` is a command of the kit, also when that file cannot be read. git's own ways stay shut, for that file too."""
+        roles, kit = guard_run.table(self.tmp), self.tmp / "kit.json"
+        self.git("commit", "-q", "--allow-empty", "-m", "b")
+        back = "python -I -X utf8 tools/kit/kit.py settings back"
+        shut = ["git restore .kit/kit.json", "git restore --staged --worktree -- .kit/kit.json", "git checkout -- .kit/kit.json", "git checkout HEAD~1 -- .kit/kit.json",
+                "git restore --source HEAD~1 .kit/kit.json", "git restore .", "git restore src/a.js", "git restore .kit", "git reset --hard", f"{back}; git restore .", f"{back} && git checkout -- src/a.js"]
+        for text in ("{}", "{", ""):
+            kit.write_text(text, encoding="utf-8")
+            said = guard_run.judge(self.root, roles, [{"agent": "coordinator", "command": c} for c in (back, *shut)], kit)
+            with self.subTest(text=text):
+                self.assertEqual(said[0], "")
+                self.assertEqual([c for c, why in zip(shut, said[1:], strict=True) if not why.startswith("git-guard: ")], [])
+                self.assertEqual(["the coordinator brings back: `kit settings back`" in x for x in said[1:7]], [True] * 5 + [False])
+        self.assertIn("the coordinator runs `kit settings back`", said[1])  # and why every rule holds
+
     def test_a_table_that_cannot_be_read_closes_every_role(self):
         calls = [("builder", "git restore a"), ("any", "git rm a"), ("any", "git commit --no-verify -m x"), ("any", "git rebase x"),
                  ("reviewer", "git push"), ("any", "rm src/a.js"), ("coordinator", "git commit -am x"), ("any", "git merge lane")]

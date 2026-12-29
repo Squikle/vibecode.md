@@ -17,7 +17,7 @@ from guard_run import GUARD, NODE
 RUN = """import { readFileSync } from "node:fs"
 const [rules, table, plugin, log] = await Promise.all(["outside.mjs", "git_guard.mjs", "outside.js", "refused.mjs"].map((f) => import(process.argv[2] + "/" + f)))
 const { root, roles, kit, calls, starts } = JSON.parse(readFileSync(0, "utf8")), said = [], hooks = {}
-for (const c of calls) said.push(await rules.judge(table.guarded(c.roles ?? roles, kit), { root, kit: c.kit ?? kit, starts }, { agent: "builder", tool: "shell",
+for (const c of calls) said.push(await rules.judge(table.guarded(c.roles ?? roles, c.table ?? kit), { root, kit: c.kit ?? kit, starts }, { agent: "builder", tool: "shell",
   input: { command: c.command, workdir: c.workdir }, ...c, dir: async () => c.dir ?? root, chat: async () => !!c.chat }))
 await plugin.plugin({ root, roles, kit }).setup({ session: { get: async () => ({ parentID: "p", location: { directory: root } }) },
   tool: { hook: async (name, f) => { hooks[name] = f } } })
@@ -363,6 +363,16 @@ MORE = [
     ("publishes", {"agent": "general", "command": "npm publish"}), ("is the coordinator's", {"agent": "", "command": "kit drop x"}),
     # no readable table: nobody is the coordinator, or a reviewer
     ("is the coordinator's", {"agent": "coordinator", "roles": "nowhere.json", "command": "kit drop x"}),
+    # `kit settings back`: the coordinator's alone. With settings that cannot be read too, and nothing else opens then
+    *[(want, {"agent": a, "table": f"<tmp>/{kit}.json", "kit": f"<tmp>/{kit}.json", "command": f"python -I -X utf8 {c}"}) for kit in ("kit", "broken")
+      for want, a in ((PASS, "coordinator"), *[("is the coordinator's", x) for x in ("builder", "reviewer", "product", "general", "")])
+      for c in ("tools/kit/kit.py settings back", "<root>/tools/kit/kit.py settings back")],
+    *[("is the coordinator's", {"agent": "builder", "command": c}) for c in ("kit settings back", "$k='tools/kit/kit.py'; python $k settings back", "git status; kit settings back", "GIT_DIR=x kit settings back",
+                                                                                        "kit settings $(echo back)", "kit settings (echo back)", "kit settings --x back")],
+    (PASS, {"agent": "build", "chat": True, "command": "kit settings back"}),  # the way that is left when the coordinator's provider is gone with the settings
+    ("only looks", {"agent": "vibecode-expert", "command": "kit settings back"}),
+    *[("is the coordinator's", {"agent": "coordinator", "table": "<tmp>/broken.json", "kit": "<tmp>/broken.json", "command": f"kit {c}"}) for c in ("deploy", "settings back; kit drop x", "tick mode all off")],
+    *[("a guard's own file", {"agent": "coordinator", "command": c}) for c in ("git show HEAD:.kit/kit.json > .kit/kit.json", "cp .work/a.json .kit/kit.json")],
     ("writes on GitHub", {"agent": "coordinator", "roles": "nowhere.json", "command": "gh pr close 3"}),
     ("is the reviewer's", {"agent": "reviewer", "roles": "nowhere.json", "command": "kit review x"}),
     ("publishes", {"agent": "build", "chat": True, "roles": "nowhere.json", "command": "npm publish"}),

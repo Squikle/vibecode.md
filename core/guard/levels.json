@@ -30,6 +30,7 @@
     "core/guard/relpath-guard.js",
     "core/guard/relpath.mjs",
     "core/guard/root.mjs",
+    "core/guard/settings_back.py",
     "core/guard/skips.py",
     "core/guard/starts.mjs",
     "core/guard/waits.js",

@@ -18,7 +18,7 @@
 - Before it writes anything it tries git, Python, the coding tool, each role's model and every guard, its `setup` too, and names each file in its way. A file the kit did not write is never replaced; a folder that is a link is refused.
 - **All of it lies in `<project>/.vibecode`,** hidden and a repository of its own. The project gets one line in `.git/info/exclude`, nothing else.
 - `.gitattributes` (LF for each file), `eslint.config.mjs` and `.npmignore` (the project's `eslint .` and `npm pack` pass over the folder) are written once, with the first deploy.
-- First time: one commit on the `main` there, with only the kit's files in it, and `.kit/kit.json` as it lies there: a lane has only what is committed. Later an uncommitted change of that file stops the deploy.
+- First time: one commit on the `main` there, with only the kit's files in it, and `.kit/kit.json` as it lies there: a lane has only what is committed. Later an uncommitted change of that file stops the deploy: commit it, or if nobody meant that change, `kit settings back` in that project.
 - Later: the batch `kit-<version>-<sha7>`; the gate tries it, the tick merges it. A version that comes back gets `-2`.
 - **Cut off or refused half way: run it again.** It compares the disk and `HEAD`, commits what a run left, puts back from `HEAD` what is gone, and goes on with an open batch. One run at a time; a second one exits 3.
 - `--from` a commit that no branch or tag of the kit's own clone holds, or from a folder that is no worktree of it, needs `--words "<theirs>"`, a dry run too: the guards of that copy run at once.

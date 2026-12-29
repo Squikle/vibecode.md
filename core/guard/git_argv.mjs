@@ -678,11 +678,13 @@ function check(whole, sets, opts) {  // why this one call is refused, or ""
     return `\`git remote ${s.pos[0]}\` writes a remote: one aimed at a lane's copy fast-forwards \`main\` to it; fix: the owner asks for it in their own \`build\` chat`
   for (const set of sets) {
     const why = RULES[set]?.(sub, s, raw.slice(i + 1), { ...opts, moved, at })
-    if (why) return set === "push" || why.includes("; fix: ") ? why : `${why}; fix: ${WAY[set]}`
+    const back = set === "discard" && raw.slice(i + 1).some((x) => SETTINGS.test(x)) ? "; `.kit/kit.json` alone the coordinator brings back: `kit settings back`" : ""
+    if (why) return set === "push" || why.includes("; fix: ") ? why : `${why}; fix: ${WAY[set]}${back}`
   }
   return ""
 }
 
+const SETTINGS = /(^|[\\/])\.kit[\\/]+kit\.json$/i
 const WAY = {  // the way past each set, in one line
   lose: "keep the work first (`git stash` and a commit pass), change branch with `git switch <branch>`, drop a merged one " +
     "with `git branch -d`; what is left stays, and you name it in your answer",

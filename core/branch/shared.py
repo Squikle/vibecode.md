@@ -2,6 +2,7 @@
 import contextlib
 import os
 import re
+import subprocess
 import sys
 import stat
 import tempfile
@@ -64,6 +65,15 @@ def told(*args, cwd=None, env=None) -> str:
     done = git(*args, cwd=cwd, env=env)
     if done.returncode:
         common.refuse(f"git {args[0]} in {cwd or common.main_checkout()}: {said(done)}", "see git's message")
+    return done.stdout
+
+
+def blob_bytes(blob: str) -> bytes:
+    """Byte for byte: `common.run` would give it other line ends."""
+    done = subprocess.run(["git", "cat-file", "blob", blob], cwd=common.main_checkout(), stdin=subprocess.DEVNULL, capture_output=True,
+                          timeout=GIT_S, creationflags=common.FLAGS if common.WIN else 0)
+    if done.returncode:
+        common.refuse(f"git cat-file blob {blob[:12]}: {done.stderr.decode('utf-8', 'replace').strip()}", "see git's message")
     return done.stdout
 
 

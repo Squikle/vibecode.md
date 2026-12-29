@@ -541,7 +541,7 @@ function readsOnly(text, cwd, root) {
 const flagged = (args, name) => args.some((v) => v.length > 3 && name.startsWith(v.split("=")[0]))
 // the coordinator's alone, and those that one more role may run; also commands that a later part of the kit brings
 const ALONE = new Set(["backup", "drop", "owner", "deploy", "move", "spawn", "send", "tell", "restart", "gate ship", "ask done", "tick mode", "tick resume", "pulls take",
-  "pulls close", "rounds done", "jobs add", "jobs drop", "command add", "watch quiet", "roles depth", "night"])
+  "pulls close", "rounds done", "jobs add", "jobs drop", "command add", "watch quiet", "roles depth", "night", "settings"])
 const ALSO = { "plan word": ["product"], "plan split": ["architect"], "plan answer": ["architect"], "plan freeze": ["architect"], decide: ["product", "architect"] }
 const FLAGS = [["merge", "", "--unreviewed"], ["merge", "", "--unread"], ["merge", "", "--words"], ["level", "", "--lower"], ["profile", "machine", "--scope"]]
 const SECOND = new Set([...ALONE, ...Object.keys(ALSO), "roles start", "plan checked"].filter((x) => x.includes(" ")))
@@ -555,7 +555,9 @@ function listed(args) {  // the command as the lists above have it, or ""
 
 function kitCommand(args, agent, role) {
   if (!args) return ""
-  const [a, b] = args, me = role.broken ? "" : role.base ?? agent
+  const [a, b] = args, his = listed(args)
+  // no readable table: nobody is the coordinator, but for the one command that makes `.kit/kit.json` readable again
+  const me = role.broken && his !== "settings" ? "" : role.base ?? agent
   const late = String(b).startsWith("-") && args.slice(2).find((w) => SECOND.has(`${a} ${w}`))
   if (late) return gate(`an option before \`${late}\` hides what \`kit ${a}\` does`, `\`kit ${a} ${late} ...\`, the options after it`)
   if (a === "review" && !role.reviews) return gate(`\`kit review\` is the reviewer's`, "`kit ready <id>`: the review starts by itself")
@@ -568,7 +570,7 @@ function kitCommand(args, agent, role) {
   if (a === "gate" && args.includes("take-over") && args.includes("--yes")) return gate("`kit gate take-over --yes` says to which computers this code goes, so no agent runs it",
     "show the owner all that `kit gate take-over` prints. Is it theirs, they say in their own `build` chat: " +
     `run ${process.platform === "win32" ? "python" : "python3"} -I -X utf8 tools/kit/kit.py gate take-over --yes`)
-  const his = listed(args), also = ALSO[his] ?? []
+  const also = ALSO[his] ?? []
   return his && me !== "coordinator" && !also.includes(me) ? gate(`\`kit ${his}\` is the coordinator's${also.length ? `, or for ${also.map((x) => `\`${x}\``).join(", ")}` : ""}`,
     "say in your report what it should do, or `kit ask`") : ""
 }

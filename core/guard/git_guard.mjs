@@ -86,7 +86,7 @@ export function guarded(file, kitFile = "") {
     return { roles, broken: "", own }
   } catch (x) {
     return { roles: {}, own, broken: `${reading} could not be read (${x?.message ?? x}), so every rule holds for every ` +
-      `role; fix: the owner puts ${reading} right` }
+      `role; fix: ${reading === ".kit/kit.json" ? "the coordinator runs `kit settings back`; does that refuse, " : ""}the owner puts ${reading} right` }
   }
 }
 

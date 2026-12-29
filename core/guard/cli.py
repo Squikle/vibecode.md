@@ -1,12 +1,14 @@
-"""`kit level`: which review a batch needs. `kit waits`: who waits for a provider (README.md beside this file)."""
+"""`kit level`: which review a batch needs. `kit settings back`: the settings as last saved. `kit waits`: who waits for a provider (README.md beside this file)."""
 import argparse
 
-from guard import level, waits
+from guard import level, settings_back, waits
 
 
 def main(argv: list[str]) -> int:
     if argv[0] == "waits":
         return waits.main(argv)
+    if argv[0] == "settings":
+        return settings_back.main(argv)
     ap = argparse.ArgumentParser(prog="kit level")
     ap.add_argument("batch")
     way = ap.add_mutually_exclusive_group()

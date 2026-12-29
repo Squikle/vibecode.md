@@ -64,6 +64,7 @@ PARTS = {
     "say": "branch",
     "section": "lookup",
     "send": "branch",
+    "settings": "guard",
     "spawn": "roles",
     "start": "branch",
     "status": "deploy",

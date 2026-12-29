@@ -63,7 +63,7 @@ def _deploy(top, kit, sha, version, files, dry, past, where):
             _after(kit, old, sha, version, where)
         tools_there(top, files)
         if old and ask(top, "diff", "--quiet", "HEAD", "--", ".kit/kit.json") is None:
-            common.refuse(".kit/kit.json has changes that nobody committed, and the kit's lane would not have them", "commit it, then run this again")
+            common.refuse(".kit/kit.json has changes that nobody committed, and the kit's lane would not have them", "commit it, or if nobody meant that change, in that project: kit settings back; then run this again")
         models_there(files, common.settings())
         if old and KIT + "branch/cli.py" not in was:
             common.refuse(f"the kit {old['version']} there has no `kit start`, which a later deploy needs",

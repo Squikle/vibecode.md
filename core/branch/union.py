@@ -4,7 +4,6 @@ Only in the docs of `GROWS`, only at a place where the job added lines and chang
 lines there are of a table or a list. Anything else stays a conflict: its text needs a person."""
 import os
 import re
-import subprocess
 import tempfile
 from pathlib import Path
 
@@ -35,7 +34,7 @@ def settle(tree: str, clash: dict) -> tuple[str, list[str]]:
 
 
 def _both(stages: dict, own: Path) -> bytes | None:
-    texts = {n: _blob(blob) for n, (_, blob) in stages.items()}
+    texts = {n: shared.blob_bytes(blob) for n, (_, blob) in stages.items()}
     if 1 not in texts:  # both made the file, from the same form
         texts[1] = _same(texts[2], texts[3])
     files = [own / f"side-{n}" for n in (2, 1, 3)]
@@ -75,12 +74,3 @@ def _rows(ours: list[str], base: list[str], theirs: list[str]) -> list[str] | No
         elif line.strip() and line not in ours:
             new.append(line)
     return None if old else ours + new
-
-
-def _blob(blob: str) -> bytes:
-    """Byte for byte: `common.run` would give it other line ends."""
-    done = subprocess.run(["git", "cat-file", "blob", blob], cwd=common.main_checkout(), stdin=subprocess.DEVNULL, capture_output=True,
-                          timeout=shared.GIT_S, creationflags=common.FLAGS if common.WIN else 0)
-    if done.returncode:
-        common.refuse(f"git cat-file blob {blob[:12]}: {done.stderr.decode('utf-8', 'replace').strip()}", "see git's message")
-    return done.stdout

@@ -215,7 +215,7 @@ ALLOWED = {
     "core/branch/README.md": 3,  # how long the tests take on each system; what a look at the processes does not see; long paths
     "core/branch/drop.py": 2,  # Windows moves no folder in use: asked first there, elsewhere it just goes
     "core/branch/merge.py": 2,  # Windows' `\` in the names of files; the `%H%n` of git's own format, which only looks like a name of Windows'
-    "core/branch/shared.py": 4,  # a junction on Windows, a link elsewhere; names in any letter case; git's long paths
+    "core/branch/shared.py": 5,  # a junction on Windows, a link elsewhere; names in any letter case; git's long paths; no window on Windows
     "core/branch/start.py": 2,  # a batch's name must be one that Windows can make a folder of
     "core/branch/tests/test_check.py": 2,  # set-up and cases for one system, beside the others'
     "core/branch/tests/test_drop.py": 9,  # set-up and cases for one system, beside the others'
@@ -276,9 +276,9 @@ ALLOWED = {
     "core/guard/relpath.mjs": 6,  # the guard is for a trap of .NET on Windows only
     "core/guard/root.mjs": 1,  # paths and branch names in any letter case, as Windows has them
     "core/guard/tests/test_git_argv.py": 59,  # the commands a guard refuses or lets through, in every shell's words
-    "core/guard/tests/test_git_guard.py": 60,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_git_guard.py": 61,  # the commands a guard refuses or lets through, in every shell's words
     "core/guard/tests/test_level.py": 4,  # the commands a guard refuses or lets through, in every shell's words
-    "core/guard/tests/test_outside.py": 170,  # the commands a guard refuses or lets through, in every shell's words
+    "core/guard/tests/test_outside.py": 171,  # the commands a guard refuses or lets through, in every shell's words
     "core/guard/tests/test_own_lane.py": 10,  # the commands a guard refuses or lets through, in every shell's words
     "core/guard/tests/test_pack_refs.py": 2,  # the commands a guard refuses or lets through, in every shell's words
     "core/guard/tests/test_relpath_guard.py": 13,  # the commands a guard refuses or lets through, in every shell's words
@@ -332,7 +332,6 @@ ALLOWED = {
     "core/app/running.py": 2,  # Windows takes 2 seconds to say that nobody listens
     "core/app/tests/test_app.py": 5,  # set-up for one system, beside the others'; Windows deletes no read-only file
     "core/branch/mend.py": 1,  # PowerShell writes a patch in UTF-16
-    "core/branch/union.py": 1,  # no window on Windows
     "core/deploy/older.py": 3,  # git on Windows empties a linked folder: what to do first; the older kit's names of the systems
     "core/deploy/once.py": 5,  # the timers of Windows are read and switched off by `schtasks`, those of the others beside it
     "core/deploy/tests/test_grown.py": 10,  # bans of a grown project in every shell's words, its timers of Windows, and cases for one system beside the others'
@@ -436,6 +435,7 @@ ALLOWED = {
     "core/tests/test_hidden.py": 1,  # the push line that a refusal prints, run as the owner would paste it
     "core/tests/test_selftest.py": 8,  # below normal priority: asked for and looked at on Windows alone; a name that every program needs there
     "core/watch/tests/test_strangers.py": 3,  # git is found another way there, so that the owner's own `gh` beside it is not
+    "core/guard/tests/test_settings_back.py": 5,  # a linked folder is a junction on Windows, a link elsewhere; a file that another program holds, made in each system's way
 }
 
 

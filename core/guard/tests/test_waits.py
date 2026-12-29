@@ -18,6 +18,7 @@ from guard_run import GUARD, NODE
 LIMIT = "You've hit your 5-hour limit · resets 3:50am (America/Toronto)"
 CLAUDE, QUOTA = {"type": "provider.unknown"}, {"type": "provider.quota"}
 HOUR = 3600e3
+NOON = 1800000000000  # where a made clock begins
 
 
 def window(name):
@@ -242,15 +243,32 @@ FORMS = [
 ]
 
 
-# Chats at the hook, on a clock where a minute is 20 ms. `do`: what a chat meets, one after the other in one turn.
+# Chats at the hook, on a clock where a minute is 20 ms. `do`: what a chat meets, one after the other in one turn. `rare`: these chats are at a
+# second copy of the plug-in, which looks only so often. `stall`: the machine stands still. `made`: a clock that begins there and moves only from one timer to the next.
 RUN = """import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
-const { plugin, kind, reset } = await import(process.argv[2]), root = process.argv[3], { kinds, chats, dir, sleep } = JSON.parse(readFileSync(0, "utf8"))
-const hooks = {}, ends = {}, nap = (ms) => new Promise((r) => setTimeout(r, ms)), files = () => existsSync(dir) ? readdirSync(dir).sort() : []
-await plugin({ root: root === "none" ? "" : root, minute: 20, apart: 150, look: 10 }).setup({ session: {
-  hook: async (name, f) => { hooks[name] = f }, ...(chats.ses_old_opencode ? {} : { wait: ({ sessionID }) => new Promise((r) => { ends[sessionID] = r }) }) } })
+const { plugin, kind, reset } = await import(process.argv[2]), root = process.argv[3], { kinds, chats, dir, sleep, rare, stall, made } = JSON.parse(readFileSync(0, "utf8"))
+const ends = {}, files = () => existsSync(dir) ? readdirSync(dir).sort() : []
+if (made) {
+  let now = made, n = 0
+  const due = [], step = () => { // once all that the last timer set off has run
+    const [next] = due.sort((a, b) => a.at - b.at || a.n - b.n).splice(0, 1)
+    if (next) { now = Math.max(now, next.at); next.f(); setImmediate(step) }
+  }
+  Date.now = () => now
+  globalThis.setTimeout = (f, ms) => { due.push({ f, at: now + ms, n: n++ }) }
+  if (stall) setTimeout(() => { now += stall.ms }, stall.at)
+  setImmediate(step)
+}
+const copy = async (look) => {
+  const hooks = {}
+  await plugin({ root: root === "none" ? "" : root, minute: 20, apart: 150, look }).setup({ session: {
+    hook: async (name, f) => { hooks[name] = f }, ...(chats.ses_old_opencode ? {} : { wait: ({ sessionID }) => new Promise((r) => { ends[sessionID] = r }) }) } })
+  return hooks
+}
+const often = await copy(10), seldom = rare && await copy(rare.look), at = (id) => rare?.chats.includes(id) ? seldom : often
 if (sleep) setTimeout(() => { const real = Date.now; Date.now = () => real() + sleep.ms }, sleep.at) // the machine sleeps: no timer runs, the clock does
 const t0 = Date.now(), out = await Promise.all(Object.entries(chats).map(async ([sessionID, all]) => {
-  const said = []
+  const said = [], hooks = at(sessionID)
   await hooks["experimental.model.resolve"]({ sessionID, kind: "primary" })
   for (const [i, c] of all.entries()) {
     const at = Date.now(), e = { sessionID, attempt: c.attempt ?? i + 2, model: c.none ? undefined : { providerID: c.to ?? "p", id: "m" }, error: c.error, decision: c.own ?? { retry: false } }
@@ -263,9 +281,9 @@ const t0 = Date.now(), out = await Promise.all(Object.entries(chats).map(async (
   return [sessionID, said]
 }))
 const left = files()
-for (const id of Object.keys(chats)) await hooks["experimental.model.resolve"]({ sessionID: id, kind: "title" })
+for (const id of Object.keys(chats)) await at(id)["experimental.model.resolve"]({ sessionID: id, kind: "title" })
 const titled = files()
-for (const id of Object.keys(chats)) await hooks["experimental.model.resolve"]({ sessionID: id, kind: "primary" })
+for (const id of Object.keys(chats)) await at(id)["experimental.model.resolve"]({ sessionID: id, kind: "primary" })
 console.log(JSON.stringify({ kinds: kinds.map(kind), chats: Object.fromEntries(out), left, titled, after: files(),
   reset: [[{ message: "x Resets at 1970-01-02T00:00:00.000Z." }, 1], [{ message: "x Resets at 2100-01-01T00:00:00.000Z." }, 1],
     ...[6e8, 45 * 864e5, 9007199254740991, -1, NaN, "9"].map((retryAfterMs) => [{ retryAfterMs }, 1])].map(([e, now]) => reset(e, now)),
@@ -273,6 +291,7 @@ console.log(JSON.stringify({ kinds: kinds.map(kind), chats: Object.fromEntries(o
 WALL = {"error": {"type": "provider.quota", "message": LIMIT, "retryAfterMs": 300}}
 BUSY = {"type": "provider.internal", "message": "Overloaded", "status": 529}
 OWN = {"retry": True, "delay": 7}
+HANGS = 300  # seconds: eight chats took 37 on a full machine
 
 
 @unittest.skipUnless(NODE, "needs node")
@@ -285,11 +304,18 @@ class Waits(unittest.TestCase):
         (self.root / "run.mjs").write_text(RUN, encoding="utf-8")
         self.dir = self.root / ".work/kit/waits"
 
-    def at(self, chats, kinds=(), says="", root=None, sleep=None):
+    def at(self, chats, kinds=(), says="", root=None, **how):
         done = subprocess.run([NODE, str(self.root / "run.mjs"), (GUARD / "waits.js").as_uri(), root or str(self.root)], input=json.dumps(
-            {"kinds": kinds, "chats": chats, "dir": self.dir.as_posix(), "sleep": sleep}), capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=self.root)
+            {"kinds": kinds, "chats": chats, "dir": self.dir.as_posix(), **how}), capture_output=True, text=True, encoding="utf-8", timeout=HANGS, cwd=self.root)
         self.assertEqual((done.returncode, says in done.stderr, bool(done.stderr)), (0, True, bool(says)), done.stderr)
         return json.loads(done.stdout)
+
+    def one_after_the_other(self, said, start):
+        """No two at once, and none before its own place in the line, which begins at `start`. Late is no fault: that is the machine's."""
+        went = sorted((one["rec"]["until"], chat) for chat, (one,) in said["chats"].items())  # as each wrote it down when it went
+        self.assertEqual([(a, b) for a, b in zip(went, went[1:]) if b[0] - a[0] < 150], [], went)
+        early = {chat: one["at"] - start for chat, (one,) in said["chats"].items() if one["at"] < start + 150 * int(chat[4:]) - 5}
+        self.assertEqual(early, {}, "it took the place of another")
 
     def test_each_fault_is_told_from_the_others(self):
         said = self.at({}, [error for error, _ in KINDS])
@@ -317,19 +343,31 @@ class Waits(unittest.TestCase):
         ends = sorted(one["at"] for (one,) in said["chats"].values())
         self.assertEqual({(one["retry"], one["delay"], one["rec"]["case"]) for (one,) in said["chats"].values()}, {(True, 0, "limit")})
         self.assertTrue(all(at >= 1500 + 150 * i - 5 for i, at in enumerate(ends)), ends)  # none before its turn, however full the machine is
+        self.one_after_the_other(said, 1500)
         self.assertEqual((len(said["left"]), len(said["titled"]), len(said["after"])), (26, 26, 18))  # the next turn's first call clears the record
 
     def test_a_machine_that_slept_over_the_reset_lets_them_go_one_after_the_other_too(self):
-        wall, sleep = {"error": {**WALL["error"], "retryAfterMs": 3000}}, {"at": 1500, "ms": HOUR}
+        wall, sleep = {"error": {**WALL["error"], "retryAfterMs": HOUR / 2}}, {"at": 1500, "ms": HOUR}  # still shut when it falls asleep, however long the machine takes until then
         said = self.at({f"ses_{i}": [wall] for i in range(8)}, sleep=sleep)
         ends = sorted((one["at"], chat) for chat, (one,) in said["chats"].items())
         self.assertTrue(all(one["retry"] for (one,) in said["chats"].values()))
         self.assertTrue(all(at >= sleep["at"] + HOUR + 150 * (i + 1) - 5 for i, (at, _) in enumerate(ends)), ends)
+        self.one_after_the_other(said, sleep["at"] + HOUR + 150)
+
+    def test_a_full_machine_lets_no_two_go_at_once(self):
+        """What a full machine does by chance, made on purpose."""
+        chats = [f"ses_{i}" for i in range(8)]
+        for name, wall, start, how in (
+                ("their ends pass while they count", 3000, 1500 + HOUR + 150, {"sleep": {"at": 1500, "ms": HOUR}, "stall": {"at": 1505, "ms": 400}}),
+                ("half of them wake up late", 3000, 1500 + HOUR + 150, {"sleep": {"at": 1500, "ms": HOUR}, "rare": {"chats": chats[:4], "look": 400}}),
+                ("it stands still while several get due", 1000, 1000, {"stall": {"at": 900, "ms": 600}})):
+            with self.subTest(name):
+                self.one_after_the_other(self.at({x: [{"error": {**WALL["error"], "retryAfterMs": wall}}] for x in chats}, made=NOON, **how), start)
 
     def test_one_chat_at_each_kind(self):
         """What the hook answers, how long it held the turn (at least, below), and what stands in the record."""
         no = {"type": "provider.auth", "message": "signed out"}
-        soon = datetime.datetime.fromtimestamp(time.time() + 60, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        soon = datetime.datetime.fromtimestamp(NOON / 1000 + 60, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         for name, meets, want in (
                 ("a short outage: OpenCode's own gaps, then growing ones", [{"error": BUSY, "own": OWN, "attempt": n} for n in (2, 5, 6, 8)],
                  [(OWN, 0, 40), (OWN, 0, 40), (0, 40, 400), (0, 200, 900)]),
@@ -348,7 +386,7 @@ class Waits(unittest.TestCase):
                 ("signed out", [{"error": no, "own": OWN}], [(None, 0, 40)]),
                 ("unknown", [{"error": {"type": "new"}, "own": OWN}, {"error": {"type": "new"}}], [(OWN, 0, 40), (None, 0, 40)])):
             with self.subTest(name):
-                whole = self.at({"ses_1": meets})
+                whole = self.at({"ses_1": meets}, made=NOON)  # the limits below are of the program, not of a full machine
                 said = whole["chats"]["ses_1"]
                 self.assertNotIn("ses_1.go", whole["left"])
                 for one, (answer, least, most) in zip(said, want, strict=True):

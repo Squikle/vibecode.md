@@ -1412,6 +1412,21 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.7
+
+3.1.0.6 and two things more, in the new kit, `core/`.
+
+- **The coordinator can bring the project's settings back by itself: `kit settings back`.** When something wrote over `.kit/kit.json`, no chat was seen and
+  nothing started until the owner typed a command. Now the coordinator brings back the file as the last commit has it, and tells the owner. What stood there
+  is kept in `.work/kit/settings/`, also a change that nobody had committed yet. It works for this one file and this one commit, for no other role, and
+  every other way to throw away work that is not committed stays refused.
+- **While that file is cut off or empty, the coordinator's chats go on by the settings of the last commit.** Every other role stays stopped, as before.
+- **Not covered:** a whole file written over the settings of a project whose coordinator runs on a provider that only those settings name. Then ask for
+  the command in OpenCode's own `build` chat.
+- **Chats that waited for the same used-up limit go on one after the other, also on a busy computer.** When the computer was full, or had stood still for a
+  moment, several of them could go at the same time and hit the limit's provider together. Now each keeps its place, and none goes less than 5 seconds after
+  another.
+
 ## core v3.1.0.6
 
 3.1.0.5 and one thing more, in the new kit, `core/`.

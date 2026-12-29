@@ -20,6 +20,23 @@ class Hidden(Project):
         common.write(self.top / ".kit/app.json", '{"up": "a stranger\'s command", "url": 1}')  # one that came with the project's files counts for nothing
         self.assertIn("app: not started by the kit yet", self.kit("app", "status"))
 
+    def test_the_settings_come_back_after_a_test_wrote_over_them(self):
+        """12-28: a test wrote its own settings over the project's and staged them, with files that nobody had saved. No chat was seen, and nothing could start."""
+        self.deployed()
+        self.quiet("tick")
+        path, good = self.home / ".kit/kit.json", (self.home / ".kit/kit.json").read_bytes()
+        self.put({".kit/kit.json": json.dumps({"engine": "nowhere", "links": ["web/modules"]})})
+        common.write(self.home / "chat.txt", "nobody saved this\n")
+        self.git("add", ".kit/kit.json", "chat.txt", cwd=self.home)
+        self.assertIn("no engine 'nowhere'", self.kit("waits", code=2))  # it looks for the chats
+        self.assertNotIn("in sync", self.kit("status", code=None))
+        said = self.kit("settings", "back")
+        self.assertEqual(path.read_bytes(), good)
+        self.assertEqual(self.git("status", "--porcelain", "--", ".kit/kit.json", "chat.txt", cwd=self.home), "A  chat.txt")
+        self.assertEqual(common.read(re.search(r"what stood there: (.+)", said)[1])["engine"], "nowhere")
+        self.assertIn("in sync", self.kit("status"))
+        self.assertIn("nobody waits", self.kit("waits"))
+
     def test_a_publish_restarts_the_app_and_names_the_job(self):
         self.deployed()
         up, says = self.starts(), self.top.parent / "says.py"
