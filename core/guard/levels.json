@@ -23,6 +23,7 @@
     "core/guard/nested_rules.mjs",
     "core/guard/outside.js",
     "core/guard/outside.mjs",
+    "core/guard/patched.mjs",
     "core/guard/patient.mjs",
     "core/guard/program.mjs",
     "core/guard/push.mjs",

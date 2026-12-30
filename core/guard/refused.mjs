@@ -5,13 +5,14 @@
 import { createHash } from "node:crypto"
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { patched } from "./patched.mjs"
 import { mainTree } from "./root.mjs"
 
 const MOST = 1_000_000, LAST_MS = 24 * 3600e3, OPEN = 200
 const open = (globalThis[Symbol.for("vibecode.kit.refused")] ??= [])  // the guards are loaded one by one and share this list
 
 const command = (input) => String(input?.command ?? "").replace(/"[^"]*"|'[^']*'/g, " ")
-const target = (input) => input?.path ?? input?.filePath ?? /^\*\*\* \w+ File: (.+)$/m.exec(input?.patchText ?? input?.patch ?? "")?.[1]
+const target = (input) => input?.path ?? input?.filePath ?? patched(input?.patchText ?? input?.patch).files[0]
 
 function what(tool, input) {  // the file, the role that is started, or the command without what stands in quotes
   const said = target(input) ?? (input?.command !== undefined ? command(input) : `${input?.agent ?? input?.model ?? ""}`)

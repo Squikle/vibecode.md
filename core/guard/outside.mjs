@@ -11,6 +11,7 @@ import { behind, called, dim, named, segments } from "./calls.mjs"
 import { forge, FORGES, HIS, strangers } from "./forges.mjs"
 import { base, deleteRefusal, flat, full, given, goes, literals, MAYBE_CD, moved, onDisk, SEP, SHELLS, TAKES_NEXT, words } from "./git_argv.mjs"
 import { inside, lanes, real } from "./lane.mjs"
+import { patched } from "./patched.mjs"
 import { once, patient } from "./patient.mjs"
 import { branchOf, hostOf, mainTree, root as rootOf } from "./root.mjs"
 import { docsFolder } from "./git_guard.mjs"
@@ -709,12 +710,12 @@ function searched(dir, input) {  // null or [why, the way out]: the tool `grep` 
     "name the files by their ending (`*.ts`, `*.{ts,tsx}`), give the folder as `path` (`docs`, not `docs/**`), or leave `include` out"]
 }
 
-const patched = (text) => [...String(text ?? "").matchAll(/^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)\s*$/gm)].map((m) => m[1])
-
 export async function judge(table, at, { tool, agent, input, session, dir, chat }) {
   // "" or why this call is refused. `at`: {root: the checkout this guard runs from, kit: its `.kit/kit.json`, starts: what
   // runs instead of the kit's own code, in a test}; `dir`: the session's folder and `chat`: is this a chat of the owner's own, both async
   if (tool === "opencode_worktree_remove") return gate("this tool removes a worktree past every check", "the coordinator's `kit drop <id>`")
+  if (tool === "cd" && input?.path !== null)  // OpenCode tells no plugin which folder the chat is in from then on; null: its own again
+    return gate("after `cd` a short name is another file than the one the guards check", "the full path, for a shell command its folder as `workdir`; `cd` with `path` null goes back to the chat's own folder")
   const named = !table.broken && Object.hasOwn(table.roles, agent), role = named ? table.roles[agent] : { broken: !!table.broken }
   const own = async () => !!role.chat && !!(await chat())
   const far = role.looks ? farOff(tool, input ?? {}) : ""
@@ -733,12 +734,15 @@ export async function judge(table, at, { tool, agent, input, session, dir, chat 
       return hit ? gate(...hit) : ""
     }
     if (["edit", "write", "multiedit", "patch", "apply_patch"].includes(tool)) {
-      const files = [input.path, input.filePath, ...patched(input.patchText ?? input.patch)].filter(Boolean)
-      for (const f of files) {
+      const patch = patched(input.patchText ?? input.patch)
+      for (const f of [input.path, input.filePath, ...patch.files].filter(Boolean)) {
         const path = resolve(await dir(), given(home(String(f))))  // OpenCode takes `~/` for the home folder, and `/c/` for a drive
         const hit = await patient(() => guardFile(path, at.root, mine))
         if (hit && !(hit.soft && await own())) return hit.why
       }
+      if (/patch$/.test(tool) && (patch.odd || !patch.files.length))
+        return gate(`this patch cannot be read: ${patch.odd ? `\`${patch.odd.slice(0, 80)}\` is no header` : "it names no file"}`, "`*** Begin Patch`, for each file `*** Add File: <path>`, `*** Delete File: <path>` or " +
+          "`*** Update File: <path>` (a new name right below it: `*** Move to: <path>`), at the end `*** End Patch`")
     }
     return ""
   } catch (x) {

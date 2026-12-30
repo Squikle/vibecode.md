@@ -1412,6 +1412,17 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.13
+
+The guards follow OpenCode 2.6.6 more closely, in the new kit, `core/`.
+
+- **A patch is read by OpenCode's own rules,** in one place for the guard and its log. What a changed file itself says of patches is its text and is not
+  taken for a file. A patch that names no file, or has a line that begins as a header and is none, is refused with the right form.
+- **The tool `cd` of OpenCode is refused for every agent.** OpenCode has it only with its experimental switch `machines`. The way past is a full path, or
+  `workdir` for a shell command. `cd` with `path` null, back to the chat's own folder, passes.
+  A chat that used `cd` before this version is still in that folder: let it call `cd` with `path` null once, or begin a new one.
+- **The check before an update of OpenCode names each new tool that an agent could call,** also those behind its switches.
+
 ## core v3.1.0.11
 
 While the coordinator works, only you and a broken `main` get in, in the new kit, `core/`.

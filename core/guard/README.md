@@ -25,6 +25,7 @@
 | `level.py`, `levels.json` | `kit level`: which review a batch needs, from its files |
 | `settings_back.py` | `kit settings back`: `.kit/kit.json` as the last commit has it, after something wrote over it (below) |
 | `program.mjs` | the one place that starts a program: none of them opens a window |
+| `patched.mjs` | which files a patch names, by the rules of OpenCode's own reader (2.6.6) |
 | `patient.mjs` | lets a guard ask git without holding OpenCode's one thread: the reading starts anew once git has answered |
 | `root.mjs` | the checkout, the first tree, its branch, read without git |
 
@@ -106,6 +107,10 @@
 - **`HOME`** counts as set by its bare name in capitals only, or in any case behind `env:`, `setx` or `environ[..]`; `home: 1` in page code is no home folder.
 - **How `outside` finds a program:** `calls.mjs`. `git_argv.mjs` does it another way, so `tests/test_ways.py` holds both to one table of about 400 ways: a new
   way to run a program gets its row there first.
+- **A patch** (the tools `patch` and `apply_patch`): each file it adds, changes, deletes or moves to is judged as one that `edit` or `write` names. `patched.mjs` reads the headers as OpenCode does: blanks around a header
+  or a name do not count, and what a changed file itself says of patches is its text. A patch that names no file, or has a line that begins with `***` and is no header, is refused, as OpenCode refuses it too.
+- **The tool `cd`** (OpenCode has it only with its switch `machines`) is refused for every role: OpenCode tells no plugin which folder the chat is in afterwards, so the guards could not tell which file a short name
+  means. The way past is a full path, or `workdir` for a shell command. `cd` with `path` null, back to the chat's own folder, passes.
 - **The tool `grep`:** the coding tool's own search prints what it finds, so `searched` refuses a known login file or a `.env`, a folder known to hold a login unless
   `include` names files that are none, and an `include` that takes in a `.env` git ignores, spells a login by a pattern (`.cred*`), or has a `[` or a `\`. `places` judges the path as typed,
   as a tool reads it, and each one's real path. The lists from `LOGIN_FILE` to `NAMED` stand in `key-wall.js` too: change both, a test holds them alike.

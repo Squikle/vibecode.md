@@ -1,4 +1,4 @@
-"""`update_check.py` runs it on the next OpenCode; alone, on the installed one: `python -I -X utf8 <this file>`. 3 minutes, no cost.
+"""`update_check.py` runs it on the next OpenCode; alone, on the installed one: `python -I -X utf8 <this file>`. 4 minutes, no cost.
 A second OpenCode with its own home, a model and an MCP server made here; the owner's OpenCode is not touched. Each line
 is one thing `opencode.py` stands on; a red one names what changed. The last lines name the checks it did not come to.
 Exit 1 when one is red or did not run, 2 when it cannot be tried here."""
@@ -28,7 +28,8 @@ MODEL = {"name": "a", "capabilities": {"tools": True, "input": ["text"], "output
 PROVIDER = {"package": "@opencode/ai/providers/openai-compatible", "settings": {"baseURL": f"http://127.0.0.1:{LLM}/v1", "apiKey": "x"}}
 # `free` is what OpenCode takes by itself; the project names only `fake`
 CONFIG = {"model": "free/c", "small_model": "fake/a", "providers": {
-    "fake": {**PROVIDER, "models": {"a": MODEL, "b": MODEL, "d": MODEL}}, "free": {**PROVIDER, "models": {"c": {**MODEL, "name": "c"}}}},
+    "fake": {**PROVIDER, "models": {"a": MODEL, "b": MODEL, "d": MODEL, "gpt-9": MODEL}},  # by that name OpenCode gives a model `patch` in place of `edit` and `write`
+    "free": {**PROVIDER, "models": {"c": {**MODEL, "name": "c"}}}},
     "mcp": {"servers": {"probe": {"type": "local", "command": [sys.executable, "-I", __file__, "mcp"]}}},
     "permissions": [{"action": a, "resource": "*", "effect": "ask"} for a in ("shell", "edit", "read", "subagent")]}
 # `kit words --after <chat>`, which asks the server for its chats as the real one does: while a request of that chat waits for it
@@ -37,6 +38,17 @@ WORDS = "import sys\nsys.path[:0] = [%r]\nfrom engine import opencode\nopencode.
 GUARD = 'export default { id: "%s", setup() {} }\n'
 # What a builder is offered. The last one hangs on `edit`, so only the folders it may remove can be denied.
 WANT = {"read", "edit", "write", "shell", "glob", "grep", "subagent", "webfetch", "opencode_worktree_remove"}
+SWITCHES = "all,todo,codemode_wait,env_secrets,-subagent_join"  # `all` leaves out those that OpenCode wants named; `subagent_join` takes its tool `wait` away
+# What OpenCode 2.6.6 has with SWITCHES on. A name that is new here: does it take a file, a folder or a command, or change what such a name means? Then
+# `guard/outside.mjs` has to judge it first. Not here: what `*_*` in `engine/opencode.py` shuts, so each with a `_` in its name that asks for no other permission.
+# `browser`: all those of OpenCode's desktop app. `execute`: a program that calls tools; `SHUT` there keeps it from every role.
+TOOLS = {"cancel", "cd", "edit", "execute", "glob", "grep", "patch", "question", "read", "shell", "skill", "subagent", "todowrite", "wait", "webfetch", "websearch", "write", "opencode_worktree_remove", "browser"}
+LISTS = """import { writeFileSync } from "node:fs"
+export default { id: "lists", setup: (ctx) => ctx.tool.hook("execute.before", async () => writeFileSync(%s, JSON.stringify((await ctx.tool.list()).map((t) => [t.id, t.options?.permission ?? t.id])))) }
+"""
+PATCHED = """import { patched } from %s
+console.log(JSON.stringify(patched(process.argv[2]).files))
+"""
 ROLES = {"builder": {"may_spawn": ["reader", "expert"], "deny": ["question", "websearch"], "text": "Build it."},
          "reviewer": {"edit": [".work/**"], "text": "Review it."},
          "reader": {"edit": [], "deny": ["question"], "text": "Read it."},
@@ -149,10 +161,10 @@ def one(sid):
     return next((s for s in engine.sessions() if s["id"] == sid), None)
 
 
-def call(role, tool, args, batch=[0]):
+def call(role, tool, args, batch=[0], model="fake/a"):
     """Lets the role call the tool: the state of the call, and OpenCode's words."""
     batch[0] += 1
-    call.sid = sid = engine.start(role, f"call{batch[0]}", f"CALL {tool} {json.dumps(args)}", "k", "fake/a", "high")
+    call.sid = sid = engine.start(role, f"call{batch[0]}", f"CALL {tool} {json.dumps(args)}", "k", model, "high")
 
     def end():
         with engine._db() as db:
@@ -243,7 +255,7 @@ def main(home):
     for name in engine.GUARDS:
         common.write(project / f"tools/kit/guard/{name}.js", GUARD % name)
         common.write(project / f".opencode/plugins/{name}.js", common.read(common.HERE / "deploy/stub.js").replace("GUARD", name))
-    for path in ("guard/model-there.js", "guard/program.mjs", "guard/refused.mjs", "guard/root.mjs", "roles/models.json"):
+    for path in ("guard/model-there.js", "guard/patched.mjs", "guard/program.mjs", "guard/refused.mjs", "guard/root.mjs", "roles/models.json"):
         common.write(project / "tools/kit" / path, common.read(common.HERE / path))
     common.write(project / "tools/kit/roles/roles.json", {"roles": {"coordinator": {"model": "opus-5.6"}, "builder": {"model": "fake"}}})
     common.write(project / ".kit/kit.json", {"models": {"fake": {"id": "fake/a"}}})
@@ -329,15 +341,58 @@ def main(home):
         with engine._db() as db:
             kept = " ".join(r[0] for r in db.execute("select data from session_part where session_id = ? and type = 'tool'", (call.sid,)))
         check("the kit's own guards, a key that a command prints: hidden from the chat", ("it is" in kept, key in kept, "[hidden" in kept), (True, False, True))
+        patches(project)
+        common.write(project / ".opencode/agents/every.md", "---\ndescription: x\nmode: primary\npermissions:\n  - {action: \"*\", resource: \"*\", effect: allow}\n---\nx\n")
+        common.write(project / ".opencode/plugins/lists.js", LISTS % json.dumps(str(home / "tools.json")))
+        common._kill_tree(proc)
+        os.environ["OPENCODE_FLAGS"] = SWITCHES
+        proc = server(home, "--service")
+        tools(home)
         engine._awake = awake
     finally:
         common._kill_tree(proc)
 
 
+def patches(project):
+    """The guard and OpenCode find the same files in a patch, and a guard's own file is refused however its header stands there."""
+    own = "tools/kit/guard/outside.js"
+    script = project / "patched.mjs"
+    common.write(script, PATCHED % json.dumps((common.HERE / "guard/patched.mjs").as_uri()))
+    for name, blank in (("none", ""), ("a space", " "), ("a tab", "\t")):
+        for f in "cud":
+            common.write(project / f"p/{f}.txt", "x\n")
+        text = "\n".join(("*** Begin Patch", f"{blank}*** Add File: {blank}p/a.txt", "+x", f"{blank}*** Delete File: {blank}p/d.txt{blank}", f"{blank}*** Update File: {blank}p/u.txt{blank}",
+                          f"*** Move to: {blank}p/m.txt", "-x", "+y", "+z", f"*** Update File: {blank}p/c.txt", "-x", "+y", "*** End Patch"))  # under an update a header has no blank before it: that is text
+        state, why = call("builder", "patch", {"patchText": text}, model="fake/gpt-9")
+        there = {f.name: common.read(f) for f in (project / "p").iterdir()}
+        named = json.loads(common.run(["node", script, text], 30).stdout or "[]")
+        check(f"a patch, blank before and in its headers: {name}: OpenCode changes the files that the guard reads in it {why[:90]}", (state, there, named),
+              ("completed", {"a.txt": "x\n", "c.txt": "y\n", "m.txt": "y\nz\n"}, ["p/a.txt", "p/d.txt", "p/u.txt", "p/m.txt", "p/c.txt"]))
+        shutil.rmtree(project / "p")
+        was = common.read(project / own)
+        for lines in ((f"{blank}*** Add File: {blank}{own}", "+x"), (f"{blank}*** Delete File: {blank}{own}",), ("*** Update File: a.txt", f"*** Move to: {blank}{own}", "-x", "+y")):
+            state, why = call("builder", "patch", {"patchText": "\n".join(("*** Begin Patch", *lines, "*** End Patch"))}, model="fake/gpt-9")
+            check(f"a patch of a guard's own file, blank: {name}, {lines[-1].strip()[:30]}: {why[:60]}", (state, "a guard's own file" in why, common.read(project / own) == was), ("error", True, True))
+
+
+def tools(home):
+    """With all of OpenCode's switches on: is there a tool that nobody has held against the guards, and does `cd` leave the chat where they look?"""
+    check("the kit's own guards stand with every switch on", until(lambda: engine.guards() == [], 60))
+    for path, want in (("sub", "error"), (None, "completed")):
+        state, why = call("builder", "cd", {"path": path})
+        check(f"cd {path}: {why[:90]}", (state, "after `cd` a short name" in why), (want, want == "error"))
+    seen.clear()
+    call("every", "read", {"path": "a.txt"})
+    offered = {t["function"]["name"] for ask in seen for t in ask.get("tools", [])}  # `execute` stands in no list of OpenCode's, only in what a model is offered
+    asks = {name: name for name in offered} | dict(common.read(home / "tools.json") or [])
+    there = {of if of == "browser" else name for name, of in asks.items() if "_" not in of}
+    check("each tool of OpenCode is known here, see TOOLS", (sorted(there - TOOLS), {"cd", "execute", "patch", "shell", "wait"} <= there), ([], True))
+
+
 def checks(project):
     check("the guards stand", until(lambda: engine.guards() == [], 60))  # 13 s on a loaded machine
     check("the models and their limits", {k: v for k, v in engine.models().items() if k.startswith("fake/")},
-          {f"fake/{x}": {"input": 90000, "real": x, "price": [], "on": True, "efforts": ["high", "default"]} for x in "abd"})
+          {f"fake/{x}": {"input": 90000, "real": x, "price": [], "on": True, "efforts": ["high", "default"]} for x in ("a", "b", "d", "gpt-9")})
     sid = engine.start("builder", "b1", "hello", "k1", "fake/a", "high")
     check("a turn ends", until(lambda: (s := one(sid)) and not s["busy"] and s["idle_since"] and len(
         engine.messages(sid)) == 2))
@@ -392,7 +447,7 @@ def checks(project):
     chat = engine._api("POST", "/api/session", {"agent": "builder", "model": {"providerID": "fake", "id": "d"}, "location": {"directory": str(project)}})["id"]
     first = turn(chat, "its model is still there")[1]
     fake = CONFIG["providers"]["fake"]
-    common.write(project.parent / "config/opencode/opencode.json", {**CONFIG, "providers": {**CONFIG["providers"], "fake": {**fake, "models": {x: MODEL for x in "ab"}}}})
+    common.write(project.parent / "config/opencode/opencode.json", {**CONFIG, "providers": {**CONFIG["providers"], "fake": {**fake, "models": {x: MODEL for x in ("a", "b", "gpt-9")}}}})
     until(lambda: "fake/d" not in (engine.models() or {"fake/d"}), 20)
     said, more = turn(chat, "its model is gone")
     check(f"a chat whose model goes in the middle: OpenCode itself names it, and sends nothing: {said[-70:]}", (bool(first), "Model unavailable: fake/d" in said, more), (True, True, []))

@@ -50,6 +50,29 @@ if call["role"] != "reader": sys.exit(print("a line of git\\ngate: no start; fix
 KIT = {"links": ["node_modules"], "roles": {"builder": {"deny": [{"shell": "python tools/up.py --all", "why": "rule 8"},
                                                                  {"shell": "tools/slow.py", "why": "rule 9"}]}}}
 PASS = ""
+
+
+def patch(*lines, end="\n"):
+    return end.join(("*** Begin Patch", *lines, "*** End Patch"))
+
+
+BLANKS = ("", " ", "\t", "  ", "\u00a0", "\ufeff")  # JavaScript's `trim` takes the last two as well
+HEADERS = (("Add File", "+x"), ("Update File", "@@", "-a", "+b"), ("Delete File",))
+GUARD_PATCHES = (
+    *((f"{x}*** {h}: .kit/kit.json", *rest) for x in BLANKS for h, *rest in HEADERS),
+    *((f"*** {h}: {x}.kit/kit.json{x}", *rest) for x in BLANKS for h, *rest in HEADERS),
+    *(("*** Update File: a.txt", f"*** Move to: {x}.kit/kit.json{x}", "@@", "-a", "+b") for x in BLANKS),
+    ("*** Update File: a.txt", "\t*** Move to: .kit/kit.json", "@@", "-a", "+b"), ("*** Update File: a.txt", "*** End of File", "*** Move to: .kit/kit.json", "@@", "-a", "+b"),
+    ("*** Update File: a.txt", "@@", "-a", "+b", "*** Delete File: .kit/kit.json"), ("*** Delete File: a.txt", " *** Delete File: .kit/kit.json"), ("*** Add File: a.txt", "+x", "\t*** Delete File: .kit/kit.json"),
+    ("*** Add File: .kit/a\u2028b.json", "+x"), ("*** Add File: .kit/a\rb.json", "+x"))  # no end of a line to OpenCode
+HONEST_PATCHES = (
+    *(patch(f"{x}*** {h}: {x}src/a.txt{x}", *rest, end=end) for x in BLANKS for h, *rest in HEADERS for end in ("\n", "\r\n")),
+    patch("*** Update File: a.txt", "*** Move to: src/b.txt", "@@ x", " a", "-b", "+c", "*** End of File"), patch("*** Environment ID: x", "*** Add File: a.txt", "+x"),
+    "cat <<'EOF'\n" + patch("*** Add File: a.txt", "+x") + "\nEOF", "\n " + patch("*** Add File: a.txt", "+x") + " \n",
+    # what a file says of patches is its text and no header
+    patch("*** Add File: docs/patch.md", "+*** Update File: .kit/kit.json", "+ *** Rename File: x"),
+    patch("*** Update File: docs/patch.md", "@@", " *** Update File: .kit/kit.json", "  *** Rename File: x", "-*** Delete File: .kit/kit.json", "+*** Add File: .kit/kit.json"),
+    patch("*** Update File: docs/patch.md", " *** Move to: .kit/kit.json", "+x"))
 # as each later command is called, with words in it that are refused as a command of their own
 LATER = ("map src/a.py", "who start", "grep 'git push --force' src", "test tests/test_a.py", "plan", "lesson 'rm -rf took a lane'",
          "app restart", "walk b1", "design 3", "pictures a.png", "docs check", "vault", "relate b1", "tally --days 3", "pack b1", "preview b1", "say architect 'why git push --force?'")
@@ -574,6 +597,16 @@ MORE = [
     *[("a guard's own file", {"tool": t, "input": i}) for t, i in (
         ("edit", {"path": ".kit/kit.json"}), ("write", {"path": "<root>/tools/kit/new.mjs"}), ("edit", {"filePath": "tools\\kit\\a.mjs"}),
         ("write", {"path": "src/../.kit/x.json"}), ("patch", {"patchText": "*** Begin Patch\n*** Update File: .kit/kit.json\n"}))],
+    # a patch: each header as OpenCode finds it, with whatever blank around it and around its name
+    *[("a guard's own file", {"agent": a, "tool": t, "input": {"patchText": patch(*lines)}}) for a in ("coordinator", "builder", "") for t in ("patch", "apply_patch") for lines in GUARD_PATCHES],
+    *[("says what an agent may do", {"tool": "patch", "input": {"patchText": patch(f"{x}*** {h}: {x}.opencode/agents/builder.md{x}", *rest)}}) for x in BLANKS for h, *rest in HEADERS],
+    *[(PASS, {"tool": "patch", "input": {"patchText": x}}) for x in HONEST_PATCHES],
+    *[("this patch cannot be read", {"agent": a, "chat": a == "build", "tool": "patch", "input": i}) for a in ("builder", "build") for i in (
+        {}, {"patchText": ""}, {"patchText": "x"}, {"patchText": patch()}, '{"patchText": "*** Begin Patch"}', {"patchText": patch("*** Rename File: .kit/kit.json")}, {"patchText": patch("*** Add File: a.txt", "+x", "***  Update File: .kit/kit.json")},
+        {"patchText": patch("*** Add File:")}, {"patchText": patch("*** Update File: a.txt", "*** Move to:", "@@", "-a", "+b")})],
+    # the folder of a chat: only the way back to its own is open
+    *[("`workdir`", {"agent": a, "chat": a == "build", "tool": "cd", "input": i}) for a in ("coordinator", "builder", "build", "general") for i in ({"path": "docs"}, {"path": "~/.aws"}, {"path": "gpu:/work"}, {"path": ""}, {}, '{"path": null}')],
+    (PASS, {"tool": "cd", "input": {"path": None}}),
     *[(PASS, {"tool": t, "input": i}) for t, i in (
         ("edit", {"path": "src/a.txt"}), ("write", {"path": "<lane>/.kit/kit.json"}), ("read", {"path": ".kit/kit.json"}), ("write", {}))],
     (PASS, {"tool": "edit", "input": {"path": ".kit/kit.json"}, "dir": "<lane>"}),
