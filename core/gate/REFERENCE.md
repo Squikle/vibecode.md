@@ -94,17 +94,22 @@ kit gate hosts                   # each other machine reached, or its refusal an
   right after its own first pass in its line, not after every part's. The base check and the cap's whole rerun stay
   after all parts. With no remote part: one line, the same order, logs and verdict as one loop. Why (the source
   project): every rerun waited for the second machine's browser suite, 21-25 min of wall time per whole gate.
-- **Reuse** (`gate_cache.py`): a part that ran whole and `GREEN` on this machine under 12 h ago, on the same
+- **Reuse** (`gate_cache.py`): a part that ran whole and `GREEN` under 12 h ago, on the same machine and the same
   inputs (the blob ids of the sha's tracked files matching its `inputs`, else its `paths`), with the same
   `core/gate` code, the sha's compose file, config, plan options and planned part (never `.kit/`'s known reds), does not run again, a push in between or not: the line shows `unit 3593/0 (reused 3c5a6ad0 41m)`. A
   docs-only commit after a green gate reruns nothing whose `inputs` it misses. A file counts with its mode. A file that
   is no part's (in no part's `inputs`, nor in `docs_only`) counts for every part, here and in the carry: a change of it
-  reruns them all. A part that ends red drops what was stored for the same inputs. **A red ends only by its own
+  reruns them all. A part that ends red drops what was stored for the same inputs on its machine. **A red ends only by its own
   part** (`core.reds`): see the next point. Stored: only a part that ran whole
-  and green; never one with a red, an error, a wait, BUSY, a stop cap, old reds, a remote run or a reuse, so the
+  and green; never one with a red, an error, a wait, BUSY, a stop cap, old reds or a reuse, so the
   cache never holds a judgement. An `--only` run may reuse a whole run's part, never the other way. One file a key
   in `.work/ci/cache/`, written whole (temp file, rename), swept after 24 h; a cache fault is a miss.
   `--fresh`: reads nothing, drops what is stored for its parts, stores what runs; `"cache": false`: off.
+  - **A part of a `host`** is reused only while that host is the same: its entry in `hosts`, and the name, system, release and
+    processor it says of itself (`uname -srmn`), asked once a gate. It does not say: its parts run and are not stored; one line
+    says so. An old `remote` part is never reused: nothing asks which machine that is.
+  - **A part whose result hangs on more than the files** says `"cache": false` itself: it is never reused and never carried,
+    the others are. Such is one that reads a commit's message or mail, the clock or the network: two commits of the same files differ in these.
 - **Open reds** (`.work/ci/<sha8>.red`, which only grows): each run of a commit, an `--only` run of one file too, writes a
   line per part that was red or broke, with its red files. The red stays open until a later run of the same commit ran
   that part, with those files in it, and it passed (known reds do not count, as in the verdict). A split part is one
@@ -283,6 +288,7 @@ A new project starts from `kit deploy`'s; its first batch fills a `cmd` left emp
 | `name`, `cmd` | the part and its shell command, run in the sha's export: the commit's whole tree, whatever a sparse checkout or `git replace` shows, in a detached worktree under `.work/ci/src/`. At the end only that worktree is cleared up, by its name |
 | `paths` | globs (fnmatch, `*` crosses folders) of changed files that make it run; `["*"]` = always |
 | `inputs` | globs of the tracked files its result depends on, for reuse (above); unset: its `paths` |
+| `cache` | `false`: never reused, never carried (Reuse, above): it runs in each gate that plans it. Any value but `true` counts as `false` |
 | `junit` | glob of the JUnit XML it writes (relative to the export). Without it the part is one test: exit 0 or red; never list such a part in `known-reds.json`: its one red would hide every later one (fix it, or give it a `junit`) |
 | `no_tests` | `true`: this part may end with no test run. Without it a `junit` part whose report shows no test passed or failed is `ERROR`, and so is a part of another machine that names no `junit`. With it such a part's exit 0 counts once its log has the line that only a shell which ran the command writes |
 | `rerun` | the command for one red alone: `{id}`, `{name}`, `{classname}`, `{file}` from the report; the base check and the count of green runs alone read its `junit` report, so it writes one |
@@ -373,7 +379,7 @@ what stands above the sha is not pushed, and `HEAD` is not looked at (but for a 
   that brings a new folder of documents is gated once with `--all`; in a project without tests, a part has it in its `paths`.
 - **A kit in the project's own files is as any other file there.** The kit lies in the hidden folder, whose jobs have a gate of their own
   (`gate/own.py`).
-- A host's part is a remote part: no stop cap, no base check, no reuse, no CPU slot here.
+- A host's part is a remote part: no stop cap, no base check, no CPU slot here. It is reused as one of this machine is (Reuse, above).
 - An old single `remote` reads as a host for `kit gate hosts` (its `repo` is the folder); its parts keep the push and
   worktree above.
 

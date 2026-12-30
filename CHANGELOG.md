@@ -1412,6 +1412,17 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.14
+
+A test run after a merge skips what was just tested on the same files, on a second machine too, in the new kit, `core/`.
+
+- **A part that passed on another computer is reused,** as one that passed here has been: under 12 hours old, on the same files, with the same settings and gate code. Only
+  while that computer says the same name, system, release and processor of itself; one that does not say runs its parts again. A part that was red is never reused.
+- **One part can say that it always runs:** `"cache": false` on the part in `.kit/ci.json`. It is for a part that reads more than the files, such as a commit's message or
+  mail address. Until now only the reuse of all parts could be switched off.
+- **What it costs:** one short question to each other computer in a run. A test that fails only now and then is run less often, so it can show up later.
+- **An old `remote` part** (without `host`) runs each time, as before.
+
 ## core v3.1.0.13
 
 The guards follow OpenCode 2.6.6 more closely, in the new kit, `core/`.

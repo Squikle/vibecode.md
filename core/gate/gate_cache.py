@@ -3,15 +3,17 @@ same gate code, config, options and planned part, under `MAX_AGE_S` ago, does no
 again; the gate shows it `reused <sha8> <age>`. A green part holds no red, so the cache never holds a judgement.
 
 The key: the context (the hash of the running `core/gate`, not of `.kit/`: a new known red changes a judgement, never
-a run; the docker compose file, the whole config, the plan's options, the planned part without its cap and its order, `only` or `full`),
+a run; the docker compose file, the whole config, the plan's options, the planned part without its cap and its order, `only` or `full`,
+for a `host`'s part what that machine says of itself now: `hosts.system`),
 then the hash of the part's inputs at the sha (each tracked file matching its `inputs` globs, else its `paths`, and each
 one that is no part's: `core.strays`; by its mode and blob id): `.work/ci/cache/<context>-<inputs>.json`, one file per key, written to a temp file and renamed. Stored: a
-part that ran whole and GREEN on this machine; never one with a red, an error, a wait, BUSY, a stop, a cap (`capped`),
+part that ran whole and GREEN, here or on a `host`; never an old `remote`'s (nothing says which machine ran it), one that
+says `"cache": false` itself (its result hangs on more than the files, such as a commit's message), one with a red, an error, a wait, BUSY, a stop, a cap (`capped`),
 old reds, a carry or a reuse. An `--only` run may reuse a full run's part, never the other way. Config `"cache":
 false`: off; `kit gate run --fresh`: reads nothing, drops what is stored for its parts, stores what runs. A
-part that ends not green, in an `--only` run of one file too, drops every entry with its inputs, and `note` writes it down
+part that ends not green, in an `--only` run of one file too, drops every entry with its inputs on its machine, and `note` writes it down
 for its commit: no later gate takes an older green for a newer red, here or in the carry. A cache fault is a miss, never the gate's
-error. The carry (below) lives here too. Imports `gate_core` and `gate_history`."""
+error. The carry (below) lives here too. Imports `gate_core`, `gate_history`, `hosts` and `lock`."""
 import hashlib
 import json
 import os
@@ -20,6 +22,8 @@ from pathlib import Path
 
 import gate_core as core
 import gate_history
+import hosts
+from lock import say
 
 VERSION = 1
 MAX_AGE_S = 12 * 3600  # reuse a part under 12 h old
@@ -80,17 +84,25 @@ def alike(one: str, two: str, config: dict) -> bool:
     return trees.returncode == 0 and len(set(trees.stdout.split())) == 1
 
 
-def key_of(ctx: dict, config: dict, plan: dict, part: dict, mode: str) -> str:
-    """The context half of a part's key (its inputs' hash is the other half, in the file name)."""
+def may_keep(part: dict) -> bool:
+    """Whether the part's result hangs on nothing but what the key holds: a `"cache"` of its own that is not `true` says no."""
+    return part.get("cache", True) is True
+
+
+def key_of(ctx: dict, config: dict, plan: dict, part: dict, mode: str, system: str = "") -> str:
+    """The context half of a part's key (its inputs' hash is the other half, in the file name). A share's `runs` are the
+    files it has, no order. `system`: of the host it runs on."""
+    volatile = set(VOLATILE) - ({"runs"} if part.get("of") else set())
     data = {"v": VERSION, "code": ctx["code"], "compose": ctx["compose"], "mode": mode,
             "config": {k: v for k, v in config.items() if not k.startswith("_") and k not in ("cache", "parts")},
-            "options": plan.get("options", {}), "part": {k: v for k, v in part.items() if k not in VOLATILE}}
+            "options": plan.get("options", {}), "part": {k: v for k, v in part.items() if k not in volatile},
+            **({"system": system} if system else {})}
     return hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
 def green(part: dict) -> bool:
-    """A part that ran whole and GREEN: a count, none of `NOT_GREEN`, on this machine."""
-    return "passed" in part and not any(part.get(k) for k in NOT_GREEN) and part.get("where") != "remote"
+    """A part that ran whole and GREEN: a count, none of `NOT_GREEN`."""
+    return "passed" in part and not any(part.get(k) for k in NOT_GREEN)
 
 
 def read(path: Path) -> dict | None:
@@ -136,6 +148,8 @@ class Cache:
 
     def __init__(self, config: dict, plan: dict):
         self.config, self.plan, self.hits, self.keys, self.carry_keys, self.inputs = config, plan, {}, {}, {}, {}
+        self.systems = {}  # what each host says of itself, asked once
+        self.host = {p["name"]: p.get("host") or "" for p in plan.get("parts") or []}
         self.mode = "only" if plan.get("mode") == "only" else "full"
         self.folder = core.out_dir(config) / "cache"
         if config.get("cache") is False or not plan.get("parts"):
@@ -149,21 +163,28 @@ class Cache:
         except (Exception, SystemExit):  # noqa: BLE001 - no listing: nothing reused, nothing stored
             return
         for part in plan["parts"]:
-            if part.get("remote"):
+            if part.get("remote") and not part.get("host"):
                 continue
             inputs = self.inputs[part["name"]] = inputs_hash(self.ctx["files"], inputs_of(part), also)
-            self.carry_keys[part["name"]] = key_of(self.ctx, config, plan, part, self.mode)
+            if config.get("cache") == "fresh":
+                self.drop(part["name"])  # now, not at its end: this run may be killed
+            if not may_keep(part):
+                continue
+            system = self.system(part["host"]) if part.get("host") else ""
+            if part.get("host") and not system:
+                continue
+            self.carry_keys[part["name"]] = key_of(self.ctx, config, plan, part, self.mode, system)
             self.keys[part["name"]] = f"{self.carry_keys[part['name']]}-{inputs}"
             looks = [self.keys[part["name"]]]
             if self.mode == "only":
-                looks.append(f"{key_of(self.ctx, config, plan, part, 'full')}-{inputs}")
+                looks.append(f"{key_of(self.ctx, config, plan, part, 'full', system)}-{inputs}")
             if config.get("cache") == "fresh":
-                self.drop(part["name"])  # now, not at its end: this run may be killed
                 continue
-            of = [e for e in reds if e["part"] in (None, part["name"])]  # no split part here: its shares are remote
+            named = (None, part.get("of") or part["name"])  # a share's red is noted under its part's name
+            of = [e for e in reds if e["part"] in named]
             if any(e["open"] for e in of):
                 continue
-            under = [e for e in plan.get("below") or [] if e["part"] in (None, part["name"])]
+            under = [e for e in plan.get("below") or [] if e["part"] in named]
             if hit := self.find(looks, max([e["at"] for e in [*of, *under]], default=0), bool(under)):
                 self.hits[part["name"]] = hit
             elif "carry_whole" in part:
@@ -171,6 +192,14 @@ class Cache:
                 self.hits[part["name"]] = {**part["carry_whole"], "name": part["name"], "failed": 0, "reds": [],
                                            "carried": c, "carried_files": part["carried_files"],
                                            "reused": f"carried {c['from']}, {c['files']} files"}
+
+    def system(self, host: str) -> str:
+        """`hosts.system`, asked once a gate; what it does not say is said here, since each of its parts then runs."""
+        if host not in self.systems:
+            self.systems[host] = hosts.system(hosts.named(self.config, host))
+            if not self.systems[host]:
+                say(f"no reuse on {host}: it did not say which machine and system it is (`kit gate hosts` shows why)")
+        return self.systems[host]
 
     def mark(self, parts: list[dict]) -> None:
         """Each part's `carry` key (a later head carries from it), and a run part's carry and pick from its plan."""
@@ -185,8 +214,12 @@ class Cache:
                 part["picked"] = spec["picked"]  # it ran these files only: never stored, carried only from
 
     def drop(self, name: str) -> None:
-        """Every entry with the part's inputs, whatever run stored it: a run of one file has a key of its own."""
+        """Every entry with the part's inputs on its machine, whatever run stored it: a run of one file has a key of its
+        own. An entry that names no `host` is of this machine; one that cannot be read goes too."""
         for path in self.folder.glob(f"*-{self.inputs[name]}.json") if name in self.inputs else []:
+            entry = read(path)
+            if isinstance(entry, dict) and entry.get("host", "") != self.host[name]:
+                continue
             try:
                 path.unlink(missing_ok=True)
             except OSError:
@@ -212,9 +245,10 @@ class Cache:
             key = self.keys.get(part.get("name"))
             if any(part.get(k) for k in ("reds", "failed", "error")):
                 self.drop(part.get("name"))
-            if key and green(part) and part.get("name") not in self.hits:
+            if (key and green(part) and part.get("name") not in self.hits
+                    and (part.get("where") == "remote") == bool(self.host[part["name"]])):
                 entry = {"v": VERSION, "sha": self.ctx["sha"], "at": self.ctx["now"],
-                         "part": part}
+                         "host": self.host[part["name"]], "part": part}
                 try:
                     if put(self.folder / f"{key}.json", entry):
                         kept.append(part["name"])
@@ -306,8 +340,8 @@ CARRY_OFF = ("error", "errors", "waited", "busy", "stopped", "capped", "wide", "
 
 
 def carries(part: dict) -> bool:
-    """A part that runs a list of its test files: `files_cmd`, `match` and `junit`, on this machine."""
-    return bool(part.get("files_cmd") and part.get("match") and part.get("junit")) and not part.get("remote")
+    """A part that runs a list of its test files: `files_cmd`, `match` and `junit`, on this machine, and may be kept."""
+    return bool(part.get("files_cmd") and part.get("match") and part.get("junit")) and not part.get("remote") and may_keep(part)
 
 
 def sources(results: list[dict], name: str, key: str, sha: str, cwd, now: float) -> list[tuple[dict, dict]]:

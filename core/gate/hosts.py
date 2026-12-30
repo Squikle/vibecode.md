@@ -29,7 +29,7 @@ WHERE = "the owner, or their `build` chat when they ask there, adds it to `hosts
 
 # The gate's side on a host, sent as `sh -c` with each call: nothing is installed there. Any POSIX sh with tar, find
 # and df (Linux, macOS, the BSDs). Every run lives in <folder>/runs/<run>; nothing else of the host's is touched.
-#   look  <folder>                one line per fact: os=, free_kb=, missing= (a tool the gate needs)
+#   look  <folder>                one line per fact: os=, system=, free_kb=, missing= (a tool the gate needs)
 #   begin <folder> <run>          the sha's tree, a tar on stdin, into <folder>/runs/<run>; runs over a day old go first
 #   fetch <folder> <run> <glob>   a tar of the run's files matching <glob> (its JUnit) on stdout
 #   clean <folder> <run>          the run's folder removed
@@ -48,6 +48,7 @@ case $verb in
   look)
     mkdir -p "$folder"
     echo "os=$(uname -s)"
+    echo "system=$(uname -srmn)"
     echo "free_kb=$(df -Pk "$folder" | awk 'NR == 2 { print $4 }')"
     for tool in tar find df; do
       command -v "$tool" >/dev/null 2>&1 || echo "missing=$tool"
@@ -125,7 +126,7 @@ def has(part: dict, config: dict) -> bool:
 
 def resolve(parts: list[dict], config: dict, skipped: list[dict]) -> None:
     """The plan's parts with a `host`: off with `--no-remote` (a `skipped` line), else marked `remote` so every rule
-    of a remote part holds (no stop cap, no base check, no reuse); a host the config lacks refuses the plan."""
+    of a remote part holds (no stop cap, no base check); a host the config lacks refuses the plan."""
     for p in [p for p in parts if p.get("host")]:
         if config.get("no_remote"):
             parts.remove(p)
@@ -239,12 +240,23 @@ def clean(host: dict, sha: str, part: dict) -> None:
         pass
 
 
+def system(host: dict) -> str:
+    """The host's own name, system, release and processor, as it says them now: an entry in `hosts` may lead to another
+    machine since yesterday. "" when it does not say."""
+    try:
+        got = subprocess.run(ssh(host, "look"), capture_output=True, text=True, errors="replace", timeout=LOOK_S)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    said = [line.partition("=")[2].strip() for line in got.stdout.splitlines() if line.startswith("system=")]
+    return said[0] if said and got.returncode == 0 else ""
+
+
 def look(host: dict, run=subprocess.run) -> str:
     """`HOST <name> ok ...` when the host answers with what the gate needs and the `os` its entry says, else its
     refusal with the fix."""
     head = f"HOST {host['name']} {host['ssh']}:{host['folder']}"
     try:
-        got = run(ssh(host, "look"), capture_output=True, text=True, timeout=LOOK_S)
+        got = run(ssh(host, "look"), capture_output=True, text=True, errors="replace", timeout=LOOK_S)
     except subprocess.TimeoutExpired:
         return f"{head} UNREACHABLE: no answer in {LOOK_S} s; fix: {FIX.format(ssh=host['ssh'])}"
     if got.returncode != 0:

@@ -6,10 +6,12 @@ import shutil
 import sys
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from reds import RUN
 from test_gate import Base, Repo, core, gate, gate_reds
+from test_hosts import SH, hosts
 import gate_history  # noqa: E402
 
 gate_history = sys.modules["gate_history"]
@@ -184,6 +186,13 @@ class Carry(Base):
                 plan = gate.build_plan(config, sha, "main", picked, only)
                 self.assertEqual("carried" in plan["parts"][0], want)
 
+    def test_a_part_that_is_never_kept_carries_nothing(self):
+        self.part["cache"] = False
+        self.gate(self.repo.commit("red", {"tests/t_b.py": "bad"}))
+        plan, result = self.gate(self.repo.commit("fix", {"tests/t_b.py": "fixed"}))
+        self.assertEqual(("carried" in plan["parts"][0], result["verdict"], self.ran()[-1]),
+                         (False, "GREEN", "tests/t_a.py tests/t_b.py"))
+
 
 class Reuse(Base):
     def setUp(self):
@@ -234,6 +243,23 @@ class Reuse(Base):
                                  (runs, reused, "GREEN"))
                 if reused:
                     self.assertIn(f"| unit 1/0 ({reused}) |", result["line"])
+
+    def test_a_part_that_reads_the_commit_runs_each_time(self):
+        """Its result hangs on more than the files, so it says `"cache": false`: a later commit of the very same files has a
+        private mail. The part beside it is reused."""
+        mail = {**self.part, "name": "mail", "cmd": f'"{sys.executable}" -I mail.py', "junit": ""}
+        first = self.repo.commit("mail", {"mail.py": "import subprocess, sys\nsaid = subprocess.run(['git', 'log', '-1', "
+                                          "'--format=%ae'], capture_output=True, text=True).stdout\nsys.exit('private' in said)\n"})
+        self.repo.git("-c", "user.email=me@private.example", "commit", "-q", "--allow-empty", "-m", "the same files")
+        private = self.repo.git("rev-parse", "HEAD")
+        for said in (False, "false", None):
+            with self.subTest(cache=said):
+                config = {**self.config, "parts": [self.part, {**mail, "cache": said}]}
+                self.assertEqual(self.gate(first, config)["verdict"], "GREEN")
+                unit, own = (result := self.gate(private, config))["parts"]
+                self.assertEqual((unit.get("reused"), own.get("reused"), result["verdict"]),
+                                 (f"reused {first[:8]} 0m", None, "NEW-RED"))
+                (core.out_dir(config) / f"{private[:8]}.red").unlink()
 
     def test_a_newer_red_ends_the_reuse_of_an_older_green(self):
         sha, red = self.repo.git("rev-parse", "HEAD"), self.main / "red.txt"
@@ -319,6 +345,103 @@ class Reuse(Base):
             with self.subTest(name):
                 (root / name).write_text(change)
                 self.assertEqual(gate_cache.code_hash(root) == before, same)
+
+
+@unittest.skipIf(not SH, "no POSIX sh on this machine (the host side, `hosts.HOST`, is sh)")
+class Elsewhere(Base):
+    """A part of another machine, `box`: a local `sh -c` in place of ssh. `ran.txt` has a sign for each of its runs."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = Repo(self.main)
+        self.sha = self.repo.commit("root", {"unit.py": UNIT, "src/a.py": "1"})
+        self.box = (self.main.parent / f"{self.main.name}-box").as_posix()
+        if " " in self.box:
+            self.skipTest(f"a host folder takes no space: {self.box}")
+        self.addCleanup(shutil.rmtree, self.box, True)
+        run = f'"{Path(sys.executable).as_posix()}" -I unit.py "{self.main.as_posix()}"'
+        self.far = {"name": "far", "host": "box", "remote": True, "cmd": run, "paths": ["*"], "junit": ".work/junit/u.xml", "timeout": 5}
+        self.config = {**self.config, "name": "dev", "parts": [self.far], "remote": None, "stop_reds": 0,
+                       "hosts": [{"name": "box", "ssh": "box", "folder": self.box, "os": "?"}]}
+        for at, name, new in ((gate_reds, "load_known", lambda: []), (hosts, "carrier", lambda host: [SH, "-c"])):
+            hook = mock.patch.object(at, name, new)
+            hook.start(), self.addCleanup(hook.stop)
+
+    def plan(self, sha: str, config: dict) -> dict:
+        return {"sha": sha, "base": "", "since": "", "mode": "auto", "files": 1, "why": {}, "skipped": [], "options": {},
+                "parts": [dict(p) for p in config["parts"]], "own": core.reds(core.out_dir(config) / f"{sha[:8]}.red")}
+
+    def gate(self, sha: str = "", config: dict | None = None) -> tuple[str, str | None, int]:
+        """The verdict, what the part of `box` says of its reuse, and how many times it ran."""
+        config = config or self.config
+        result, before = gate.do_run(config, self.plan(sha or self.sha, config), False), getattr(self, "count", 0)
+        self.count = len((self.main / "ran.txt").read_text())
+        return result["verdict"], next(p for p in result["parts"] if p["name"] == "far").get("reused"), self.count - before
+
+    def test_a_green_part_of_another_machine_is_reused_on_that_machine_only(self):
+        ran, reused = ("GREEN", None, 1), ("GREEN", f"reused {self.sha[:8]} 0m", 0)
+        self.assertEqual(self.gate(), ran)
+        same = self.repo.commit("the very same files")
+        self.assertEqual(self.gate(same), reused)
+        with mock.patch.object(hosts, "system", lambda host: "Darwin box 25.1.0 arm64"):
+            self.assertEqual(self.gate(same), ran)  # the name leads to another machine or system now
+        moved = {**self.config, "hosts": [{**self.config["hosts"][0], "ssh": "other"}]}
+        self.assertEqual(self.gate(same, moved), ran)
+        with mock.patch.object(hosts, "system", lambda host: ""):
+            self.assertEqual([self.gate(same), self.gate(same)], [ran, ran])  # it does not say who it is: nothing is known
+        never = {**self.config, "parts": [{**self.far, "cache": False}]}
+        self.assertEqual([self.gate(same, never), self.gate(same, never)], [ran, ran])
+        self.assertEqual(self.gate(self.repo.commit("src", {"src/a.py": "2"})), ran)
+
+    def test_a_host_that_answers_oddly_breaks_no_gate(self):
+        """What the host itself prints when it is asked who it is, its login text too: a gate runs on, reused or not."""
+        ran = ("GREEN", None, 1)
+        for name, asked, second in (("a line that is no UTF-8", r"printf 'Acc\350s\n'; printf 'Acc\350s\n' >&2", "reused"),
+                                    ("an exit that is not 0", 'eval "$0"; exit 1', None)):
+            with self.subTest(name), mock.patch.object(hosts, "carrier", lambda host: [
+                    SH, "-c", f'case $0 in *"gate-host look "*) {asked};; esac; eval "$0"']):
+                shutil.rmtree(core.out_dir(self.config) / "cache", True)
+                self.assertEqual(self.gate(), ran)
+                verdict, reused, _ = self.gate()
+                self.assertEqual((verdict, reused and reused.split()[0]), ("GREEN", second))
+                self.assertEqual(" ok " in hosts.look(hosts.named(self.config, "box")), second is not None)
+        with self.subTest("no answer in time"), mock.patch.object(hosts, "LOOK_S", 0.2), \
+                mock.patch.object(hosts, "carrier", lambda host: [SH, "-c", "exec sleep 2"]):
+            self.assertEqual(hosts.system(self.config["hosts"][0]), "")
+
+    def test_a_red_there_is_never_reused_and_ends_the_older_green(self):
+        red, same = self.main / "red.txt", self.repo.commit("the very same files")
+        self.gate()
+        red.touch()
+        self.assertEqual(self.gate(config={**self.config, "cache": "fresh"}), ("NEW-RED", None, 1))
+        self.assertEqual(self.gate(), ("NEW-RED", None, 1))
+        red.unlink()
+        self.assertEqual(self.gate(same), ("GREEN", None, 1))  # not the green before the red
+
+    def test_a_red_there_leaves_what_passed_here(self):
+        here = {**self.far, "name": "here", "cmd": "exit 0", "junit": ""}
+        del here["host"], here["remote"]
+        config = {**self.config, "parts": [here, self.far]}
+        (self.main / "red.txt").touch()
+        self.assertEqual(self.gate(config=config)[0], "NEW-RED")
+        self.assertEqual(list(gate_cache.Cache(config, self.plan(self.sha, config)).hits), ["here"])
+
+    def test_a_share_of_a_split_part(self):
+        """The green of a share is of its own files, and a red is noted under the part's name."""
+        share = {**self.far, "of": "unit", "share": "1 of 2", "runs": [["a"]]}
+        plan = self.plan(self.sha, {**self.config, "parts": [share]})
+        gate_cache.Cache(self.config, plan).keep([{"name": "far", "passed": 1, "failed": 0, "where": "remote"}])
+        red = {"part": "unit", "at": time.time() + 1, "open": False, "files": None, "sha": self.sha, "old": False}
+        for name, change, below, hit in (("the same files", {}, [], True), ("other files", {"runs": [["b"]]}, [], False),
+                                         ("a red since, in a commit below", {}, [red], False)):
+            with self.subTest(name):
+                asked = {**plan, "parts": [{**share, **change}], "below": below}
+                self.assertEqual("far" in gate_cache.Cache(self.config, asked).hits, hit)
+
+    def test_the_older_way_to_another_machine_is_never_reused(self):
+        old = {k: v for k, v in self.far.items() if k != "host"}
+        cache = gate_cache.Cache(self.config, self.plan(self.sha, {**self.config, "parts": [old]}))
+        self.assertEqual(cache.keep([{"name": "far", "passed": 1, "failed": 0, "where": "remote"}]), [])
 
 
 if __name__ == "__main__":

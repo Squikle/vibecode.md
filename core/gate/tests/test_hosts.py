@@ -97,7 +97,7 @@ class Checks(unittest.TestCase):
         self.assertEqual((parts, skipped), ([], [{"name": "e2e", "off": True, "reason": "--no-remote"}]))
         parts = [{"name": "e2e", "host": "box"}]
         hosts.resolve(parts, {"hosts": [GOOD]}, [])
-        self.assertTrue(parts[0]["remote"])  # a remote part's rules: no stop cap, no base check, no reuse
+        self.assertTrue(parts[0]["remote"])  # a remote part's rules: no stop cap, no base check
 
     def test_a_fetched_tar_stays_in_its_folder(self):
         data = io.BytesIO()
