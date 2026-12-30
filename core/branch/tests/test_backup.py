@@ -64,6 +64,40 @@ class Backup(Working):
         self.assertEqual((self.there("rev-parse", f"{ref}~1"), self.there("show", f"{ref}:docs/LESSONS.md")), (at, "two lessons"))
         self.assertNotIn(".work/a/old.md", self.there("ls-tree", "-r", "--name-only", ref))
 
+    def test_a_doc_goes_however_long_and_another_long_file_stays_home(self):
+        self.says(self.far)
+        line = "a line of the plan, größer\n"
+        body = line * (backup.BIG // len(line.encode()) + 1)
+        for name in "docs/plan.md", ".work/log.md", ".work/docs/own.md":
+            common.write(self.home / name, f"{body}{KEY}\nthe end\n")
+        code, said = self.kit("backup")
+        self.assertEqual((code, re.findall("stays home: (.*)", said)), (0, [".work/docs/own.md: over 2 MB", ".work/log.md: over 2 MB"]), said)
+        self.assert_whole("docs/plan.md", f"{body}{backup.mask.GONE}\nthe end")
+
+        common.write(self.home / ".kit/kit.json", '{"engine": "fake", "docs_folder": ".work/docs/"}')  # what stayed home until now is a doc by this
+        code, said = self.kit("backup")
+        self.assertEqual((code, re.findall("stays home: (.*)", said)), (0, [".work/log.md: over 2 MB"]), said)
+        self.assert_whole(".work/docs/own.md", f"{body}{backup.mask.GONE}\nthe end")
+
+        common.write(self.home / ".work/a.md", body)
+        most = 2**20
+        for name, text in {"edge.md": "x" * most, "past.md": "x" * (most + 1), "grows.md": "pin: 1234\n" * (most // 10)}.items():  # the last is longer once it is masked
+            common.write(self.home / ".work/docs" / name, text)
+        with mock.patch.object(backup, "DOC_BIG", most):
+            for name in "edge.md", "past.md", "grows.md":
+                self.assertEqual((self.home / ".work/docs" / name).stat().st_size > most, name == "past.md")
+            code, said = self.kit("backup")
+        self.assertEqual((code, re.findall("stays home: (.*)", said)),
+                         (0, [".work/docs/grows.md: over 1 MB", ".work/docs/past.md: over 1 MB", ".work/a.md: over 2 MB", ".work/log.md: over 2 MB"]), said)  # the docs first
+        self.assert_whole(".work/docs/edge.md", "x" * most)
+
+    def assert_whole(self, name, text):
+        """In both copies. Not by `assertEqual`: it would compare 2 MB line by line."""
+        ref = f"notes-{common.notes().stem}"
+        for there in self.here, self.there:
+            got = there("show", f"{ref}:{name}")
+            self.assertTrue(got == text, f"{name}: {len(got)} letters for {len(text)}, its end: {got[-60:]!r}")
+
     def test_only_to_a_private_repository(self):
         for to, ok in (("https://github.com/o/r", True), ("git@github.com:o/r.git", True), ("no", True), ("yes", True), (str(self.far), True), ("https://o:x@github.com/o/r", False),
                        ("https://example.com/o/r", False), ("--upload-pack=x", False), (str(self.home), False), (str(self.far / "none"), False)):

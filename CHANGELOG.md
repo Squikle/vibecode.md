@@ -1412,6 +1412,15 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.16
+
+The private copy of the notes keeps a long doc too, in the new kit, `core/`.
+
+- **`kit backup` copies a doc of up to 100 MB,** the most that GitHub takes of one file. Until now a doc that grew over 2 MB dropped out of the copy's newest state. A doc is what stands
+  in the project's docs folder, also under another name (`docs_folder`). Its keys are blanked as before.
+- **Any other note over 2 MB still stays home** and is named in `.work/kit/backup.log`, where the docs now come first.
+- **What it costs:** a doc of 5 MB that changed took about 2 seconds to mask, 5 when it is full of pictures.
+
 ## core v3.1.0.14
 
 A test run after a merge skips what was just tested on the same files, on a second machine too, in the new kit, `core/`.

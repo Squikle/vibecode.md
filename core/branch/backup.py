@@ -22,7 +22,8 @@ NOTES = ".md", ".json", ".tsv"
 SKIP = "node_modules", "__pycache__", ".git"
 OURS = "kit", "ci"  # of `.work/`: `kit/` holds this copy, and what the owner said here
 LOGINS = "*cookie*.json", "*storage*state*.json"  # what a browser under test was signed in with: a value there has no name that the mask knows
-BIG, EVERY_S, MISSES = 2 * 2**20, 30 * 60, 4  # so many tries in a row without a copy are told: 2 hours, and a night asleep is none
+BIG, DOC_BIG = 2 * 2**20, 100 * 2**20  # bytes: a longer note is a log; a doc goes up to what GitHub takes of one file, for one past that would stop every later push
+EVERY_S, MISSES = 30 * 60, 4  # so many tries in a row without a copy are told: 2 hours, and a night asleep is none
 
 
 def fits(value: str) -> bool:
@@ -176,15 +177,16 @@ def _theirs(to: Path, remotes: str) -> bool:
 
 def _fill(home: Path, copy: Path) -> list[str]:
     """Makes `copy` what the notes are now, and gives what stays home, with the reason. A file with the time and the size of the last
-    look is not read again, until the kit masks by other rules."""
-    stays, kept, seen, file_ = [], set(), {}, copy / ".git/kit-seen.json"
-    rules = hashlib.sha256(b"".join(Path(x).read_bytes() for x in (mask.__file__, __file__))).hexdigest()
+    look is not read again, until the kit masks by other rules or the docs are in another folder. The docs come first, also in what stays home."""
+    stays, kept, seen, file_, docs = [], set(), {}, copy / ".git/kit-seen.json", common.docs(top=home)
+    rules = hashlib.sha256(b"".join([*(Path(x).read_bytes() for x in (mask.__file__, __file__)), common.docs_folder().encode()])).hexdigest()
     with contextlib.suppress(common.Refused):  # damaged: all is read again
         old = common.read(file_) or {}
         seen = old["files"] if old.get("rules") == rules else {}
     now = {}
-    for file in sorted({x for top in (common.docs(top=home), home / ".work", home / "mail", home / ".kit") for x in _notes(top)} | {home / "AGENTS.md"}):
-        name, why = file.relative_to(home), ""
+    files = {x for top in (docs, home / ".work", home / "mail", home / ".kit") for x in _notes(top)} | {home / "AGENTS.md"}
+    for other, file in sorted((not x.is_relative_to(docs), x) for x in files):
+        name, why, most = file.relative_to(home), "", BIG if other else DOC_BIG
         to, key = copy / name, name.as_posix()
         try:
             stat = file.stat()
@@ -193,13 +195,15 @@ def _fill(home: Path, copy: Path) -> list[str]:
                 why = was[2]
             elif ".auth" in name.parts or any(fnmatch.fnmatchcase(file.name.lower(), x) for x in (*common.SECRETS, *send.KEYS, *LOGINS)):
                 why = "a login, by its name"
-            elif stat.st_size > BIG:
-                why = "over 2 MB"
+            elif stat.st_size > most:
+                why = _over(most)
             else:
                 raw = file.read_bytes()
                 try:
                     text = raw.decode("utf-8")
                     why, blanked = "not a text" if "\0" in text else "", mask.mask(text).encode()
+                    if not why and len(blanked) > DOC_BIG:  # a mask can be longer than what it hides
+                        why = _over(DOC_BIG)
                 except ValueError:
                     why = "not a text"
                 if not why and not (to.is_file() and to.read_bytes() == blanked):
@@ -221,6 +225,10 @@ def _fill(home: Path, copy: Path) -> list[str]:
         path.unlink()
     common.write(file_, {"rules": rules, "files": now})
     return stays
+
+
+def _over(most: int) -> str:
+    return f"over {most // 2**20} MB"
 
 
 def _notes(top: Path):
