@@ -5,9 +5,9 @@ import os
 import re
 import shlex
 import tempfile
-import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -16,6 +16,7 @@ import common
 from lesson import cli, fit, guards, rules, take
 
 DAY = time.strftime("%Y-%m-%d")
+TRIES = 24  # for a turn at the list, each `common.RETRY_S` long: only a list that nobody lets go of uses them up
 FILED = "- Filed: 2026-01-02 10:00\n"
 REGISTER = """# Lessons
 
@@ -78,6 +79,17 @@ class World(unittest.TestCase):
             except common.Refused as e:
                 return e.code, str(e)
         return code, out.getvalue()
+
+    def at_once(self, count, act):
+        """What `act(0)` to `act(count - 1)` give, run side by side. One that is refused because another holds the list tries again,
+        as the refusal says; any other error ends the test."""
+        def until_its_turn(n):
+            for _ in range(TRIES - 1):
+                with contextlib.suppress(common.Held):
+                    return act(n)
+            return act(n)
+        with ThreadPoolExecutor(count) as pool:
+            return list(pool.map(until_its_turn, range(count)))
 
     def in_git(self):
         self.put(".kit/kit.json", '{"lessons": "docs"}')
@@ -175,9 +187,7 @@ class Filed(World):
             self.assertIn(f"L{k + 1} filed", self.kit("add", f"Rule of {'cats' if k else 'dogs'}", "--act", "build")[1])
             self.assertEqual(self.ids("\n".join(rules.told("build"))), [f"L{k + 1}"])
         os.chdir(lanes[0])
-        got = []
-        crowd = [threading.Thread(target=lambda n=n: got.append(rules.add(f"word{n} " * 3, ["build"], new=True))) for n in range(6)]
-        [t.start() for t in crowd], [t.join() for t in crowd]
+        got = self.at_once(6, lambda n: rules.add(f"word{n} " * 3, ["build"], new=True))
         self.assertEqual(sorted(got), [f"L{n}" for n in range(3, 9)])
         self.assertEqual(len(rules.parse(common.read(lanes[0] / "docs/LESSONS.md"))), 7)
         self.kit("take", self.put("in/x.md", "- **40** Of an older list.\n"))
@@ -549,8 +559,7 @@ class Filed(World):
 
     def test_every_count_at_once(self):
         self.put(".work/LESSONS.md", REGISTER)
-        crowd = [threading.Thread(target=rules.again, args=("L2", f"why {n}")) for n in range(8)]
-        [t.start() for t in crowd], [t.join() for t in crowd]
+        self.at_once(8, lambda n: rules.again("L2", f"why {n}"))
         self.assertEqual(rules.named("L2")["seen"], 9)
 
     def test_a_list_in_the_other_place_is_named_and_can_be_taken(self):
