@@ -1412,6 +1412,16 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.20
+
+A job may change the size at which chats are shortened, in the new kit, `core/`.
+
+- **Another `input` limit under `models` in `.kit/kit.json` passes the gate of the job that brings it.** Until now `kit roles check` held it against the number that OpenCode had from the main folder, and refused.
+  The two are the same only after the merge, so no job could change that size, nor take a change back.
+- **In a job's folder the different number is named:** `ROLES ok, but model opus-5.6: input limit 500000, models.json says 571429: ...`. In the main folder it is refused as before.
+- **A wrong number shows only after the merge:** run `kit roles check` in the main folder then. The start of a role names it too, and goes on.
+- **A model or an effort that OpenCode does not have is refused in both,** as before.
+
 ## core v3.1.0.19
 
 A sentence of an agent that you quote in a message is shown as the agent's, in the new kit, `core/`.

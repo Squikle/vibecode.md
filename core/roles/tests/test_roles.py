@@ -407,6 +407,30 @@ class Files(Project):
                 self.assertEqual(got[0], code, got)
                 self.assertIn(want, got[2])
 
+    def test_a_job_may_change_the_size_of_a_chat(self):
+        live = self.world()["models"]
+        opus = common.read(CORE / "roles/models.json")["models"]["opus-5.6"]["id"]
+        size, less = live[opus]["input"], {key: one for key, one in live.items() if key != opus}
+        for own, models, in_job, in_main, want in (
+                ({"models": {"opus-5.6": {"input": size + 1}}}, live, 0, 1, f"model opus-5.6: input limit {size}, models.json says {size + 1}"),
+                ({"models": {"opus-5.6": {"input": size - 1}}}, live, 0, 1, f"model opus-5.6: input limit {size}, models.json says {size - 1}"),
+                ({"models": {"opus-5.6": {"input": None}}}, live, 0, 1, f"model opus-5.6: input limit {size}, models.json says None"),
+                ({"models": {"opus-5.6": {"input": size + 1}}}, less, 1, 1, f"the coding tool has no {opus}"),
+                ({"models": {"opus-5.6": {"input": size + 1}}, "roles": {"coordinator": {"effort": "hihg"}}}, live, 1, 1, "opus-5.6 has no effort 'hihg'"),
+                ({}, live, 0, 0, "")):
+            for top, code in ((self.lane, in_job), (self.main, in_main)):
+                with self.subTest(want=want, top=top.name):
+                    self.world(models=models)
+                    self.kit_json(top, **own)
+                    os.chdir(top)
+                    made = self.kit("roles", "gen")
+                    self.assertEqual(made[0], 0, made)
+                    self.assertIn(want, made[2])
+                    got = self.kit("roles", "check")
+                    self.assertEqual(got[0], code, got)
+                    self.assertIn(want, got[1] + got[2])
+                    self.assertEqual("correct the number" in made[2], f"input limit {size}" in made[2] and top == self.main, made)
+
     def test_an_effort_the_model_has_not(self):
         live = self.world()["models"]
         opus, haiku = (common.read(CORE / "roles/models.json")["models"][x]["id"] for x in ("opus-5.6", "haiku-5.5"))

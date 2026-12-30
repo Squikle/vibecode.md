@@ -51,7 +51,7 @@ def gen(top):
         (top / path).unlink()
         print(f"GONE {path}")
     if common.write.__module__ == common.__name__:
-        bad, unseen = faults(roles, models(top))
+        bad, unseen = _faults_in(top, roles, models(top))
         odd = [_odd(str(x), repr(x)) for x in common.settings()["unfit"].get("let_in", [])]
         for line in [f"{why}; fix: {fix}" for why, fix, _ in bad] + odd + unseen + _shallow():
             print(f"kit: {line}", file=sys.stderr)
@@ -436,7 +436,7 @@ def _models(top, roles):
     known, limit = models(top), common.owner("top_model")
     if limit and limit not in known:
         common.refuse(f"top_model is {limit}, which is no model here", "ask the owner which model may be the strongest here; on their word the coordinator runs: kit owner set top_model <model> --words \"<their words>\"")
-    bad, unseen = faults(roles, known, [limit] if limit else [])
+    bad, unseen = _faults_in(top, roles, known, [limit] if limit else [])
     if bad:
         common.refuse("; ".join(why for why, *_ in bad), "; ".join(dict.fromkeys(fix for _, fix, _ in bad)))
     return unseen
@@ -472,6 +472,16 @@ def faults(roles, known, more=()):
         return [], [f"models not checked: {_no_list()}"]
     mute = [name for name in names if (one := live.get(known[name]["id"])) and one.get("efforts") is None]
     return _against(roles, known, names, live), [f"efforts of {', '.join(mute)} not checked: the coding tool does not list them"] * bool(mute)
+
+
+def _faults_in(top, roles, known, more=()):
+    """`faults` of the settings in `top`. The coding tool answers for the main folder: a job that changes the size of a chat differs from it
+    until its merge, so in a job's folder an input limit is only said."""
+    bad, unseen = faults(roles, known, more)
+    sizes = [why for why, _, fails in bad if not fails]
+    if not sizes or top == common.home():
+        return bad, unseen
+    return [x for x in bad if x[2]], [*unseen, f"{'; '.join(sizes)}: the coding tool has the number of the main folder, so after the merge run kit roles check there"]
 
 
 def near(asked, spare, effort, known, live):
