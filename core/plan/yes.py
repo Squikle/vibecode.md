@@ -14,6 +14,7 @@ from plan.book import Backlog
 from plan.table import TICK
 
 FOUND = "kit/words.json"  # under `.work/kit/`, where no role may write
+SILENCE = "\u00b7"  # all that an agent writes when it has nothing to say: they do not answer that
 OWN = "; or, if it goes against no word of theirs, make it your own move: --by coordinator, and say in the words where they wrote it"
 
 
@@ -44,7 +45,7 @@ def _before(engine, found):
     for m in engine.messages(found["sid"], since):
         if m["who"] == "owner" and m["at"] == found["at"] and all(x in m["text"] for x in found["text"].split("\n")):  # a `/command` says more there
             return before
-        if m["who"] == "agent" and m["text"].strip():
+        if m["who"] == "agent" and m["text"].strip() not in ("", SILENCE):
             before = m["text"]
     return ""  # not among them: nothing says what it answers
 
@@ -73,9 +74,19 @@ def _title(row, book):
     return short if n > 2 and sum(_words(x.title)[:n] == _words(short) for x in book.rows) == 1 else row.title
 
 
-def _names(text, row, book):
+def _numbered(text, row, book):
+    """Is it named by its number: `P12` as a word of its own, or a line that is nothing but `12 go`? Any other bare number may be a price or a time."""
+    if row.number is None or sum(x.number == row.number for x in book.rows) != 1:
+        return False
+    return bool(re.search(rf"(?<![\w.-])P{row.number}(?![\w-]|\.\w)", text, re.I)) or any(re.fullmatch(rf"{row.number}\s+go[.!]?", x.strip(), re.I) for x in text.splitlines())
+
+
+def _names(text, row, book, theirs=False):
     """Does the text name the row: by its id, in backticks or with a `-` in it, or by its title when that has three words or more: a
-    shorter one stands in many a sentence. The title of another row that has this one in it names only that other row."""
+    shorter one stands in many a sentence. The title of another row that has this one in it names only that other row.
+    `theirs`: in the owner's own message its number will do too. An agent's names many a task by its number in passing."""
+    if theirs and _numbered(text, row, book):
+        return True
     if row.id in TICK.findall(text) or "-" in row.id and re.search(rf"(?<![\w.-]){re.escape(row.id)}(?![\w-])", text):
         return True
     flat = lambda x: f" {' '.join(_words(x))} "
@@ -99,11 +110,11 @@ def check(found, row, book, move="", way=""):
     if at < max(when, kept) or at == when and did in ("hold", "drop") and did != move:  # what ended the row is no word for more
         common.refuse(f"their word on `{row.id}` of {max(when, kept)} stands{f' ({did})' * (when >= kept)}, and this one, of {at}, is not newer; nothing changed",
                       "ask the owner; their next word counts")
-    if row.id not in found.get("rows", ()) and not any(_names(text, row, book) for text in (found["text"], found["before"])):
+    if row.id not in found.get("rows", ()) and not (_names(found["text"], row, book, True) or _names(found["before"], row, book)):
         common.refuse(f"neither their message nor what it answers names `{row.id}`; nothing changed", f"ask again and name it, {_title(row, book)} (`{row.id}`){way}")
 
     since = found.get("since", ())  # what they wrote later may take it back: code cannot tell, so `show` has it
-    found["since"] = [t for i, t in enumerate(found.get("later", ())) if t in since or not i or any(_names(x, row, book) for x in (t["text"], t["question"]))]
+    found["since"] = [t for i, t in enumerate(found.get("later", ())) if t in since or not i or _names(t["text"], row, book, True) or _names(t["question"], row, book)]
 
 
 def store(found, ids, new=False):

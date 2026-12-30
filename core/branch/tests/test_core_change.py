@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import common
@@ -240,7 +241,7 @@ class Core(Merging):
             with self.subTest(words, rows=rows, goes="not in"):
                 self.chat(*rows, ("owner", words, 1))
                 said = self.stays(1, nothing, "--words", words)
-                self.assertTrue('this did not let `a` in' in said and 'Write "let a in", and it goes in' in said and "with this line, all such jobs in it: Waiting for your yes: `a`" in said, said)
+                self.assertTrue('this did not let `a` in' in said and 'Write "let a in", and it goes in' in said and "all such jobs in it: Waiting for your yes: let `a` in" in said, said)
         for words in "yes, a", "only a", "a yes, the other one later":
             with self.subTest(words):
                 self.chat(ask("a", "b"), ("owner", words, 1))
@@ -291,6 +292,86 @@ class Core(Merging):
                 self.stays(1, nothing, "--words", "yes", name="c")
         self.chat(ask("c"), ("owner", "What does it cost?", 1), other, ("owner", "ok, let c in", 1))
         self.assertEqual(self.kit("merge", "c", "--words", "ok, let c in")[0], 0)
+
+    def test_a_clear_go_counts_in_each_form_they_write_it(self):
+        """A go with a remark below it, one that came twice and the name that our own last line showed were each asked for again."""
+        for name in "shop", "approved-rows":
+            self.job(name, {f".kit/briefs/{dict(shop='reviewer').get(name, 'builder')}.md": "Run no tests.\n"}, RULE)
+        (self.work / "docs").mkdir(exist_ok=True)  # a folder there that is no job
+        since = datetime.now().isoformat(timespec="seconds")
+
+        def refused(words, before, after=(), name="shop", line=core_change.WARNING, unreviewed=None) -> str:
+            """What stops it; "" when it goes in."""
+            self.chat(*before, ("owner", words, 1), *after)
+            found = [x for x in common.engine().owner_texts() if x["text"] == words][-1]  # this very one, also when a copy of it came first
+            try:
+                core_change.meant(found, SimpleNamespace(id=name, since=None, unreviewed=unreviewed), since, line)
+            except common.Refused as e:
+                return str(e)
+            return ""
+        ask = lambda *names, at=1, **more: ("agent", self.asks(*names, **more), at)
+        line = lambda *names: core_change.WAITING + "let " + " and ".join(f"`{x}`" for x in names) + " in"
+        still = lambda *names: ("agent", f"Another job was handed in.\n\n{line(*names)}", 1)
+        news, theirs = ("agent", "Another job was handed in.", 1), lambda text, at=1: ("owner", text, at)
+        both, there, order = ("shop", "approved-rows"), [ask("shop"), news], "let shop in"
+        with self.subTest("our last line shows the order"):
+            self.assertTrue(core_change.behind("shop").endswith(line("shop")))
+        forms = (
+            (f"{order}\nThe page about prices is late again", there, ()), (f"\n{order}.\r\n\r\nThe docs look fine", there, ()), ("Yes, let `shop` in!\nthank you", there, ()),
+            ("yes to shop\nlooks good", there, ()), (f"{order} \\", there, ()), (order, [*there, theirs(f"{order} \\")], ()), (order, there, [theirs(f"{order}\\")]), (order, there, [theirs(f" {order} ")]),
+            ("yes", [ask("shop"), theirs("yes")], ()), ("shop", [ask("shop"), news, still("shop")], ()), ("`Shop`", [ask("shop"), still("approved-rows", "shop")], ()), ("shop\\", [ask("shop"), still("shop")], ()),
+            ("shop", [ask("shop"), still("shop"), theirs("shop\\")], ()))
+        for words, before, after in forms:
+            with self.subTest(words, before=before[2:], after=after, goes="in"):
+                self.assertEqual(refused(words, before, after), "")
+        for name in both:
+            for words in "let `shop` and `approved-rows` in\nboth look good", "let shop and approved-rows in", line(*both):
+                with self.subTest(words, name=name, goes="in"):
+                    self.assertEqual(refused(words, [ask(*both), still(*both)], name=name), "")
+            with self.subTest("in quotes, and nothing else", name=name):
+                self.assertEqual(refused("'let shop and approved-rows in'", [ask(*both), news], name=name), "")
+        what, older = "what does this actually let in", f"{core_change.WAITING}`shop`"
+        for sent in line("shop"), older, line(*both), f"{core_change.WAITING}`shop`, `approved-rows`", line(*both).replace(" and ", " and\n"):
+            for shown in sent, f"> {sent}", f"'{sent}'", f'"{sent}"', f"\u201c{sent}\u201d", f"**{sent}**", f"{sent}. \\", f"> {sent}\n\ngo", f"{sent}\nok", f"{sent} yes":
+                for unreviewed, says in (None, core_change.WARNING), ("in a hurry", core_change.UNREAD):  # our own line sent back, as before
+                    with self.subTest(shown, unreviewed=unreviewed, goes="in"):
+                        self.assertEqual(refused(shown, [ask(*both, line=says), still(*both)], line=says, unreviewed=unreviewed), "")
+            for shown in f"{sent}\n{what}", f"> {sent}\n\n{what}", f"'{sent}'\n{what}", f"{sent} {what}", f"{sent}\nand why", f"> {sent}\n\nno", f"> {sent}\n\ngo, but not yet", f"{sent}\n\U0001f44e", f"> {sent}\n\n\u274c", f"{sent} :(":
+                with self.subTest(shown, goes="not in"):
+                    self.assertIn("no clear yes", refused(shown, [ask(*both), still(*both)]))
+        for name, goes in ("cancel", False), ("Stop", False), ("go-with-a-later", True):  # is it the job, or a no?
+            (self.work / name).mkdir()
+            with self.subTest(name, goes=goes):
+                self.assertEqual(refused(name, [ask(name), still(name)], name=name) == "", goes)
+                self.assertEqual(refused(f"let {name} in", [ask(name), still(name)], name=name), "")
+            (self.work / name).rmdir()
+        for words in (f"It is stuck again. You wrote:\nIf you meant it, send this line alone:\n{order} '", f"hm\n{order}", f"'{order}'\n{what}", f"\"{order}\"\n{what}", f"\u201c{order}\u201d\n{what}", f"> {order}\n{what}",
+                      f"`{order}`\n{what}", f"let `shop` in`\n{what}", f"{line('shop')}\n{what}", f"> {line('shop')}\n\n{what}", "let shop in, but not yet", "don't let shop in", f"{order}?", "shop?", "shop go", "P636 go", "636 go", "let P636 in",
+                      *(f"{order}\n{x}" for x in ("after the backup runs", "Once the review is done", "when it is green", "the backup FIRST", "before that the backup", "not yet", "is that ok?", "shop is late",
+                                                 "approved-rows too", "\u043f\u043e\u0434\u043e\u0436\u0434\u0438"))):
+            for before in there, [ask("shop")], [ask("shop"), still("shop")]:
+                with self.subTest(words, before=before[1:], goes="not in"):
+                    self.assertIn('Write "let shop in", and it goes in', refused(words, before))
+        for words, before, after in ((order, there, [theirs(f"{order}?", 2)]), (order, there, [theirs(f"{order}?")]), (order, there, [theirs("shop?", 2)]), (order, there, [theirs("shop hold", 2)]), ("shop", [ask("shop"), still("shop")], [theirs("shop?")]),
+                                     ("shop", there, ()), ("shop", [ask("shop")], ()), ("shop", [ask("shop"), still("approved-rows")], ()), ("shop", [ask("shop"), still("shop"), theirs("shop", 0.5)], ()), ("shop", [ask("shop"), still("shop"), theirs("hm")], ()),
+                                     ("shop", [still("shop")], ()), (order, [still("shop")], ()), (order, [ask("shop", at=-60), still("shop")], ()), ("shop", [ask("shop", at=-60), still("shop")], ()), ("shop please", there, ())):
+            with self.subTest(words, before=before[1:], after=after, goes="not in"):
+                self.assertIn('Write "let shop in", and it goes in', refused(words, before, after))
+        for words in "show me approved-rows", "what is in approved-rows", "let approved-rows in after the tests":  # a yes word in a name is none
+            for unreviewed, says in (None, core_change.WARNING), ("in a hurry", core_change.UNREAD):
+                with self.subTest(words, unreviewed=unreviewed):
+                    self.assertIn("no clear yes", refused(words, [ask("approved-rows", line=says)], name="approved-rows", line=says, unreviewed=unreviewed))
+        with self.subTest("later words that do not name it are read by somebody"):
+            self.assertIn("wrote 1 more message after that", refused(order, there, [theirs(order), theirs("and the weather", 2)]))
+        unread = lambda words, before=(), after=(): refused(words, [ask("shop", line=core_change.UNREAD), *before], after, line=core_change.UNREAD, unreviewed="in a hurry")
+        self.assertEqual(unread(order, [news]), "")
+        for words, before, after in forms:
+            with self.subTest(words, before=before[1:], after=after, unreviewed=True):  # what nobody reviewed takes the plain order, as before
+                self.assertNotEqual(unread(words, [*before[1:]], after), "")
+        self.chat(*there, theirs(f"{order} \\"), theirs(order))
+        self.assertEqual(self.kit("merge", "shop", "--words", order)[0], 0)
+        self.chat(ask("approved-rows"), still("approved-rows"), theirs("approved-rows"))
+        self.assertEqual(self.kit("merge", "approved-rows", "--words", "approved-rows")[0], 0)
 
     ASKED = (  # what costs their money, or gives them less than they had
         ("the builder on a dearer model", role("builder", model="fable-5.2", his="2026-12-25"), "builder: model opus-5.6 -> fable-5.2"),

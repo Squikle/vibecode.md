@@ -19,7 +19,10 @@ from find import mask
 WARNING = ("this changes what vibecode ships. That was tested and polished with much human attention; a new change can lose some of it, and a "
            "model can drift into its own conclusions, so the same quality is no longer promised.")
 UNREAD = "nobody has reviewed it"
-WAITING = "Waiting for your yes: "  # and the jobs: the last line of each message behind the question, until they answer
+WAITING = "Waiting for your yes: "  # and the order that lets the jobs in: the last line of each message behind the question, until they answer
+OUR_LINE = re.compile(r"\s+".join(map(re.escape, WAITING.split())), re.I)
+MARKS = re.compile(r"[\s\"'\u201c\u201d\u2018\u2019\u00ab\u00bb>*_`.!\\]*")  # of a quote or of bold type, around a line sent back: they say nothing, a thumb down does
+FIRST_SOMETHING = re.compile(r"\b(?:after|once|when|before|first)\b", re.I)  # `owner.NO` lacks these: "let it in" and "after the backup" below it
 FORM = ('add "Core: no", or "Core: <rule of ours> -> <what holds now>; may cost: <what>". The core\'s is what takes away, loosens or replaces something '
         "vibecode ships (a rule, a check, a review, a guard, a role or its model). What only adds something about this project's own subject is the "
         "project's: no. So is what puts back what vibecode ships. In doubt it is the core's")
@@ -311,23 +314,51 @@ def allowed(a, b: dict, what: str) -> str:
 
 def _names(text: str, batch: str, theirs=False) -> bool:
     """`theirs`: in the owner's own message the bare word will do. In an agent's a short one stands in many a sentence."""
-    return f"`{batch}`" in text or (theirs or "-" in batch) and bool(re.search(rf"(?<![\w.-]){re.escape(batch)}(?![\w-]|\.\w)", text, re.I))
+    return f"`{batch}`" in text or (theirs or "-" in batch) and bool(_bare(batch).search(text))
+
+
+def _bare(*ids: str) -> re.Pattern:
+    """One of these ids as a word of its own: `a` is not in `a-b` nor in `a.b`."""
+    return re.compile(rf"(?<![\w.-])(?:{'|'.join(map(re.escape, ids))})(?![\w-]|\.\w)", re.I)
 
 
 def behind(batch: str) -> str:
     """What an agent is told that asks them, or whose question they have not answered yet."""
-    return f"Ask nothing else in it. Until they answer, say in each message you write there, in plain words, what each such job changes and what their yes and their no do, and end it with this line, all such jobs in it: {WAITING}`{batch}`"
+    return f"Ask nothing else in it. Until they answer, say in each message you write there, in plain words, what each such job changes and what their yes and their no do, and end it with this line, only each id in backticks, all such jobs in it: {WAITING}let `{batch}` in"
 
 
 def waiting(text: str, batch: str) -> bool:
-    """Does this message of an agent end with `WAITING` and this job, and ask nothing else? Then a "yes" to it is one to the job."""
+    """Does this message of an agent end with `WAITING` and this job, and ask nothing else? Then a "yes" to it is one to the job. The line of
+    an older kit, with the names alone, counts too."""
     last = (text.strip().splitlines() or [""])[-1].strip("*_> ")
     return last.startswith(WAITING.strip()) and f"`{batch}`" in last and not re.search("[?\uff1f\u061f]", text)
 
 
-def _order(text: str, batch: str, jobs: list) -> str:
+def _go(text: str) -> str:
+    """What they sent, as it is held against a second copy of it: spaces and one `\\` at the end are no part of it. A `?` is."""
+    return " ".join(re.sub(r"\\\s*\Z", "", text).split())
+
+
+def _order(text: str, batch: str, jobs: list, real_jobs: list | None = None) -> str:
     """"in": all that they wrote is `let <job> in`, or `merge <job>`; "yes": it is `yes to <job>`; of several jobs too. No other sentence is read, whatever
-    stands in it: "take login off the menu" and "don't let login in" name it too, and in "yes to login, later" the last word is no job."""
+    stands in it: "take login off the menu" and "don't let login in" name it too, and in "yes to login, later" the last word is no job.
+    `real_jobs`: the ids of all jobs, given only when a review has let this one through. Then it may also be the first line of what they wrote, with a remark
+    below it. Not when that line is a quote, for our own text holds such lines, nor when a word below may put it off or is about a job."""
+    if real_jobs is None:
+        return _whole_order(text, batch, jobs)
+    if what := _whole_order(_go(text), batch, jobs):
+        return what
+    from roles import owner
+    first, *more = text.strip().splitlines() or [""]
+    below, ids = "\n".join(more), {x.casefold() for x in real_jobs}
+    plain = re.sub(r"`([^`]*)`", lambda m: m[1] if m[1].casefold() in ids else m[0], first)
+    takes_back = not owner.agrees(f"yes {below}") or FIRST_SOMETHING.search(below)  # with a yes before it, only what speaks against one makes it none
+    if not below.strip() or takes_back or _bare(*real_jobs).search(below) or re.search("[`\"'>]", plain):
+        return ""
+    return _whole_order(plain, batch, real_jobs)
+
+
+def _whole_order(text: str, batch: str, jobs: list) -> str:
     yes, some = "(?:yes|ok|okay|sure)", r"(?:both )?([\w.-]+(?:(?:,? and |, )[\w.-]+)*)"
     said = re.sub(r"[`\"']|[.! ]+$", "", " ".join(text.split()))
     for what, form in (("in", rf"(?:{yes}[,.!]? )?(?:please,? )?(?:let {some} in|take {some} in|merge {some})(?:,? please)?"), ("yes", rf"{yes}(?:,| to)? {some}|{some}:? {yes}")):
@@ -337,32 +368,54 @@ def _order(text: str, batch: str, jobs: list) -> str:
     return ""
 
 
+def _says_yes(words: str, batch: str, jobs: list) -> bool:
+    """`owner.agrees`, with the yes in words of their own: a job may be called `approved-list`, and our own last line (`behind`) holds a yes too. Sent
+    back with nothing else, also as a quote, that line counts; else the yes has to stand in what they wrote around it."""
+    from roles import owner
+    ids = _bare(batch, *jobs)
+    name, sent = f"`?{ids.pattern}`?", owner.flat(words)
+    around = re.sub(rf"{OUR_LINE.pattern} (?:let )?{name}(?:(?:,? and |, ){name})*(?: in\b)?", " ", sent, flags=re.I)
+    if around != sent and MARKS.fullmatch(around):
+        return owner.agrees(words)
+    own = ids.sub(" ", OUR_LINE.sub(" ", around))
+    return owner.agrees(words) and bool(owner.YES.search(re.sub(r"\A\W+", "", own)))
+
+
 def meant(found: dict, a, since: str, line: str, ordered=False) -> None:
     """Refuses words of the owner that are not about this job. No code can tell what a sentence is about, so none is read: theirs count for what they answer, the one
     message right before them (`owner.asked`). That one is from after `since`, and names the job, with this `line`, or it ends with the job that still waits
     (`waiting`) and an earlier one was such; of several jobs named there theirs may name some alone. Else all they write is an order for this job (`_order`):
     `let <job> in` after any such message, `yes to <job>` when the last one that names the job was such. `ordered`: they named by themselves all that it
     changes, and need no message.
-    What they wrote later may take it back: where it names the job, or stands in that chat unread. Right behind the question it has to be a yes (`owner.agrees`)."""
+    What they wrote later may take it back: where it names the job, or stands in that chat unread. Right behind the question it has to be a yes (`_says_yes`).
+    Of a job that a review has let through three more forms count: the order above a remark (`_order`), the same words sent twice, and the bare name right behind
+    the line that asks for it."""
     from roles import owner
     words, wrote = found["text"], f"the owner's words of {found['at']}"
-    later = [t for t in common.engine().owner_texts() if t["at"] >= found["at"] and (t["at"], t["text"]) != (found["at"], words)]
+    write = f'Write "let {a.id} in", and it goes in'
+    copy = lambda text: not a.unreviewed and _go(text) == _go(words)
+    later = [t for t in common.engine().owner_texts() if t["at"] >= found["at"] and (t["at"], t["text"]) != (found["at"], words) and not copy(t["text"])]
     if newer := next((t for t in later if _names(t["text"], a.id, True)), None):
-        common.refuse(f"the owner wrote about `{a.id}` once more, {newer['at']}", "quote that one; if it is no clear yes, ask them")
+        common.refuse(f"the owner wrote about `{a.id}` once more, {newer['at']}", f"quote that one; if it is no clear yes, ask them, and: {write}")
     before, after = owner.around(found)
+    before = [m for m in before if not (m["who"] == "owner" and m["at"] == found["at"] and copy(m["text"]))]
+    after = [m for m in after if not (m["who"] == "owner" and copy(m["text"]))]
     asked = owner.asked(found, before)
     told = lambda m: m["who"] == "agent" and m["at"] >= since and _names(m["text"], a.id) and owner.flat(line) in owner.flat(m["text"])
-    jobs = [x.name for x in shared.folder(a.id).parent.iterdir() if x.name != a.id and x.is_dir()]
-    knew, order = any(map(told, before)), _order(words, a.id, jobs)
+    folders = [x for x in shared.folder(a.id).parent.iterdir() if x.is_dir()]
+    jobs = [x.name for x in folders if x.name != a.id]
+    knew, order = any(map(told, before)), _order(words, a.id, jobs, None if a.unreviewed else [a.id, *(x.name for x in folders if (x / "batch.json").is_file())])
     last = next((m for m in reversed(before) if m["who"] == "agent" and _names(m["text"], a.id)), asked)
     if not (ordered or told(asked) or knew and (waiting(asked["text"], a.id) or order == "in" or order == "yes" and (told(last) or waiting(last["text"], a.id)))):
         common.refuse(f"nothing says that {wrote} are about `{a.id}`: the message right before them does not name it, with the line that belongs to it",
                       f"tell them that this did not let `{a.id}` in. Put every job that waits for their yes into one message, each by its name (`{a.id}`)"
-                      + f' with what it changes, and this once, word for word: "{line}"' * (not knew) + f'. And tell them: Write "let {a.id} in", and it goes in. {behind(a.id)}')
+                      + f' with what it changes, and this once, word for word: "{line}"' * (not knew) + f'. And tell them: {write}. {behind(a.id)}')
     if not ordered and not _names(words, a.id, True) and (named := [x for x in jobs if _names(words, x, True) and _names(asked["text"], x)]):
         common.refuse(f"{wrote} are about others of the jobs you asked for: they name {', '.join(f'`{x}`' for x in named)} and not `{a.id}`", f"ask them about `{a.id}` by itself")
-    if not (ordered or order or owner.agrees(words)):
-        common.refuse(f"{wrote} are no clear yes to that message", f'tell them that this did not let `{a.id}` in, and: Write "let {a.id} in", and it goes in')
+    bare = not a.unreviewed and waiting(asked["text"], a.id) and _go(words).casefold() in (a.id.casefold(), f"`{a.id}`".casefold()) \
+        and not owner.NO.fullmatch(a.id)  # of a job `cancel` nobody can tell whether they name it or say no
+    if not (ordered or order or bare or _says_yes(words, a.id, jobs)):
+        common.refuse(f"{wrote} are no clear yes to that message", f"tell them that this did not let `{a.id}` in, and: {write}")
     settled(after, a.since, "this job")
 
 

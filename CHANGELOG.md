@@ -1412,6 +1412,17 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.18
+
+A clear go counts at the first try, in the new kit, `core/`.
+
+- **The last line of a question shows what to send:** ``Waiting for your yes: let `<job>` in``. Until now it showed the bare name, which did not count when it was sent.
+- **`let <job> in` counts with a remark below it,** when the job has its review. Not when the line is a quote, and not when the remark says no, puts it off with a word that
+  the kit knows, or names a job. A word that it does not know, such as "tomorrow", stops nothing.
+- **The same go sent twice counts once,** also with a `\` at its end, and so does the bare name right below that last line. Until now each copy stopped the other.
+- **A yes word in a job's name is no yes:** "show me approved-list" let `approved-list` in, right below the question. Nor is the yes in the kit's own last line, when it is quoted with a remark.
+- **A row counts as named by its number:** `P12 go`, or `12 go` on a line of its own, for `kit plan word` and the start of a role. In an agent's message a number names nothing.
+
 ## core v3.1.0.17
 
 A second test run no longer waits beside a free place, in the new kit, `core/`.

@@ -57,7 +57,7 @@ class Owner(Project):
                 ("Shall `builder` run on haiku-5.5?", "yes, do that", ("builder", "haiku-5.5"), "", False),
                 ("Shall `builder` run on haiku-5.5?", "yes, do that", ("reviewer", "haiku-5.5"), about, None),
                 ("Shall `builder` run on haiku-5.5?", "yes, do that", ("builder", "haiku-5.5", "--effort", "low"), about, None),
-                *(("Shall `builder` run on haiku-5.5?", x, ("builder", "haiku-5.5"), "no clear yes", None) for x in ("no", "never", "yes, but not yet", "why?")),
+                *(("Shall `builder` run on haiku-5.5?", x, ("builder", "haiku-5.5"), "no clear yes", None) for x in ("no", "never", "yes, but not yet", "why?", "builder", "let it in\nI sent that before", "P636 go")),
                 ("The builder on haiku-5.5 is done. Shall I tidy the pictures folder?", "yes, do that", ("builder", "haiku-5.5"), about, None),
                 ("The builder on haiku-5.5 is done. I would tidy the pictures folder next.", "yes, do that", ("builder", "haiku-5.5"), about, None),
                 (f"{core_change.WARNING} The reviewer on haiku-5.5 is done.", "yes, do that", ("reviewer", "haiku-5.5"), about, None),

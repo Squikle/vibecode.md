@@ -175,6 +175,8 @@ class Sending(Served):
         for what, says, change, why in (("no words", {}, lambda x: x[:1], "only on their yes"), ("empty ones", {}, lambda x: [*x[:2], " "], "only on their yes"),
                                         ("nobody wrote them", {}, lambda x: [*x[:2], "Yes, send it all"], "the owner did not write"), ("words alone", {}, lambda x: x[1:], "only on their yes"),
                                         ("a no", {"text": "No, do not send these"}, list, "no clear yes"), ("something else", {"text": "What is the weather like over there"}, list, "no clear yes"),
+                                         *((f"no yes: {x}", {"text": x}, list, "no clear yes") for x in ("let these in\nI sent that before", "P636 go", git("rev-parse", "main", cwd=self.main)[:7])),
+                                         ("sent twice", {"then": ["Yes, send these too", "no"]}, list, "no clear yes"),
                                         ("taken back", {"then": ["wait, not yet"]}, list, "no clear yes"),
                                         ("a yes to something else", {"asked": "The roof is done. Shall I send it?"}, list, "answer no message that names"),
                                         ("a yes from before the newest", {"asked": f"Shall I send `{git('rev-parse', 'main~1', cwd=self.main)[:7]}`?"}, list, "answer no message that names")):

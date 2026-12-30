@@ -392,7 +392,8 @@ class Pulls(scratch.Working):
         self.says("owner", "no, not that")
         self.assertEqual((self.kit("hourly", "on", "--words", "no, not that")[0], book.hourly()), (1, False))
         for asked, says in (("Anything else?", "No, do not ask GitHub once an hour for pull requests"), ("Anything else?", "look at pull request 7"), ("Shall I look at pull request 7?", "yes, do"),
-                            ("Shall I ask GitHub once an hour for new pull requests?", "ask me about pull requests in an hour, not now")):
+                            ("Shall I ask GitHub once an hour for new pull requests?", "ask me about pull requests in an hour, not now"),
+                            ("Shall I ask GitHub once an hour for new pull requests?", "let it in\nI sent that before"), ("Shall I ask GitHub once an hour for new pull requests?", "P636 go")):
             with self.subTest(says):
                 self.says("agent", asked), self.says("owner", says)
                 self.assertEqual((self.kit("hourly", "on", "--words", says)[0], book.hourly()), (1, False))

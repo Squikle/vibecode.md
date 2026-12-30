@@ -352,7 +352,7 @@ def _refuse_known(name, found, book):
         common.refuse(f"the owner dropped `{name}`", 'add it again only on their word: --words "<their words>"')
     if found:
         mine = found if last == "drop" else {**found, "rows": [name]}
-        yes.check(mine, SimpleNamespace(id=name, title=""), book)
+        yes.check(mine, SimpleNamespace(id=name, title="", number=None), book)
         found["since"] = mine["since"]
     return last
 

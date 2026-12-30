@@ -64,7 +64,7 @@ class Project(unittest.TestCase):
     def commit(self, says, at=None, when=None):
         self.git("add", "-A", at=at)
         with mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when} if when else {}):
-            self.git("commit", "-q", "-m", says, at=at)
+            self.git("commit", "-q", "--allow-empty", "-m", says, at=at)
 
     def he_writes(self, *texts, asked=()):
         """His messages, each a minute later; `asked`: what the agent wrote before each."""
@@ -270,6 +270,47 @@ class Word(Project):
                 self.assertEqual([x for x in named.split(",") if yes.said(says, x)], [] if missing else named.split(","))
                 if missing:
                     self.assertIn(f"names `{missing}`; nothing changed; fix: ask again and name it, {titles[missing]} (`{missing}`); or, if it goes against no word of theirs, make it your own move", out)
+
+    def test_a_row_that_he_names_by_its_number(self):
+        head = "| # | Batch | Status |\n|---|---|---|\n"
+        held = "".join(f"| {n} | `{x}` {title} | held (owner 2026-01-02) |\n" for n, x, title in ((636, "roof", "Roof"), (63, "wall", "Wall"), (6, "blue-door", "Door")))
+        for says, asked, names in [
+                ("P636 go", "The lamp is done.", "roof"), ("p636: go", "", "roof"), ("do P636, then the lamp", "", "roof"), ("P63 go", "", "wall"), ("P6 and P636.", "", "roof blue-door"), ("636 go", "", "roof"), ("so:\n 636  Go! \nthank you", "", "roof"),
+                ("P637 go", "", ""), ("P6360 go", "", ""), ("636", "", ""), ("636 go now", "", ""), ("it costs 636 go on", "", ""), ("> 636 go", "", ""), ("636 go?", "", ""), ("Q636 go", "", ""), ("D636 go", "", ""), ("XP636 go", "", ""),
+                ("P636.5 go", "", ""), ("v.P636 go", "", ""), ("a-P636 go", "", ""), ("P636-b go", "", ""), ("P 636 go", "", ""), ("yes", "P636 waits for you. Shall it start?", ""), ("yes", "636 go", ""),
+                ("yes", "Shall `roof` start?", "roof"), ("blue-door go (as the others? looks right)", "", "blue-door")]:
+            self.put("docs/BACKLOG.md", head + held)
+            self.commit(f"rows for {says}")
+            for row in "roof", "wall", "blue-door":
+                with self.subTest(says=says, asked=asked, row=row):
+                    (self.top / ".work/kit/words.json").unlink(missing_ok=True)
+                    self.he_writes(says, asked=[asked])
+                    said = self.kit("plan", "word", says, "--rows", row, "--status", "ready", code=0 if row in names.split() else 1)
+                    self.assertEqual(f"names `{row}`; nothing changed" in said, row not in names.split(), said)
+                    self.assertEqual(yes.said(says, row), row in names.split())
+            self.assertEqual([x.id for x in rows.Backlog().rows if x.get("status").startswith("ready")], names.split())
+        self.put("docs/BACKLOG.md", head + held.replace("| 63 |", "| 636 |"))  # by hand: then the number says neither
+        self.commit("rows")
+        self.he_writes("P636 go")
+        self.assertIn("names `roof`", self.kit("plan", "word", "P636 go", "--rows", "roof", "--status", "ready", code=1))
+        self.put("docs/BACKLOG.md", head + held)
+        self.commit("rows")
+        self.he_writes("the roof, please", "one more thing", "P636 has to wait", "and that is all", asked=["`roof`?", "", "", ""])
+        self.assertIn("does it still hold?\n> P636 has to wait", self.kit("plan", "word", "the roof, please", "--rows", "roof", "--top"))
+        self.his("drop it", "roof", "--drop")
+        self.he_writes("P636 go")
+        self.assertIn("names `roof`", self.kit("plan", "add", "roof", "again", "--words", "P636 go", code=1))  # no row has that number now
+
+    def test_a_sign_of_silence_is_no_question(self):
+        for sign, code in (("\u00b7", 0), (" \u00b7\n", 0), (".", 1), ("\u00b7 done", 1), ("\u00b7\u00b7", 1)):
+            with self.subTest(sign):
+                self.backlog()
+                self.he_writes("yes, go on", asked=["Shall `b` go on top?"])
+                world = json.loads(self.text(".work/kit/fake.json"))
+                world["messages"]["his"].insert(1, {"at": self.at, "who": "agent", "text": sign})
+                self.put(".work/kit/fake.json", json.dumps(world))
+                said = self.kit("plan", "word", "yes, go on", "--rows", "b", "--top", code=code)
+                self.assertEqual("> Shall `b` go on top?" in said, not code)
 
     def test_an_answer_in_the_question_window_belongs_to_its_question(self):
         self.backlog()
