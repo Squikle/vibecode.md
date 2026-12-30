@@ -9,7 +9,7 @@ from unittest import mock
 
 import common
 import selftest
-from project import GATES, MERGES, REPORT, Project, commit
+from project import GATES, KIT, MERGES, REPORT, Project, commit
 from tick import limit
 from world import ago
 
@@ -21,6 +21,19 @@ HOLDS = {  # where the git of a merge stands still: (the state of a change of re
     "it writes the ref": ("prepared", "[1-9a-f][0-9a-f]* refs/kit/merging"), "landing": ("committed", "[1-9a-f][0-9a-f]* refs/kit/merging"),
     "files": None, "the old place": ("prepared", " ORIG_HEAD"), "main": ("prepared", " refs/heads/main"),
     "main has moved": ("committed", " refs/heads/main"), "it deletes the ref": ("prepared", " 00* refs/kit/merging")}
+
+ITS_OWN = '''
+
+_living = living
+
+
+def living(*args, **more):
+    """Of the real list, the gits of this test: each writes into a file of its own in `gits` from its start on, before it can lock anything, and there
+    that it has ended."""
+    def ours(pid):
+        return any('"event":"atexit"' not in common.read(x) for x in (common.work() / "gits").glob(f"*-P{pid:08x}*"))
+    return {pid: line for pid, line in _living(*args, **more).items() if ours(pid)}
+'''  # for `branch/gits.py`: the kit waits for any git of the computer, as it should, and a test would hang on what else runs there
 
 
 def so(pick):
@@ -263,6 +276,16 @@ class Whole(Project):
 
 
 class Killed(Project):
+    def setUp(self):
+        super().setUp()
+        at = f"{KIT}/branch/gits.py"
+        commit(self.top, "only the gits of this test", {at: common.read(self.top / at) + ITS_OWN})
+        self.gits = self.work / "gits"
+        self.gits.mkdir()
+        own = mock.patch.dict(os.environ, {"GIT_TRACE2_EVENT": str(self.gits)})  # all that the test starts has it
+        own.start()
+        self.addCleanup(own.stop)
+
     def due(self):
         """Three acts at once: `x` is merged, `y` waited for its path, `z` wants a review."""
         self.start("z")
@@ -427,7 +450,7 @@ class Killed(Project):
     @unittest.skipUnless(MERGES, "kit merge is not there")
     def test_a_tick_killed_while_it_merges(self):
         """One merge, whether it died before it, in it, or before the record of it; also where git had locked something. The next
-        tick does it, or says for what it waits: another git of this machine may be at work just then."""
+        tick does it, or says for what it waits: a git of the killed one may be at work just then."""
         for after in (*WAITS, *HOLDS):
             with self.subTest(after=after):
                 self.doCleanups()
@@ -464,8 +487,9 @@ class Killed(Project):
         self.until((self.work / "landing").is_file)
         self.kill(one)
         self.put("slow", None)
-        there, other = self.locks(), subprocess.Popen(["git", "hash-object", "--stdin"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+        there, other = self.locks(), subprocess.Popen(["git", "hash-object", "--stdin", "--path=elsewhere"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
         try:
+            self.until(lambda: any("--path=elsewhere" in common.read(x) for x in self.gits.iterdir()))
             did = self.tick()  # `kit merge` may still have its own end to come to, and waits for the same git
             self.assertEqual([did[-1], "close:x" in did, self.locks(), self.state("x")], ["merge:x not now", False, there, "merged"])
             self.kit("drop", "x", code=3)  # the tick asks for no close yet: that one refuses beside the lock too, whoever asks
