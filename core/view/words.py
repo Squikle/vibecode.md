@@ -286,7 +286,7 @@ def _full(x):
 
 def _line(x, more=""):
     """One message whole, for a shortened chat."""
-    text = "\n  ".join(x["text"].splitlines())
+    text = "\n  ".join(_shown(x).splitlines())
     return f"- {x['at'][5:10]} {x['at'][11:16]}{more}: \"{text}\"" + (f" -> {'; '.join(x['notes'])}" if x["notes"] else "")
 
 
@@ -394,8 +394,12 @@ def _left(b, x):
 
 def _wish(b, x):
     whose = {} if x["typed"] and x["typed"]["text"] == x["text"] else {"whose": "in the coordinator's words"}
-    return {"at": (x["typed"] or x)["at"].replace(" ", "T"), "text": x["text"], "to": f"job {b['id']}", "notes": [_number(b, x)],
+    return {"at": (x["typed"] or x)["at"].replace(" ", "T"), "text": x["text"], "shown": x["shown"], "to": f"job {b['id']}", "notes": [_number(b, x)],
             "id": (x["typed"] or {}).get("id") or f"{b['id']}.{x['n']}", "open": True, "job": b["id"], **whose}
+
+
+def _shown(x):
+    return x.get("shown") or x["text"]
 
 
 def _blocks(found):
@@ -406,12 +410,12 @@ def _block(x):
     """One message whole, for `kit words`."""
     whose = f", {x['whose']}" if x.get("whose") else ""
     return "\n".join([f"## {x['at'][:10]} {x['at'][11:16]}, to {x['to']}{whose}", *([f"Its number: {_short(x['id'])}"] if x.get("id") else []),
-                      *(f"> {line}".rstrip() for line in x["text"].splitlines()),
+                      *(f"> {line}".rstrip() for line in _shown(x).splitlines()),
                       *(f"- {note}" for note in x["notes"]), ""])
 
 
 def _said(days):
-    """Each message of his, the newest first: {"at", "sid", "text", "to", "notes", "jobs": that it stands with, "talks": said to the
+    """Each message of his, the newest first: {"at", "sid", "text", "shown": the text for a reader, who wrote what he quotes in it, "to", "notes", "jobs": that it stands with, "talks": said to the
     coordinator, "silent": no word came back, "open": not both done and told. Only a yes that was answered, a recorded answer and
     a number that a report answered are: a page or a brief that quotes them proves nothing, "left": [(job, number)] that is still to do}."""
     engine, talks, chats, texts, grams = common.engine(), _talks(), {}, [], {}
@@ -434,6 +438,7 @@ def _said(days):
         grams.update((g, set()) for _, some in pieces for g in some)
     places, whole = _places(grams, batches)
     out, heard = [], set()
+    quoted = said.Quoted(engine, lambda: all_)
     for t, text, pieces in texts:
         talk, title, answered = chats[t["sid"]]
         holds = {i for i, x in enumerate(places) if x["until"] >= t["at"]}  # one that was written before cannot hold it: he says it again
@@ -454,7 +459,7 @@ def _said(days):
         notes += [f"too short to look up: \"{' '.join(short)}\"" if there or loose else "too short to look up"] * bool(short)
         notes += ["a yes, and you answered since"] * (not pieces and not silent and not notes)
         job = jobs.get(t["sid"])
-        out.append({"at": t["at"], "id": t["id"], "sid": t["sid"], "text": text, "notes": notes, "talks": talk, "silent": silent,
+        out.append({"at": t["at"], "id": t["id"], "sid": t["sid"], "text": text, "shown": quoted.mark(text, t["sid"], t["at"]), "notes": notes, "talks": talk, "silent": silent,
                     "left": [x["left"] for x in there if x["left"]], "to": f"\"{title}\"" + (f", question \"{t['question']}\"" if t["question"] else ""), "jobs": {x["job"] for x in there} | {job},
                     "open": bool(silent or still or late or bare)})
     return out[::-1]

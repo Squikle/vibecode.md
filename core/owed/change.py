@@ -58,7 +58,7 @@ def _messages(have, numbers, strict=True):
     out = {n: known[n] for n in want & set(known)}
     if want - set(out):
         days = max(DAYS, words._days(words._book()[0]))
-        out |= {n: x for n, x in hear.kept(hear.typed(days)).items() if n in want}
+        out |= {n: x for n, x in hear.kept(x for x in hear.typed(days) if hear.number(x) in want).items()}
     if want - set(out):  # known in the words of a job alone
         out |= {n: x for n, x in hear.kept(words._passed([])).items() if n in want}
     if strict and (gone := sorted(want - set(out))):

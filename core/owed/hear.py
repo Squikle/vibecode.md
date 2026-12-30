@@ -26,7 +26,8 @@ def number(message):
 
 def kept(messages):
     """The same, as `words.json` keeps them for the page."""
-    return {number(x): {"at": x["at"], "text": mask.mask(x["text"].strip(), line=False)} for x in messages}
+    quoted = said.Quoted(common.engine())
+    return {number(x): {"at": x["at"], "text": x.get("shown") or quoted.mark(mask.mask(x["text"].strip(), line=False), x["sid"], x["at"])} for x in messages}
 
 
 def orders(text):
@@ -56,12 +57,16 @@ def take(have, messages):
             if not box or book.closed(box):
                 odd.append((mark, n))
             elif x["at"] > box["log"][0]["at"]:
-                entry = book.note(box, "the owner", "said" if what == "done" else "dropped", message=mark, text=_short(x["text"]))
+                entry = book.note(box, "the owner", "said" if what == "done" else "dropped", message=mark, text=_shown(x))
                 entry["at"] = x["at"]
                 if what == "drop":
                     box["dropped"] = {"at": x["at"], "words": entry["text"]}
                     book.ended(box, "taken off by their words")
     return odd
+
+
+def _shown(message):
+    return _short(said.shown(common.engine(), message))
 
 
 def _short(text):
@@ -76,7 +81,7 @@ def find(quote, box, now, after=None):
     if not found:
         common.refuse(f"the owner wrote no {quote!r} after {start[:16].replace('T', ' ')}, for box {box['n']}", "their newer words, letter by letter: all of one message, or pieces of three words or more with \"...\" "
                       "between them (one or two words are a whole message of the last 24 hours). Else ask them")
-    return {"message": number(found), "text": _short(found["text"]), "wrote": found["at"], "question": found["question"], "whole": found["text"]}
+    return {"message": number(found), "text": _shown(found), "wrote": found["at"], "question": found["question"], "whole": found["text"]}
 
 
 def kinds():

@@ -71,7 +71,7 @@ def _text(new, wide):
     if left := [f"{x['title']}: {y}" for x in new for y in [f"what follows its merge did not end: kit merge {x['id']}"] * _runs(x) + ((x["merged"] or {}).get("notes") or [])]:
         shown = [y if len(y) <= 2 * wide else f"{y[:wide]}...{y[3 - wide:]}" for y in left[:WHYS]] + [f"{len(left) - WHYS} more under notes in the closed.json of each"] * (len(left) > WHYS)
         text += f" Then look at what the merge left to you: {'. '.join(shown)}"
-    if undone := _list(new, lambda x: [f"{asks.short(y['text'], 80)}: {asks.state(y)}" for y in asks.ended(x["id"], *asks.LEFT, "replaced")], "asks.md", wide, WISHES):
+    if undone := _list(new, lambda x: [f"{asks.short(y['shown'], 80)}: {asks.state(y)}" for y in asks.ended(x["id"], *asks.LEFT, "replaced")], "asks.md", wide, WISHES):
         text += f" And one plain line for each wish of theirs that is not done, and why. {'. '.join(undone)}"
     if on := _list(new, lambda x: _aside(x["id"], wide) + [_whole(y, wide) for y in asks.ended(x["id"], "went on")], "asks.md, or `kit words <job>`", wide, WISHES):
         text += f" The builder took these for words that ask for nothing new, or they were typed into another chat of the job; does one ask for something, it is not done. {'. '.join(on)}"
@@ -82,7 +82,7 @@ def _text(new, wide):
 
 def _whole(x, wide):
     """A wish may stand behind the first words: one that is cut says where it is whole."""
-    cut = asks.short(x["text"], wide - 50)
+    cut = asks.short(x["shown"], wide - 50)
     return f"\"{cut}\"" + f" (whole: number {x['n']} in asks.md)" * cut.endswith("...")
 
 

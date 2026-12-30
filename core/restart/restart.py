@@ -9,6 +9,7 @@ from datetime import datetime
 from itertools import groupby
 
 import common
+from engine import said as quotes
 
 UP_S, TAKEN_S = 120, 90  # for the server to answer; for OpenCode to take up a cut turn by itself, which it does in 2 to 7 s
 UNDONE = ("cutting", "telling", "failed")
@@ -85,7 +86,7 @@ def ask(minutes, words=None, dry=False, off=False, tool=None):
         common.write(_file(), {"stage": "asked", "at": datetime.now().isoformat(timespec="seconds"), "go": go, "by": me, "words": words, "said": found["at"],
                                "server": server, "since": time.time() * 1000, "cut": cut, "told": {}})
         print(f"restarts at {_clock(go)}; who does not go on by themselves is told")
-    print(f'the owner, {found["at"]}: "{found["text"]}"')
+    print(f'the owner, {found["at"]}: "{quotes.shown(common.engine(), found)}"')
     common.detach([*common.kit_cmd(), "restart", "--job"], cwd=common.home(), log=_file("restart.log"))
     return 0
 

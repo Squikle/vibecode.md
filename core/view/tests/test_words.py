@@ -97,6 +97,23 @@ class Words(Shop):
         self.put(".work/kettle/report.md", SHOWN)
         self.assertIn("its report says \"done, `a.txt`\"", self.blocks()[8][2][0])
 
+    def test_what_they_quote_of_an_agent_is_shown_as_the_agents(self):
+        world, text = fake._load(), "'You know this from GitHub' yes, and paint the garden shed bright red"
+        world["messages"]["ses_c"] += [{**said("**Merge train:** You know this from [GitHub](https://example.com)."), "at": ago(minutes=2)}, {**said(text, "owner"), "at": ago(minutes=1)}]
+        world["messages"][self.kettle] += [{**said("I made the handle out of wood."), "at": ago(minutes=2)}, {**said("'I made the handle out of wood' why?", "owner"), "at": ago(minutes=1)}]
+        self.put(".work/kit/fake.json", world)
+        by = lambda who, quote: f"[the agent {who} wrote, {world['messages']['ses_c'][-2]['at'][:16].replace('T', ' ')}: {quote}]"
+        shown = by("coordinator", "'You know this from GitHub'") + " yes, and paint the garden shed bright red"
+        for args in ([], ["--open"], ["--open", "shed"], ["--after", "ses_c"]):
+            with self.subTest(args):
+                self.assertIn(shown, self.words(*args))
+        asked = by("builder", "'I made the handle out of wood'") + " why?"
+        self.assertIn(f"> {asked}\n", (self.top / ".work/kettle/asks.md").read_text(encoding="utf-8"))
+        self.assertEqual([x[1] for x in self.blocks("kettle")].count(asked), 1)  # the file has it as shown, and it is one message all the same
+        number = words._short(next(x["id"] for x in words._said(1) if x["text"] == text))
+        self.put("docs/BACKLOG.md", f"| 1 | `shed` | {shown} ({number}) |\n")  # somebody copied it as it was shown
+        self.assertIn("its place has each sentence", self.words("--kind", "wish", number))
+
     def test_all_that_is_on_one_job(self):
         passed = "in the coordinator's words"
         for job, want in (("kettle", [("No icons.", ""), ("Give the kettle a second handle on the left.", passed), ("Give the kettle a second handle on the left.", "")]),

@@ -1412,6 +1412,17 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.19
+
+A sentence of an agent that you quote in a message is shown as the agent's, in the new kit, `core/`.
+
+- **You answer an agent by copying its sentence in quote marks; other agents took it for your words.** Now it reads `[the agent builder wrote, 2026-01-31 09:05: 'It is done'] no it is not`, wherever
+  the kit shows your message or hands it on: `kit words`, `kit find`, `asks.md` and the message to a builder, the plan and its log, the start of a role, your settings.
+- **By code, no model:** marked is a quote of three words or more that stands in an earlier message of an agent in that chat. Your messages stay as they are.
+- **Not marked:** what you had said before the agent did, what the agent itself only quotes in double quote marks, a sentence that you put into other words, and what comes from a page, a program or another chat.
+- **A quote of your message counts** with the mark in it and without.
+- **The first `kit find` after the update builds its index anew,** once; that took about half a minute with 800 chats.
+- **Pages that were written before** stay as they are.
 ## core v3.1.0.18
 
 A clear go counts at the first try, in the new kit, `core/`.

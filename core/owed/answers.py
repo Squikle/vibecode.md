@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timedelta
 
 import common
+from engine import said as quotes
 from find import mask
 from owed import book, start
 from roles import goal
@@ -153,12 +154,12 @@ def _listed(w, found):
     while len(some) < len(found) and found[len(some)]["at"] == some[-1]["at"]:  # `upto` is a second: none of it may stay behind
         some.append(found[len(some)])
     since = (datetime.fromisoformat(some[0]["at"]) - timedelta(days=BACK_DAYS)).isoformat(timespec="seconds")
-    out = {}
+    out, quoted = {}, quotes.Quoted(w.b.engine)
     for sid in {x["sid"] for x in some}:
         theirs = []
         for m in w.b.engine.messages(sid, since):
             if m["who"] == "owner":
-                theirs.append(m)
+                theirs.append({**m, "text": quoted.mark(m["text"], sid, m["at"])})
             elif _long(m):
                 out[sid, _mark(m)] = m["text"], theirs
                 theirs = []

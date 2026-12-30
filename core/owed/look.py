@@ -64,7 +64,8 @@ def _list(w):
         have["late"] = sorted({hear.number(x) for x in loose} | _still(have, late, messages))
         for mark in set(have["late"]) - late:
             book.event("late", message=mark)
-        book.keep_words(hear.kept(loose))
+        known = book.words()
+        book.keep_words(hear.kept(x for x in loose if hear.number(x) not in known))
         day = page.due(world, have)
         shown = page.whole(world, have)
     memory["last"] = w.now  # only now is the list written: a look that broke off before is made up for by the next one

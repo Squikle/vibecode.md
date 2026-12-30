@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import common
+from engine import said as quotes
 from plan import decisions, docs, log, names, passes, word, yes
 from plan.book import RAW, SAME, WAITS, Backlog
 from plan.table import EMPTY, TICK, plain
@@ -358,7 +359,7 @@ def _refuse_known(name, found, book):
 
 
 def _spec(name, title, found, status, waits, same):
-    quote = (f"The owner, {found['at'][:10]}: \"{' '.join(found['text'].split())}\"" if found
+    quote = (f"The owner, {found['at'][:10]}: \"{' '.join(quotes.shown(common.engine(), found).split())}\"" if found
              else "The owner's words and nothing else, quoted, each with its date and the number of its message.")
     fill = {"title": title, "id": name, "status": status, "waits": waits or "nothing that is open", "same": same or "none", "words": quote}
     return re.sub(r"\{(\w+)\}", lambda m: fill.get(m[1], m[0]), docs.form("spec.md"))

@@ -72,7 +72,8 @@ class Project(unittest.TestCase):
         for pair in zip(asked or [""] * len(texts), texts):
             self.clock += 60
             self.at = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(self.clock))
-            talk += [{"at": self.at, "who": who, "text": x} for who, x in zip(("agent", "owner"), pair)]
+            talk += [{"at": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(self.clock - 30 * (who == "agent"))), "who": who, "text": x, **({"agent": "coordinator"} if who == "agent" else {})}
+                     for who, x in zip(("agent", "owner"), pair)]
         self.put(".work/kit/fake.json", json.dumps({"sessions": [{"id": "his", "ours": False, "parent": None}], "messages": {
             "his": talk + [{"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "who": "agent", "text": "He said: drop all of it now"}]}}))
 
@@ -186,6 +187,18 @@ class Word(Project):
                     self.kit(*args)
                     self.assertEqual([x for x in held if x != "row-numbers"], want)  # that one is held for the number alone, with none after it
 
+
+    def test_their_word_says_what_of_it_an_agent_wrote(self):
+        """Every place that hands their message on: what is printed, the log, a new spec. As it was shown there, it is still their word."""
+        self.backlog()
+        self.he_writes("'the old lamp goes first' no, `b` goes on top", asked=["**Then** the old lamp goes first, and `b` waits."])
+        shown = r"\[the agent coordinator wrote, \d{4}-\d\d-\d\d \d\d:\d\d: 'the old lamp goes first'\] no, `b` goes on top"
+        out = self.kit("plan", "word", "no, `b` goes on top", "--rows", "b", "--top")
+        self.assertRegex(out, f"(?m)^> {shown}$")
+        self.assertRegex(self.text("docs/log/order.md").splitlines()[-1], f'quote="{shown}"')
+        self.assertTrue(yes.said(re.search(shown, out)[0], "b"))
+        self.kit("plan", "add", "lamp", "x", "--spec", "--words", re.search(shown, out)[0])
+        self.assertRegex(self.text("docs/specs/lamp.md"), f'"{shown}"')
 
     def test_his_whole_message_is_kept_and_only_that_is_his_yes(self):
         self.backlog()

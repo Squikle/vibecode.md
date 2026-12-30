@@ -53,25 +53,22 @@ def _before(engine, found):
 def show(found, ids=()):
     """The whole message, what it answers, and three that they wrote after it: the next one, which may take it back, and the newest
     that name the row. `ids`: the rows that it was kept for."""
-    quote = lambda text: [f"> {x}" for x in text.splitlines()]
-    after = [[f"AFTER it they wrote, {t['at']}, does it still hold?", *quote(t["text"])] for t in found.get("since", ())]
+    quote, quoted = lambda text: [f"> {x}" for x in text.splitlines()], quotes.Quoted(common.engine())
+    theirs = lambda t: quote(quoted.mark(t["text"], t["sid"], t["at"]))
+    after = [[f"AFTER it they wrote, {t['at']}, does it still hold?", *theirs(t)] for t in found.get("since", ())]
     if len(after) > 3:
         after[1:-2] = [[f"({len(after) - 3} more in between, not shown)"]]
-    return "\n".join([*([f"kept as their word on {', '.join(f'`{x}`' for x in ids)}:"] if ids else []), f"The owner, {found['at']}, {quotes.behind(found) or 'the whole message'}:", *quote(found["text"]),
+    return "\n".join([*([f"kept as their word on {', '.join(f'`{x}`' for x in ids)}:"] if ids else []), f"The owner, {found['at']}, {quotes.behind(found) or 'the whole message'}:", *theirs(found),
                       *(["Before it the agent wrote:", *quote(found["before"])] if found["before"] else []),
                       *(x for lines in after for x in lines)])
-
-
-def _words(text):
-    return re.findall(r"\w+", text.casefold())
 
 
 def _title(row, book):
     """What the row is called: its title up to the first `:`, `;`, `.` or bracket, when that is three words or more and no other
     row begins so; else all of it."""
     short = re.split(r"[:;.](?=\s)|\s\(", row.title, maxsplit=1)[0]
-    n = len(_words(short))
-    return short if n > 2 and sum(_words(x.title)[:n] == _words(short) for x in book.rows) == 1 else row.title
+    n = len(quotes._words(short))
+    return short if n > 2 and sum(quotes._words(x.title)[:n] == quotes._words(short) for x in book.rows) == 1 else row.title
 
 
 def _numbered(text, row, book):
@@ -89,7 +86,7 @@ def _names(text, row, book, theirs=False):
         return True
     if row.id in TICK.findall(text) or "-" in row.id and re.search(rf"(?<![\w.-]){re.escape(row.id)}(?![\w-])", text):
         return True
-    flat = lambda x: f" {' '.join(_words(x))} "
+    flat = lambda x: f" {' '.join(quotes._words(x))} "
     title, text = flat(_title(row, book)), flat(text)
     for x in book.rows:
         if x is not row and title in flat(x.title) != title:
@@ -131,7 +128,7 @@ def heard(quote, row):
     """(the owner's message about this row, for `show`, or None; why it does not count). The quote is the whole message. It says that
     they wrote it about the row: not about which step, and not that it was a yes. Nothing once the row is done, dropped or on
     hold, and never from a file that git tracks: that came with the project."""
-    mine = [x for x in _kept() if _words(quote) and _words(x["text"]) == _words(quote) and row in x["rows"]]
+    mine = [x for x in _kept() if quotes._words(quote) and quotes._words(x["text"]) == quotes._words(quote) and row in x["rows"]]
     if not mine:
         return None, f"no message of theirs about `{row}` with just these words is kept"
     if common.planted():

@@ -23,7 +23,7 @@
 - A question in the question tool is the agent's, the answer the owner's; a hit on one shows the other in brackets.
 - `engine.messages` decides the rest. What a program posted into a chat counts as `code`, and so does a typed message that is only a `<system-reminder>`, a background result or a `[watch]` line.
 - `code` is also a brief from one agent to another: the engine cannot tell them apart.
-- Text that the owner pasted counts as the owner's.
+- Text that the owner pasted counts as the owner's. What they quote of an agent of that chat is shown with who wrote it and when (`../engine/README.md`), also where a hit begins in the middle of it. That stands in the index, so those words are found too: a search for `coordinator` also finds messages that quote it.
 
 **A repeat** is left out only when the same speaker's text is equal but for case and blanks; the newest is shown, and the last line counts the others.
 

@@ -161,6 +161,29 @@ class Spawn(Project):
         self.kit("spawn", "builder", "b1", "--key", "a word of code", "--note", "The gate is red")
         self.assertEqual(text, file.read_text(encoding="utf-8"), "only what is asked gets a number")
 
+    def test_a_builder_reads_who_wrote_what_the_owner_quotes(self):
+        self.batch()
+        self.kit("spawn", "builder", "b1")
+        world, at = fake._load(), lambda minutes: (datetime.now() - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+        world["sessions"].append({**world["sessions"][0], "id": "ses_c", "role": "coordinator", "agent": "coordinator", "batch": None, "ours": False})
+        text, when = "'The lid is made of glass' no, take wood", at(2)
+        world["messages"]["ses_c"] = [{"id": who, "at": when_, "who": who, "text": said, "tools": [], "aborted": False, "failed": None}
+                                      for who, when_, said in (("agent", when, "**The lid** is made of glass."), ("owner", at(1), text))]
+        common.write(common.work() / "kit/fake.json", world)
+        shown = f"[the agent coordinator wrote, {when[:16].replace('T', ' ')}: 'The lid is made of glass'] no, take wood"
+        for note, n in ((text, 1), (shown, 1), (f"{shown}, oak", 2)):  # as they typed it, as it was shown, and in the coordinator's words
+            with self.subTest(note):
+                self.assertEqual(self.kit("spawn", "builder", "b1", "--note", note)[0], 0)
+                self.assertEqual((len(asks.read("b1")), asks.read("b1")[-1]["typed"]["text"]), (n, text))
+                self.assertIn(shown, self.said("builder")[-1])
+        self.assertEqual(asks.path("b1").read_text(encoding="utf-8").count(f"> {shown}"), 3)
+        world = fake._load()
+        world["messages"]["ses_c"].append({**world["messages"]["ses_c"][-1], "id": "again", "at": at(0), "text": f"I said: {shown}"})  # they pasted it as it was shown
+        common.write(common.work() / "kit/fake.json", world)
+        for _ in range(2):  # sent twice, it is one wish
+            self.assertEqual(self.kit("spawn", "builder", "b1", "--note", f"I said: {shown}")[0], 0)
+            self.assertEqual(len(asks.read("b1")), 3)
+
     def test_what_is_said_again_is_a_new_wish_and_the_coordinator_sees_what_is_left(self):
         self.batch()
         self.kit("spawn", "builder", "b1")

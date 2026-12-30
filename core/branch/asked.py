@@ -61,7 +61,7 @@ def word(chat: str, to: str, sha: str) -> dict:
                     common.refuse("it cannot be seen here whether the owner wrote something since: OpenCode's table `session_inbox` is not there, or has another form",
                                   f"no typed yes counts here, so they push it themselves: {_theirs(sha, to)}")
                 return said
-    common.refuse(f"the owner's newest word in this chat is no yes to a push of {sha[:7]} to {to}: \"{' '.join(last[-1]['text'].split())[:200]}\"", ask)
+    common.refuse(f"the owner's newest word in this chat is no yes to a push of {sha[:7]} to {to}: \"{' '.join(quotes.shown(common.engine(), last[-1]).split())[:200]}\"", ask)
 
 
 def _ask(to: str, sha: str) -> str:

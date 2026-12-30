@@ -30,8 +30,9 @@ def path(batch):
 
 
 def read(batch, report=None):
-    """[{"n", "at", "text", "typed", "by", "end", "how"}], the oldest first. `text`: what was sent; `typed`: {"at", "id", "text"}, the owner's
-    own message behind it as they typed it, or None; the two are one where nobody put it into other words. `by`: the number that replaced
+    """[{"n", "at", "text", "shown", "typed", "by", "end", "how"}], the oldest first. `text`: what was sent; `typed`: {"at", "id", "text", "shown"}, the
+    owner's own message behind it as they typed it, or None; the two are one where nobody put it into other words. `shown`: the same for a
+    reader, as it stands in the file: with who wrote what they quote in it. `by`: the number that replaced
     it, or None. `how`: what the report says of it."""
     out, into = [], None
     for line in (common.read(path(batch)) or "").splitlines():
@@ -42,12 +43,14 @@ def read(batch, report=None):
             into = out[-1]["typed"] = {"at": his[1], "id": his[2], "text": ""}
         elif out and line.startswith(">"):  # quoted, so a line of theirs that looks like a head is none
             into["text"] += line[1:].removeprefix(" ") + "\n"
-    said = answers((common.read(common.work() / batch / "report.md") if report is None else report) or "")
+    told = answers((common.read(common.work() / batch / "report.md") if report is None else report) or "")
     for x in out:
         for some in (x, x["typed"] or {"text": ""}):
-            some["text"] = some["text"].strip()
-        x["text"] = x["text"] or (x["typed"] or x)["text"]
-        x["how"] = said.get(x["n"], "")
+            some["shown"] = some["text"].strip()
+            some["text"] = said.unmarked(some["shown"])
+        for key in ("text", "shown"):
+            x[key] = x[key] or (x["typed"] or x)[key]
+        x["how"] = told.get(x["n"], "")
         x["end"] = "replaced" if x["by"] else next((e for e in ("done", "not done", "went on") if x["how"].lower().startswith(e)), "open")
     return out
 
@@ -59,11 +62,12 @@ def take(batch, texts=None):
     sid, handed = engine.session_id("builder", batch), records.read(common.work() / batch / "ready.json", "ready") or {}
     if not (mine := _since(batch, [sid], texts, sid=sid, live=handed and records.here(handed))):
         return
+    quoted = said.Quoted(engine, texts and (lambda: texts))
     with common.lock(f"asked-{batch}"):
         have = {x["typed"]["id"] for x in read(batch) if x["typed"]}
         for t in mine:
             if t["id"] not in have:
-                _write(batch, [_theirs(t), _quote(mask.mask(t["text"].strip(), line=False))], at=t["at"])
+                _write(batch, [_theirs(t), _quote(quoted.mark(mask.mask(t["text"].strip(), line=False), t["sid"], t["at"]))], at=t["at"])
 
 
 def _since(batch, sids, texts=None, **more):
@@ -81,7 +85,8 @@ def aside(batch):
     """[(role, what the owner typed to it)] of the job's other chats: it has no number and stops nothing, so the merge message names it."""
     engine = common.engine()
     whose = {engine.session_id(role, batch): role for role in roles.table(common.home()) if role != "builder"}
-    return [(whose[t["sid"]], mask.mask(t["text"].strip(), line=False)) for t in _since(batch, whose)]
+    quoted = said.Quoted(engine)
+    return [(whose[t["sid"]], quoted.mark(mask.mask(t["text"].strip(), line=False), t["sid"], t["at"])) for t in _since(batch, whose)]
 
 
 def put(batch, text, replaces=None, words=None):
@@ -97,16 +102,16 @@ def put(batch, text, replaces=None, words=None):
         there = [x for x in have if x["end"] == "open" and x["typed"] and his and x["typed"]["id"] == his["id"]
                 and his["sid"] == common.engine().session_id("builder", batch)]
         last = (there or have or [{"n": 0, "end": "", "typed": None, "text": ""}])[-1]
-        again = there or (last["end"], (last["typed"] or {}).get("id"), last["text"]) == ("open", his and his["id"], his["text"] if alone else note)
+        again = there or (last["end"], (last["typed"] or {}).get("id"), last["text"]) == ("open", his and his["id"], said.unmarked(his["text"] if alone else note))
         n = last["n"] if again else max((x["n"] for x in have), default=0) + 1
         if replaces not in (None, n):
             whole = re.sub(rf"(?m)^(## {replaces}\. [^\n]*?)(?:, replaced by \d+)?$", rf"\1, replaced by {n}", common.read(path(batch)))
             common.write(path(batch), whole)
-        if there and not alone and note != last["text"]:  # "ten of them" says nothing without its question
+        if there and not alone and said.unmarked(note) != last["text"]:  # "ten of them" says nothing without its question
             common.write(path(batch), re.sub(rf"(?m)^## {n}\. .*$", lambda m: f"{m[0]}\n\n{PASSED}:\n\n{_quote(note)}", common.read(path(batch))))
         if not again:
             parts = [] if alone else [PASSED + ("" if his else ", and no message of the owner holds them") + ":", _quote(note)]
-            _write(batch, parts + ([_theirs(his), _quote(his["text"])] if his else []), replaces)
+            _write(batch, parts + ([_theirs(his), _quote(his["shown"])] if his else []), replaces)
         return next(x for x in read(batch) if x["n"] == n)
 
 
@@ -123,8 +128,8 @@ def _theirs(t):
 
 def told(x):
     """The lines that give a wish to its builder: whose words they are stands above them."""
-    his = [f"The owner typed, {x['typed']['at']}:", x["typed"]["text"]] if x["typed"] else []
-    return his if x["typed"] and x["typed"]["text"] == x["text"] else [f"{PASSED}:", x["text"], *his]
+    his = [f"The owner typed, {x['typed']['at']}:", x["typed"]["shown"]] if x["typed"] else []
+    return his if x["typed"] and x["typed"]["text"] == x["text"] else [f"{PASSED}:", x["shown"], *his]
 
 
 def _quote(text):
@@ -135,10 +140,11 @@ def _typed(words):
     """The owner's newest message of a week that holds these words, or that stands in them, as they typed it: a plugin may have given
     the coordinator other words, so both are looked at. None: there is none, or the chats cannot be read now."""
     with contextlib.suppress(Exception):  # a help: it stops no wish on its way
-        for t in reversed(common.engine().owner_texts(kit=True)):
+        for t in reversed(texts := common.engine().owner_texts(kit=True)):
             forms = [t["text"], t.get("seen") or t["text"]]
             if any(said.find(words, [{**t, "text": x}]) or said.find(x, [{"at": t["at"], "text": words}]) for x in forms):
-                return {**t, "text": mask.mask(t["text"].strip(), line=False), "same": said._words(words) in map(said._words, forms)}
+                text = mask.mask(t["text"].strip(), line=False)
+                return {**t, "text": text, "shown": said.Quoted(common.engine(), lambda: texts).mark(text, t["sid"], t["at"]), "same": said._words(words) in map(said._words, forms)}
     return None
 
 
@@ -176,13 +182,13 @@ def state(x):
 
 def beside(batch, x):
     """For the coordinator, who decides whether two go against each other: what is left beside number `x`, or ""."""
-    others = [f"{y['n']} \"{short(y['text'], 100)}\" ({state(y)})" for y in ended(batch, *LEFT) if y["n"] != x["n"]]
+    others = [f"{y['n']} \"{short(y['shown'], 100)}\" ({state(y)})" for y in ended(batch, *LEFT) if y["n"] != x["n"]]
     return f"Number {x['n']} of {batch}. Not done beside it: {'; '.join(others)}. " \
            "Does it take the place of one: the same words again with --replaces <number>" if others else ""
 
 
 def line(x):
-    return f"{x['n']}, {x['at']}: {short(x['text'])}" + " (the coordinator's words)" * (x["typed"] is None or x["typed"]["text"] != x["text"])
+    return f"{x['n']}, {x['at']}: {short(x['shown'])}" + " (the coordinator's words)" * (x["typed"] is None or x["typed"]["text"] != x["text"])
 
 
 def how(batch, left):

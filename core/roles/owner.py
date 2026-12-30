@@ -305,7 +305,7 @@ def around(found):
         common.refuse("something was sent into that chat that its agent was not given yet: if it is the owner's, it may take their yes back",
                       "read it first: it comes with the next step of that chat, or when its turn ends")
     since = (datetime.fromisoformat(found["at"]) - timedelta(days=7)).isoformat(timespec="seconds")
-    rows = [m for m in common.engine().messages(found["sid"], since) if (m["who"] in ("owner", "agent") or m.get("unsure")) and m["text"].strip()]
+    rows = [{**m, "sid": found["sid"]} for m in common.engine().messages(found["sid"], since) if (m["who"] in ("owner", "agent") or m.get("unsure")) and m["text"].strip()]
     at = next((i for i, m in enumerate(rows) if m["who"] == "owner" and (m["at"], m["text"]) == (found["at"], found["text"])), None)
     if at is None:
         return [m for m in rows if m["at"] < found["at"] or m["at"] == found["at"] and m["who"] == "agent"], [m for m in rows if m["at"] > found["at"]]
@@ -341,7 +341,7 @@ def flat(text):
 def _whole(found):
     """The message the quote is from: a "no" before it, or a text they only pasted, shows there."""
     behind = ", ".join(x for x in (found.get("at"), quotes.behind(found)) if x)
-    return "".join([f"\nThe owner, {behind}:", *(f"\n> {x}" for x in found["text"].splitlines())]) if "text" in found else ""
+    return "".join([f"\nThe owner, {behind}:", *(f"\n> {x}" for x in quotes.shown(common.engine(), found).splitlines())]) if "text" in found else ""
 
 
 def opens(project):

@@ -105,6 +105,30 @@ class Order(World):
         self.say("ses_a", "user", "the lamp is broken", 1)
         self.assertEqual(self.ids("green lamp", "--in", "chats")[:5], want)
 
+    def test_what_the_owner_quotes_of_an_agent_is_shown_as_the_agents(self):
+        self.session("ses_a", agent="coordinator")
+        long = "The zebra stands in the green field and looks at us. " + "It eats the grass that grows there. " * 60 + "At night the quagga sleeps."
+        self.say("ses_a", "assistant", f"**Now:** {long}", 3, agent="writer")
+        self.find("zebra")  # what the agent wrote is in the index already
+        self.say("ses_a", "user", f"'{long}' no okapi", 2)
+        by = "[the agent writer wrote, "
+        for word, more in (("zebra", "'The zebra stands"), ("quagga", "quagga sleeps.'] no okapi")):  # the end of it lies in another piece
+            with self.subTest(word):
+                hit = next(x for x in self.find(word, "--in", "chats").split("\n\n")[0].split("\n") if by in x)
+                self.assertIn(more, hit)
+                self.assertLess(hit.index(by), hit.index(more))
+        self.assertIn(by, self.find("--show", self.ids("okapi")[0]))
+        self.say("ses_a", "user", "'it stands in no message of an agent' okapi two", 1)
+        self.assertIn("   'it stands in no message of an agent' okapi two\n", self.find("okapi two"))
+        self.session("ses_b")
+        self.say("ses_b", "user", "the gnu sleeps at noon", 9)
+        self.say("ses_a", "assistant", "Noted: the gnu sleeps at noon.", 0.9, agent="writer")
+        self.say("ses_a", "user", "'the gnu sleeps at noon' okapi three", 0.8)
+        self.assertIn("   'the gnu sleeps at noon' okapi three\n", self.find("okapi three"))  # their own words, from another chat
+        asked = self.say("ses_a", "assistant", "The okapi wears a red hat. Which one?", 0.7, agent="writer")
+        self.part(asked, "ses_a", "tool", NOW, name="question", state={"input": {"questions": [{"question": "Which emu?"}]}, "metadata": {"answers": [["not 'The okapi wears a red hat' but okapi four"]]}})
+        self.assertRegex(self.find("okapi four"), r"not \[the agent writer wrote, [\d :-]+: 'The okapi wears a red hat'\] but okapi four")
+
     def test_a_word_of_two_parts(self):
         self.session("ses_a")
         apart = self.say("ses_a", "user", "short and long term storage", 1)

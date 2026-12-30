@@ -362,7 +362,7 @@ def messages(sid, since=None):
             agent = r["type"] == "assistant"
             out.append({"id": r["id"], "at": _iso(r["time_created"]),
                         "who": "agent" if agent else "owner" if his else "code",
-                        "text": "\n".join(mine["text"]) if agent else his or _text(data), "tools": mine["tool"],
+                        "text": "\n".join(mine["text"]) if agent else his or _text(data), "tools": mine["tool"], **({"agent": data["agent"]} if agent and data.get("agent") else {}),
                         "unsure": r["type"] == "user" and not (his or child["parent_id"] or _timed(data)),
                         "aborted": error.get("type") == "aborted",
                         "failed": error.get("message") or "failed" if error and error.get("type") != "aborted" else None})

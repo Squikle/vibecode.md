@@ -32,7 +32,7 @@ def place():
 def _code():
     """An index made by other code is built again; `rank.py` and `cli.py` may change without that."""
     return hashlib.sha256(b"".join((HERE / name).read_bytes() for name in (
-        "chats.py", "files.py", "index.py", "mask.py"))).hexdigest()[:12]
+        "chats.py", "files.py", "index.py", "mask.py", "../engine/said.py"))).hexdigest()[:12]
 
 
 def _open():

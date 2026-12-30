@@ -61,6 +61,60 @@ class Typed(unittest.TestCase):
                 self.assertEqual(said.typed(text, COMMANDS), want)
 
 
+class Quotes(Project):
+    """Whose words are those that they quote? What an agent wrote is marked, and nothing else."""
+    TOLD = [("08:00", "owner", "Let us start with the roof."),
+            ("09:00", "builder", "**The lamp is _ready_,** see [the page](a/b.html) and tell me.\nYou don't need a ladder for it. The \"old\" lamp goes out."),
+            ("09:10", "builder", "Fine: let us start with the roof. You said \"we had much trouble with it\".\n> **Your words:** the door shall be green\n"
+                                 "\u041b\u0430\u043c\u043f\u0430 \u0443\u0436\u0435 \u0433\u043e\u0440\u0438\u0442. Run `a['b'] = lamp` now."),
+            ("09:20", "helper", "You don't need a ladder for it."), ("11:00", "builder", "That comes after their message.")]
+
+    def marked(self, text):
+        rows = [{"at": f"2026-01-31T{at}:07", "who": who if who == "owner" else "agent", "text": said_, **({"agent": who} if who == "helper" else {})} for at, who, said_ in self.TOLD]
+        world = {"sessions": [{"id": "his", "role": "builder", "title": "x", "parent": None, "closed": False}], "messages": {"his": rows}}
+        with mock.patch.object(fake, "_load", return_value=world):
+            return said.Quoted(fake, lambda: [{"at": "2026-01-30T10:00:00", "text": "tell me: the lamp goes out", "question": ""}]).mark(text, "his", "2026-01-31T10:00:00")
+
+    def test_what_an_agent_wrote_is_marked_and_nothing_else(self):
+        by = lambda text, who="builder", at="09:00": f"[the agent {who} wrote, 2026-01-31 {at}: {text}]"
+        for text, want in (("'see the page and tell' i did", by("'see the page and tell'") + " i did"),  # half a sentence
+                           ("no: 'The lamp is ready, see the page and tell me.'", "no: " + by("'The lamp is ready, see the page and tell me.'")),  # bold signs and a link in it
+                           ("'You don't need a ladder for it.' it's high", by("'You don't need a ladder for it.'", "helper", "09:20") + " it's high"),  # the newest, by who wrote that one
+                           ("\"don't need a ladder \" why?", by("\"don't need a ladder \"", "helper", "09:20") + " why?"),
+                           ("('The \"old\" lamp goes out')\nand \u201csee the page\u201d", "(" + by("'The \"old\" lamp goes out'") + ")\nand " + by("\u201csee the page\u201d")),
+                           ("\u00ab\u041b\u0430\u043c\u043f\u0430 \u0443\u0436\u0435 \u0433\u043e\u0440\u0438\u0442\u00bb \u0434\u0430", by("\u00ab\u041b\u0430\u043c\u043f\u0430 \u0443\u0436\u0435 \u0433\u043e\u0440\u0438\u0442\u00bb", at="09:10") + " \u0434\u0430"),
+                           *((x, x) for x in ("'let us start with the roof' i said", "'we had much trouble with it' was mine", "'the door shall be green' too",  # an agent says their own words back
+                                              "'Lamps are sold in every town' says their page", "'a ladder' yes", "'after their message' no", "'you need a ladder for it'",  # the web, too short, later, other words
+                                              " ''", "'see the page", "it's the boys' lamp, isn't it?", "'Run a['b'] = lamp now'", "see the page and tell", "")),
+                           ("'lamp goes out'", "'lamp goes out'")):  # they had said it in another chat
+            with self.subTest(text):
+                got = self.marked(text)
+                self.assertEqual(got, want)
+                self.assertEqual((said.unmarked(got), self.marked(got)), (text, got))
+                if text.strip("' "):  # who copies it as it was shown quotes their message, whole and letter by letter
+                    self.assertTrue(said.find(got, [{"at": NOW.isoformat(), "text": text}], NOW))
+        pasted = "'nobody said this' and 'see the page and tell'"
+        for most, want in ((2, "'nobody said this' and " + by("'see the page and tell'")), (1, pasted)):  # a file with thousands of quote marks
+            with self.subTest(most), mock.patch.object(said, "LOOKS", most):
+                self.assertEqual(self.marked(pasted), want)
+        self.assertIsNone(said.find("[the agent builder wrote, 2026-01-31 09:00: 'yes, go on'] now", [{"at": NOW.isoformat(), "text": "go on now"}], NOW))
+
+    def test_their_words_in_another_chat_are_read_when_nobody_hands_them_in(self):
+        at = lambda minutes: (datetime.datetime.now() - datetime.timedelta(minutes=minutes)).isoformat(timespec="seconds")
+        for before, marked in (("The lamp goes out, I think", False), ("something else", True)):
+            world = {"sessions": [{"id": sid, "role": "builder", "title": "x", "parent": None, "closed": False, "ours": False} for sid in ("his", "other")], "messages": {
+                "other": [{"at": at(9), "who": "owner", "text": before}], "his": [{"at": at(5), "who": "agent", "text": "Noted: the lamp goes out."}]}}
+            with self.subTest(before), mock.patch.object(fake, "_load", return_value=world):
+                self.assertEqual(said.Quoted(fake).mark("'the lamp goes out' yes", "his", at(1)).startswith("[the agent builder wrote, "), marked)
+
+    def test_a_part_of_a_marked_text_says_whose_it_is(self):
+        head = "[the agent builder wrote, 2026-01-31 09:00: "
+        text = f"so {head}'The lamp is ready'] no"
+        for at, want in ((0, text), (3, text[3:]), (9, text[3:]), (text.index("is ready"), head + "'...is ready'] no"), (text.index(" no"), " no"), (len(text), "")):
+            with self.subTest(at):
+                self.assertEqual(said.cut(text, at), want)
+
+
 class Fake(Project):
     def test_one_role_and_batch_is_one_session_and_one_key_one_message(self):
         a = fake.start("builder", "b1", "go", "k1", "m", "high")

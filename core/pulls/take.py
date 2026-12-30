@@ -5,6 +5,7 @@ import re
 
 import common
 from branch import shared, state
+from engine import said as quotes
 from pulls import book, room, server, yes
 from roles import owner
 
@@ -97,7 +98,7 @@ def _new(n, job, words, after):
     if any((at := f"{x}/".casefold()).startswith(acts) or any(y.startswith(at) for y in acts) or re.search(SHORT, x) for x in names if x):  # `Tools/Kit` can be the same folder; a link may stand for it, or for one above it
         common.refuse(f"#{n} changes the kit's copy or records, git's hooks or `.lfsconfig`, or has a short name (`GITHOO~1`) that can stand for one: that acts here before anybody tests it",
                       "tell the owner, and offer to close it and to ask for the change without that")
-    text = BRIEF.format(n=n, who=pull["who"], at=found["at"], words="\n".join(f"> {x}" for x in found["text"].splitlines()), head=pull["head"], base=base,
+    text = BRIEF.format(n=n, who=pull["who"], at=found["at"], words="\n".join(f"> {x}" for x in quotes.shown(common.engine(), found).splitlines()), head=pull["head"], base=base,
                         about=here / "about.md", review=look["file"], job=job, kit=common.kit_cmd()[-1])
     common.write(here / "brief.md", text)
     room.hand_over(n, pull["head"])

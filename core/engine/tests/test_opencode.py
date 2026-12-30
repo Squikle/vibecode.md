@@ -190,7 +190,7 @@ class Reads(World):
         self.message("ses_a", "user", -9, text="old")
         self.message("ses_a", "user", -5, text="Polished.", metadata={"promptPolish": {"original": "raw words"}})
         self.message("ses_a", "assistant", -4, [("text", {"text": "one"}), ("tool", {"name": "shell"}),
-                                                ("reasoning", {"text": "hm"}), ("text", {"text": "two"})])
+                                                ("reasoning", {"text": "hm"}), ("text", {"text": "two"})], agent="writer")
         self.message("ses_a", "synthetic", -3, text="from code")
         self.message("ses_a", "user", -3, text="on time", metadata={"automation": {}})
         self.message("ses_a", "user", -3, text="posted", files=None)
@@ -206,6 +206,7 @@ class Reads(World):
             ("code", "from code", [], False, None), ("code", "on time", [], False, None),
             ("code", "posted", [], False, None), ("code", "by a run", [], False, None), ("code", " [watch]\nWATCH[x]: y", [], False, None), ("owner", "mine ", [], False, None),
             ("agent", "", [], True, None), ("agent", "", [], False, "limit")])
+        self.assertEqual([m["agent"] for m in engine.messages("ses_a", at(-5)) if "agent" in m], ["writer"])  # who of a chat's agents wrote it
         self.assertEqual([m["who"] for m in engine.messages("ses_child")], ["code"])
         self.assertEqual((len(engine.messages("ses_a")), engine.messages("none")), (11, []))
         # a yes must surely be the owner's; a no may be, and what they type in `opencode mini` has the form of "posted"

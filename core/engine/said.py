@@ -1,5 +1,6 @@
 """What of a message is the owner's own, and did he say these words? The rules are the same for every engine; the engine brings the
 texts."""
+import bisect
 import datetime
 import functools
 import re
@@ -85,8 +86,134 @@ def behind(found):
     return f"behind the command `/{found['command']}`" if found.get("command") else ""
 
 
+CLOSES = {"'": "'", '"': '"', "\u2018": "\u2019'", "\u201c": "\u201d\"", "\u201e": "\u201c\u201d\"", "\u00ab": "\u00bb"}  # each mark that opens a quote, and what closes it
+OPENS = re.compile(rf"(?<![\w{''.join(CLOSES)}])[{''.join(CLOSES)}](?=\S)")
+WROTE = re.compile(rf"\[the agent [\w.-]+ wrote, \d{{4}}-\d\d-\d\d \d\d:\d\d: (?=[{''.join(CLOSES)}])")
+CITED = re.compile(r'"[^"\n]+"|[\u201c\u201e][^\u201c\u201d\n]+[\u201c\u201d]|\u00ab[^\u00bb\n]+\u00bb')  # not in single marks: an apostrophe looks like one
+LOOKS = 300  # in one message, through all that the agents of its chat wrote: a pasted file may have thousands of quote marks; real ones needed 51 at most
+ENDS = re.compile(rf"(?<=[{''.join({*''.join(CLOSES.values())})}])\]")
+
+
+class Quoted:
+    """The owner answers an agent by its own sentence in quote marks. Where such a message is shown, `mark` says of each such passage which
+    agent wrote it and when: `[the agent builder wrote, 2026-01-31 09:05: 'It is done'] no it is not`. By code: the passage stands in an
+    earlier message of an agent in that chat. Agents repeat the owner's words, so it does not count where the owner wrote it before that,
+    nor where the agent has it only in double quote marks or behind `>`: it may have mended their spelling. `typed`: gives what they wrote in
+    all chats, as `owner_texts` does, for what an agent repeats from another one; without it that is read, a week of it. It is asked for
+    only when a passage is an agent's, as reading it takes seconds."""
+
+    def __init__(self, engine, typed=None):
+        self.engine, self.chats, self._typed = engine, {}, typed or functools.partial(engine.owner_texts, kit=True)
+
+    @functools.cached_property
+    def typed(self):
+        return _Told([(t["at"], t["text"], "") for t in self._typed() if not t["question"]])
+
+    def mark(self, text, sid, at):
+        """`at`: when they sent it, as the engine gives it. After LOOKS searches the rest stays as it is."""
+        out, end, start, left = [], 0, OPENS.search(text), [LOOKS]
+        while start and left[0]:
+            begins = start.start()
+            if found := self._passage(text, start, sid, at, left):
+                closes, wrote, agent = found
+                agent = re.sub(r"[^\w.-]", "-", agent or (self.engine.who(sid) or {}).get("agent") or "unknown")
+                out += [text[end:begins], f"[the agent {agent} wrote, {wrote[:16].replace('T', ' ')}: ", text[begins:closes], "]"]
+                end = closes
+            start = OPENS.search(text, max(end, begins + 1))
+        return "".join(out) + text[end:]
+
+    def _passage(self, text, start, sid, at, left):
+        """(where the longest quote ends that begins here and is an agent's, when it was written, by whom if that is known), or None. An apostrophe looks like
+        the end of a quote, so each end is tried, until the words up to there are no agent's any more. `left`: [how many searches are left]."""
+        agents, theirs = self._chat(sid)
+        best = None
+        for close in re.finditer(rf"[{CLOSES[start[0]]}](?!\w)", text[start.end():]):
+            if not left[0]:
+                break
+            left[0] -= 1
+            words = _flat(text[start.end():start.end() + close.start()])
+            if words.strip() and not agents.holds(words, at):
+                break
+            if len(words.split()) > SHORT_WORDS and not ENDS.search(text, start.end(), start.end() + close.end() + 1):  # `unmarked` would take that one for ours
+                best = start.end() + close.end(), words
+        if not best:
+            return None
+        first, wrote = agents.oldest(best[1]), agents.newest(best[1], at)
+        return (best[0], *wrote) if wrote and not any(x.holds(best[1], first) for x in (theirs, self.typed)) else None
+
+    def _chat(self, sid):
+        if sid not in self.chats:
+            rows = self.engine.messages(sid)
+            self.chats[sid] = (_Told([(m["at"], re.sub(r"(?m)^[ \t]*>.*$", "", m["text"]), m.get("agent")) for m in rows if m["who"] == "agent"]),
+                               _Told([(m["at"], m["text"], "") for m in rows if m["who"] == "owner"]))
+        return self.chats[sid]
+
+
+class _Told:
+    """Messages, the oldest first, as one row of words: a search over a day of 4,000 is one look through it."""
+
+    def __init__(self, rows):
+        rows = sorted(rows, key=lambda row: row[0])
+        self.rows, self.starts, self.parts = rows, [0], [_flat(text) + "\n" for _, text, _ in rows]
+        for part in self.parts:
+            self.starts.append(self.starts[-1] + len(part))
+        self.words, self.times = "".join(self.parts), [row[0] for row in rows]
+
+    def _end(self, before):
+        return self.starts[bisect.bisect_left(self.times, before)]
+
+    def holds(self, words, before):
+        """Does one that is older than `before` have these words?"""
+        return self.words.find(words, 0, self._end(before)) >= 0
+
+    def oldest(self, words):
+        """When the first one with these words was written."""
+        return self.times[bisect.bisect_right(self.starts, self.words.find(words)) - 1]
+
+    def newest(self, words, before):
+        """(when, by whom) of the newest one older than `before` that has these words as its own, not only as a quote, or None."""
+        end = self._end(before)
+        while (at := self.words.rfind(words, 0, end)) >= 0:
+            i = bisect.bisect_right(self.starts, at) - 1
+            when, text, whom = self.rows[i]
+            if self.parts[i].count(words) > sum(_flat(x).count(words) for x in CITED.findall(text)):
+                return when, whom
+            end = self.starts[i]
+        return None
+
+
+def _flat(text):
+    """Its words alone, a blank around each: no bold signs, no address behind a link."""
+    return f" {' '.join(w for x in _words(re.sub(r'\]\([^)\n]*\)', ']', text)) if (w := x.strip('_')))} "
+
+
+def shown(engine, found):
+    """The text of one message, as `owner_texts` gives it, for somebody who reads it."""
+    return Quoted(engine).mark(found["text"], found["sid"], found["at"])
+
+
+def unmarked(text):
+    """As they wrote it, without what `Quoted.mark` put in."""
+    out, at = [], 0
+    while head := WROTE.search(text, at):
+        out.append(text[at:head.start()])
+        ends = ENDS.search(text, head.end())
+        at = ends.end() if ends else len(text)
+        out.append(text[head.end():ends.start() if ends else at])
+    return "".join(out) + text[at:]
+
+
+def cut(text, at):
+    """The text from there on. Within a passage of an agent it begins with who wrote it: a part of it alone would pass for the owner's."""
+    head = next((m for m in reversed([*WROTE.finditer(text)]) if m.start() < at), None)
+    if not head or (ends := ENDS.search(text, head.end())) and ends.end() <= at:
+        return text[at:]
+    return head[0] + (text[head.end()] + "..." + text[at:] if at > head.end() else text[head.end():])
+
+
 def _words(text):
-    return re.findall(r"\w+", text.casefold())
+    """What `Quoted.mark` put in is no word of the message: who quotes it as it was shown quotes it right."""
+    return re.findall(r"\w+", WROTE.sub("", text).casefold())
 
 
 def _holds(have, pieces):

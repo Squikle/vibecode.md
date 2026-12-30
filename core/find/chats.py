@@ -1,4 +1,5 @@
 """The project's chats as a source: which ones are its own, what changed, and who said each text."""
+import functools
 import json
 import re
 import sqlite3
@@ -6,10 +7,12 @@ from datetime import datetime
 from pathlib import Path
 
 import common
+from engine.said import Quoted, cut
 from find.mask import ASKS, GONE, mask
 
 PIECE = 1200  # characters; a hit is one piece of a message
 BESIDE = 120  # characters of a question beside its answer, and of the answer beside the question
+WEEK, EVER = 7, 36500  # days of the owner's messages that are read for what an agent repeats: for new messages, and for a whole chat
 LATE = 30000  # rows: so many of the newest are looked through for a change in an older message; here about 3 days
 
 
@@ -18,14 +21,15 @@ class Unread(Exception):
 
 
 def pieces(text):
-    """The text in parts of at most PIECE characters, cut between paragraphs, else lines, else words."""
+    """The text in parts of at most PIECE characters, cut between paragraphs, else lines, else words. One that begins within what the owner
+    quotes says first whose words those are."""
     out, at = [], 0
     while len(text) - at > PIECE:
-        cut = next((to for mark in ("\n\n", "\n", " ") if (to := text.rfind(mark, at + PIECE // 3, at + PIECE)) > 0),
+        ends = next((to for mark in ("\n\n", "\n", " ") if (to := text.rfind(mark, at + PIECE // 3, at + PIECE)) > 0),
                    at + PIECE)
-        out.append(text[at:cut])
-        at = re.compile(r"\s*").match(text, cut).end()
-    return [p for p in (*out, text[at:]) if p.strip()]
+        out.append(cut(text[:ends], at))
+        at = re.compile(r"\s*").match(text, ends).end()
+    return [p for p in (*out, cut(text, at)) if p.strip()]
 
 
 def _alive(top):
@@ -87,15 +91,16 @@ NEWEST = "select session_id, max(time_updated) at from {0} not indexed where row
 
 
 def listing():
-    """{sid: {"mark","newest","name","role"}} and notes. The mark changes with each new message or part and with the last
+    """{sid: {"mark","newest","name","role","engine","typed"}} and notes. The mark changes with each new message or part and with the last
     message; `newest` grows when any of the newest rows changes, so also a part of an older message.
 
     `engine.sessions()` would ask the running server and drops the chats of removed worktrees; the times in the session
     row lag behind its messages. So an engine with a database is read here, any other through `sessions()`. Not through
     `engine.chats()`: there one broken record ends the listing, and a worktree removed by half is no longer ours."""
     engine = common.engine()
+    typed = functools.cache(lambda days: engine.owner_texts(days, kit=True))  # one reading for all chats of this call
     if not hasattr(engine, "database"):
-        return {s["id"]: {"mark": s["updated"], "name": mask(s["title"] or ""), "role": s["role"], "engine": engine}
+        return {s["id"]: {"typed": typed, "mark": s["updated"], "name": mask(s["title"] or ""), "role": s["role"], "engine": engine}
                 for s in engine.sessions(24 * 36500)}, []
     try:
         with engine.database() as db:
@@ -114,7 +119,7 @@ def listing():
     for r in own:
         try:
             kit = json.loads(r["metadata"] or "{}").get("kit") or {}
-            out[r["id"]] = {"mark": marks[r["id"]] or "", "newest": newest.get(r["id"], 0),
+            out[r["id"]] = {"typed": typed, "mark": marks[r["id"]] or "", "newest": newest.get(r["id"], 0),
                             "name": mask(r["title"] or ""), "role": kit.get("role") or r["agent"], "engine": engine}
         except (ValueError, AttributeError, TypeError):
             broken.append(r["id"])
@@ -129,13 +134,13 @@ def listing():
 
 
 def _answers(engine, sid, since):
-    """{message id: [(question, answer, header)]}: what the owner picked or wrote in the question tool."""
+    """{message id: [(question, answer, header, when they gave it)]}: what the owner picked or wrote in the question tool."""
     out = {}
     if not hasattr(engine, "database") or sid.startswith(engine.OURS):
         return out
     with engine.database() as db:
         for r in db.execute(
-                "select p.message_id, p.data from session_part p join session_v2 s on s.id = p.session_id where "
+                "select p.message_id, p.data, p.time_updated at from session_part p join session_v2 s on s.id = p.session_id where "
                 "p.session_id = ? and s.parent_id is null and p.time_created >= ? and p.type = 'tool' and "
                 "json_extract(p.data, '$.name') = 'question'", (sid, engine.ms(since) if since else 0)):
             state = json.loads(r["data"]).get("state") or {}
@@ -144,7 +149,8 @@ def _answers(engine, sid, since):
                 if some:
                     one = asked[n] if n < len(asked) else {}
                     out.setdefault(r["message_id"], []).append(
-                        (one.get("question", ""), " / ".join(some), one.get("header") or ""))
+                        (one.get("question", ""), " / ".join(some), one.get("header") or "",
+                         datetime.fromtimestamp(r["at"] / 1000).isoformat(timespec="seconds")))
     return out
 
 
@@ -154,9 +160,9 @@ def _start(text):
 
 
 def _asked(question, answer, header):
-    """The question is the agent's and the answer the owner's; each stands beside the other. Whatever answers a question
+    """`answer`: masked. The question is the agent's and the answer the owner's; each stands beside the other. Whatever answers a question
     for a password, key, token, secret or PIN is taken for one; its header may be all that names it."""
-    question, answer = mask(question), GONE if ASKS.search(f"{header}\n{question}") else mask(answer)
+    question, answer = mask(question), GONE if ASKS.search(f"{header}\n{question}") else answer
     return [("agent", question, f"the owner answered: {_start(answer)}"),
             ("owner", answer, f"answers the agent's question: {_start(question)}")]
 
@@ -192,13 +198,15 @@ def read(sid, item, last):
     engine = item["engine"]
     try:
         since, last = _since(engine, sid, last) if hasattr(engine, "database") else (None, None)
-        said = engine.messages(sid, since)
-        answers = _answers(engine, sid, since)
+        said, quoted = engine.messages(sid, since), Quoted(engine, lambda: item["typed"](WEEK if since else EVER))
+        theirs = {m["id"]: quoted.mark(mask(m["text"]), sid, m["at"]) for m in said if m["who"] == "owner"}
+        answers = {of: [(question, quoted.mark(mask(answer), sid, at), header) for question, answer, header, at in some]
+                   for of, some in _answers(engine, sid, since).items()}
     except (common.Refused, sqlite3.Error, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         raise Unread(f"{type(e).__name__}: {e}")
     out = []
     for m in said:
-        texts = [(m["who"], mask(m["text"]), ""), *(half for pair in answers.get(m["id"], []) for half in _asked(*pair))]
+        texts = [(m["who"], theirs.get(m["id"]) or mask(m["text"]), ""), *(half for pair in answers.get(m["id"], []) for half in _asked(*pair))]
         parts = [(who, piece, beside) for who, text, beside in texts for piece in pieces(text)]
         out += [(m["id"], n, who, m["at"], "", piece, beside) for n, (who, piece, beside) in enumerate(parts)]
     return since, out, last

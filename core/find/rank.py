@@ -4,6 +4,8 @@ import itertools
 import math
 import re
 
+from engine.said import cut
+
 POOL, CLOSE = 3000, 400  # pieces of the second and of the third look
 NEAR, SHORT = 0.3, 0.1  # what the words standing close together adds, and a short text
 APART = 0.8  # what a word of two parts, `core-find`, still weighs where the parts stand apart
@@ -49,7 +51,7 @@ def snippet(text, words, width=SHOWN):
     if len(text) <= width:
         return text, best / len(keys)
     at = max(0, min(at - 40, len(text) - room))
-    return "..." * (at > 0) + text[at:at + room] + "..." * (at + room < len(text)), best / len(keys)
+    return "..." * (at > 0) + cut(text[:at + room], at) + "..." * (at + room < len(text)), best / len(keys)
 
 
 def _same(*texts):

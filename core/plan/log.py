@@ -5,6 +5,7 @@ import re
 import time
 
 import common
+from engine import said as quotes
 from plan import docs
 
 LINE = re.compile(r"^(?:[-*] +)?(\d{4}-\d\d-\d\d(?: \d\d:\d\d)?) (WORD|ORDER|DONE) (.*)$")
@@ -41,7 +42,7 @@ def left(top=None):
 
 def first(found):
     """The first line of the owner's message; ` ...` says that there is more of it."""
-    text = found["text"].strip()
+    text = quotes.shown(common.engine(), found).strip()
     line = text.splitlines()[0][:LONG].rstrip()
     return line + " ..." * (line != text)
 

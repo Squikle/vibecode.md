@@ -8,6 +8,7 @@ import types
 import common
 from branch import core_change, ready, shared, state
 from deploy import look as deployed
+from engine import said
 from owed import book, proof
 from plan import rows
 from tick import facts
@@ -233,7 +234,8 @@ def _missing(w, box, job, fit, used):
 
 
 def _answer(w, box, a):
-    return (proof.answered(box, a, w.typed) or {}).get("text")
+    found = proof.answered(box, a, w.typed) or {}
+    return said.shown(common.engine(), found) if "sid" in found else found.get("text")  # without it: from the box, where it stands as shown
 
 
 def _look(box, missing):

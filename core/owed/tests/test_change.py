@@ -285,6 +285,11 @@ class Words(Base):
         self.say("forget about that one page")
         self.good("drop", n, "--words", "forget about that one page")
         self.assertIn("by your words: \"forget about that one page\"", self.good())
+        other = self.add("word")
+        self.say("**That** page is almost ready.", who="agent")
+        self.say("'That page is almost ready' forget it")
+        self.good("drop", other, "--words", "'That page is almost ready' forget it")
+        self.assertRegex(self.box(other)["dropped"]["words"], r"^\[the agent coordinator wrote, [\d :-]+: 'That page is almost ready'\] forget it$")
         self.assertEqual((self.box(n)["log"][-1]["what"], self.box(n)["log"][-1]["chat"]), ("dropped", CHIEF), "each change is kept with its chat")
         self.no("no box has the number 9", "drop", 9, "--words", "x")
 
