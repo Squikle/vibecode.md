@@ -359,6 +359,42 @@ class GateTurn(Base):
         self.assertEqual(list((self.main / ".work" / "ci" / "line").iterdir()), [])
         self.assertEqual(gate_queue.gate_view(self.config), "gate slots: 0 of 1 taken; line: 0 waiting")
 
+    def test_a_gate_that_runs_leaves_the_second_slot_to_the_next_in_line(self):
+        """Two gates of one rank and two slots: both run. A third waits, first in line; a ship gate that waits goes
+        before a gate that comes after it."""
+        two, mine = {**self.config, "gate_slots": 2}, f"2026-01-01T00:00:00\npid {os.getpid()}"
+        with gate_queue.gate_turn(two, "a" * 40, True, False) as first:
+            with gate_queue.gate_turn(two, "b" * 40, True, False) as second:
+                self.assertEqual([lock.hold_text(p).split(" ")[0] for p in (first, second)], ["gate-aaaaaaaa", "gate-bbbbbbbb"])
+                self.assertRegex(gate_queue.gate_view(two), r"2 of 2 taken .*; line: 0 waiting$")
+                lock.SAY_LOG[:] = [log := self.main / "third.log"]
+                with self.assertRaises(gate_queue.Held), gate_queue.gate_turn({**two, "gate_wait_minutes": 0}, "c" * 40, True, True):
+                    self.fail("a third gate ran")
+                self.assertIn("queued: place 1 in the gate line, 2 of 2 gate slots taken", log.read_text(encoding="utf-8"))
+            self.ticket("0-00000000000000000001-1", f"gate-dddddddd {mine}")
+            with self.assertRaises(gate_queue.Held), gate_queue.gate_turn(two, "e" * 40, True, False):
+                self.fail("it ran before the ship gate that waits")
+
+    def test_a_gate_that_takes_its_slot_between_two_looks_lets_nobody_overtake(self):
+        """Of two gates ahead the first goes from the line into a slot while a third looks: the last slot is the
+        second's."""
+        two, mine = {**self.config, "gate_slots": 2}, f"2026-01-01T00:00:00\npid {os.getpid()}"
+        moves = [self.ticket("0-00000000000000000001-1", f"gate-aaaaaaaa {mine}")]
+        self.ticket("0-00000000000000000002-1", f"gate-bbbbbbbb {mine}")
+
+        def then_it_moves(look):
+            def looked(*a):
+                seen = look(*a)
+                if moves:
+                    self.slot_file("gate", 1, f"gate-aaaaaaaa {mine}")
+                    moves.pop().unlink()
+                return seen
+            return looked
+        with mock.patch.object(gate_slots.Slot, "holders", then_it_moves(gate_slots.Slot.holders)), \
+                mock.patch.object(gate_queue.Line, "ahead", then_it_moves(gate_queue.Line.ahead)), \
+                self.assertRaises(gate_queue.Held), gate_queue.gate_turn(two, "c" * 40, True, False):
+            self.fail("it ran before the second gate in line")
+
     def test_no_slot_when_not_needed_or_off(self):
         for name, need, slots in (("not needed", False, 1), ("0 slots", True, 0)):
             config = {**self.config, "gate_slots": slots}

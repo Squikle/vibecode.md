@@ -60,7 +60,7 @@ kit gate hosts                   # each other machine reached, or its refusal an
   (2) slots, `.work/ci/gate/slot<k>`, from its first part to its end. Why (the source project, 713 gates): a whole
   gate took a median 31 min alone, 36 beside 1 other, 54 beside 2, so 3 at once end no more gates an hour than 2. With
   `--queue` it waits first-come in `.work/ci/line/`, says its place when it changes, at most `gate_wait_minutes`
-  (300). 0 slots: off.
+  (300), and leaves the line once it has its slot: the next one takes the other slot as soon as it is free. 0 slots: off.
 - **Stop-older:** a lane that commits a fix while its gate waits or runs starts a second gate of one branch. The newer
   whole `run` writes `stop` into the folder of each live whole gate of its branch whose sha is an ancestor of its own;
   that gate ends `STOPPED` at its next wait or part. Never on `main`, never by or to an `--only` run.

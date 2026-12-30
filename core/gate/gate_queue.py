@@ -22,9 +22,9 @@ from lock import TOUCH_S, check_stop, drop_if, hold_text, say, since, stamp
 # gate took a median 31 min alone, 36 beside 1 other gate, 54 beside 2: 3 at once end no more gates an hour than 2,
 # with more load reds. With `--queue` a gate waits in the line `.work/ci/line/` (a ticket `<rank>-<start ns>-<pid>`:
 # `0` a ship gate, `1` the urgent gate, `2` any other, each rank first come first; a dead gate's ticket dropped),
-# says its place when it changes, at most `gate_wait_minutes` (300); without it, all slots taken is `HELD`, exit 3,
-# nothing run. 0 slots: off. A ticket of a gate begun before the ranks (`<start ns>-<pid>`) sorts after `0` and
-# before `1`: the old gate waits for a ship gate, an urgent gate waits for it.
+# says its place when it changes, at most `gate_wait_minutes` (300), and leaves it once it has its slot; without
+# `--queue`, all slots taken is `HELD`, exit 3, nothing run. 0 slots: off. A ticket of a gate begun before the ranks
+# (`<start ns>-<pid>`) sorts after `0` and before `1`: the old gate waits for a ship gate, an urgent gate waits for it.
 
 REFUSED_S = 60  # a dead urgent gate's hold that cannot be deleted (a program has it open) is tried this long
 EXIT_HELD = 3  # `run` held (slots full, no --queue, or the line's limit) or stopped by a newer head
@@ -79,7 +79,7 @@ def touch(path: Path, stop: threading.Event) -> None:
 @contextmanager
 def gate_turn(config: dict, sha: str, need: bool, queue: bool, ship: bool = False):
     """A gate slot held while the block runs (it answers the slot's path), None when not `need`ed or 0 slots. The
-    ticket leaves and the slot is freed (only its own) on every way out."""
+    ticket leaves the line once the slot is held; both are gone on every way out (only its own slot)."""
     limit = int(config["gate_slots"])
     if not need or limit <= 0:
         yield None
@@ -90,7 +90,7 @@ def gate_turn(config: dict, sha: str, need: bool, queue: bool, ship: bool = Fals
     line.join()
     try:
         while True:
-            others, before = slot.holders(), line.ahead()
+            before, others = line.ahead(), slot.holders()  # the line first: a gate that moves on is in one of them
             if len(before) < limit - len(others) and slot.try_take():
                 break
             held = f"{len(others)} of {limit} gate slots taken" + (f" ({', '.join(others)})" if others else "")
@@ -104,6 +104,7 @@ def gate_turn(config: dict, sha: str, need: bool, queue: bool, ship: bool = Fals
                 raise Held(f"{waited:.0f} min in the gate line, {held}")
             check_stop()
             time.sleep(lock.WAIT_S)
+        line.leave()  # a gate in both counts twice: the next one would wait beside a free slot
         if told:
             say(f"gate slot taken after {(time.monotonic() - start) / 60:.1f} min")
         threading.Thread(target=touch, args=(slot.path, stop), daemon=True).start()

@@ -138,7 +138,7 @@ def stop_older(config: dict, logs: Path, sha: str, name: str) -> list[str]:
 
 def queued(config: dict) -> dict[str, tuple[str, str]]:
     """{run folder: (sha, branch)} of each live whole gate waiting in the line: its pid owns a live ticket in `line/`
-    and holds no gate slot (`gate/slot*`; a seated gate keeps its ticket until it ends)."""
+    and holds no gate slot (`gate/slot*`; a gate that takes one is in both for a moment)."""
     out = core.out_dir(config)
 
     def pids(paths) -> set[int]:

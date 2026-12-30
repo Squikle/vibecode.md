@@ -1412,6 +1412,14 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.17
+
+A second test run no longer waits beside a free place, in the new kit, `core/`.
+
+- **The second test run starts as soon as a place is free.** A run that had its place still stood in the line and so counted twice: with
+  `gate_slots` at 2, the next one mostly waited until the first had ended. Now a run leaves the line once it has its place. The order stays:
+  a run of `main` first, then the urgent one, then who came first. `kit gate status` no longer counts a run that goes on among those that wait.
+
 ## core v3.1.0.16
 
 The private copy of the notes keeps a long doc too, in the new kit, `core/`.
