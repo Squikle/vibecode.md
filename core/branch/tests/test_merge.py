@@ -549,7 +549,7 @@ class Merge(Merging):
                     common.git("merge", "-q", "--no-ff", "-m", "mine", self.at(), cwd=self.main)
                     self.merged("a")
                 else:
-                    with mock.patch.object(fake, "send", side_effect=lambda *x: (self.merge("a"), True)[1]):
+                    with mock.patch.object(fake, "send", side_effect=lambda *x, **more: (self.merge("a"), True)[1]):
                         code, said = self.answers("10%")
                     self.assertEqual((code, said[:16]), (1, "NOT DELIVERED 1:"))
                 one = self.record("kit/asks.json")[0]

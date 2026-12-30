@@ -146,7 +146,9 @@ def verdict(n, head, file):
     print(f"READ #{n} {said[1]}: {says}")
     if asked.get("by"):
         with contextlib.suppress(common.Refused):  # it stands in the list in any case
-            common.engine().send(asked["by"], f"Pull request #{n} was read. {said[1]}: {says} More: {file}\nTell the owner in one line, with #{n}: who wants "
-                                 f"what, and whether it fits. Then ask: take it, close it, or later? With this line, word for word: \"{yes.RUNS}\" "
-                                 "To close: first a message about this one alone, with the friendly reason as a quote (`> `), whole, as it is to go out.", f"pull:{n}:{head[:16]}")
+            engine = common.engine()
+            engine.send(asked["by"], f"Pull request #{n} was read. {said[1]}: {says} More: {file}\nTell the owner in one line, with #{n}: who wants "
+                        f"what, and whether it fits. Then ask: take it, close it, or later? With this line, word for word: \"{yes.RUNS}\" "
+                        "To close: first a message about this one alone, with the friendly reason as a quote (`> `), whole, as it is to go out.", f"pull:{n}:{head[:16]}",
+                        later=engine.holds(asked["by"]), by="pulls")
     return 0

@@ -5,6 +5,7 @@ import ctypes
 import fnmatch
 import http.server
 import inspect
+import io
 import json
 import os
 import shutil
@@ -412,6 +413,38 @@ class Calls(World):
         with self.assertRaises(common.Refused):
             engine.send("ses_a", "another", "k")
         self.assertEqual(self.calls()[-1][2]["id"], ids[0])  # else the server would take it as a second message
+
+    def test_news_waits_until_the_turn_has_ended(self):
+        at_, no = "/api/session/ses_a/synthetic", {"_tag": "InvalidRequestError", "message": "Expected Session.Inbox.Delivery"}
+        posted = lambda: [body for method, path, body in self.calls() if (method, path) == ("POST", at_)]
+        for name, more, answers, want in (
+                ("it waits", {"later": True, "by": "watch"}, [0, {"data": {}}], ["queue"]), ("it goes in at once", {}, [0, {"data": {}}], [None]),
+                ("this OpenCode lets nothing wait", {"later": True}, [[0, no], [0, {"data": {}}]], ["queue", None]), ("or says so by its exit code", {"later": True}, [[1, no], [0, {"data": {}}]], ["queue", None])):
+            with self.subTest(name), contextlib.redirect_stderr(io.StringIO()) as said:
+                self.answers(**{f"POST {at_}": answers})
+                self.assertTrue(engine.send("ses_a", "x", "k", **more))
+                self.assertEqual([body.get("delivery") for body in posted()], want)
+                self.assertEqual(len({body["id"] for body in posted()}), 1)  # so it can never be there twice
+                self.assertEqual(posted()[0]["metadata"], {"source": "kit", **({"by": "watch"} if "by" in more else {})})
+                self.assertEqual("goes in at once" in said.getvalue(), len(want) == 2)
+        for name, answers in (("refused both ways", [0, no]), ("the chat is gone", [1, {"_tag": "SessionNotFoundError"}])):
+            with self.subTest(name), contextlib.redirect_stderr(io.StringIO()):
+                self.answers(**{f"POST {at_}": answers})
+                self.assertRaises(common.Refused, engine.send, "ses_a", "x", "k", later=True)
+
+    def test_what_waits_in_a_chat(self):
+        self.assertIsNone(engine.waiting("ses_a"))  # an OpenCode without the table
+        self.db.execute("create table session_inbox (id, session_id, type, payload, delivery, enqueued_seq, time_created)")
+        self.assertEqual(engine.waiting("ses_a"), [])
+        for n, (sid, kind, delivery, minutes, about) in enumerate((
+                ("ses_a", "synthetic", "queue", -2, {"source": "kit", "by": "watch"}), ("ses_a", "synthetic", "queue", -4, {"source": "kit", "by": "reviewer"}), ("ses_a", "synthetic", "steer", -3, {"source": "subagent", "agent": "helper"}),
+                ("ses_a", "synthetic", "queue", -1, None), ("ses_a", "synthetic", "steer", -9, {"source": "kit", "by": "breaker"}), ("ses_a", "user", "steer", -9, None), ("ses_b", "synthetic", "queue", -9, None))):
+            self.db.execute("insert into session_inbox values (?, ?, ?, ?, ?, ?, ?)", (f"msg_{n}", sid, kind, json.dumps({"text": "x", **({"metadata": about} if about else {})}), delivery, n, NOW + minutes * MIN))
+        self.db.commit()
+        self.assertEqual(engine.waiting("ses_a"), [{"by": by, "at": at(minutes)} for by, minutes in (("reviewer", -4), ("helper", -3), ("watch", -2), ("a program", -1))])
+        self.db.execute("insert into session_inbox values ('msg_x', 'ses_a', 'synthetic', '[]', 'queue', 9, ?)", (NOW,))
+        self.db.commit()
+        self.assertIsNone(engine.waiting("ses_a"))  # a form that nobody knows yet
 
     def test_a_launcher_that_is_a_batch_file_is_never_run(self):
         # `cmd.exe` would run what stands behind a `&` in a message and fill in a `%NAME%`.

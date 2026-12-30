@@ -240,7 +240,11 @@ class Tick:
         sid = act[1] if act[0] == "send" else facts.coordinator(b)
         if sid is None:  # no coordinator is open: the page says it
             return 0, ""
-        if not b.engine.send(sid, text, stamp):
+        with contextlib.redirect_stderr(io.StringIO()) as said:  # nobody reads what a tick prints there
+            there = b.engine.send(sid, text, stamp, later=not _main_broke(stamp) and b.engine.holds(sid), by=stamp.split(":")[0])
+        if why := said.getvalue().strip():
+            self.error("later", why)
+        if not there:
             return 1, f"session {sid} is gone"
         if act[0] == "report":  # only now: the command says a finding once
             _result(act[2:]).unlink(missing_ok=True)
@@ -506,6 +510,11 @@ def _kit(name):
 def _again():
     if not os.environ.get("KIT_TICK"):
         common.detach([*common.kit_cmd(), "tick", "once"], cwd=common.home())
+
+
+def _main_broke(key):
+    """The one news of ours that goes into the middle of a turn. By the key that the rule `breaker` gives it (`facts.main_trouble`): no words of an agent stand in there."""
+    return bool(re.match(r"breaker:main:\w+:red:", key))
 
 
 def name_of(key):

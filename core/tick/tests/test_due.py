@@ -78,7 +78,7 @@ class Due(World):
                     self.asked(**one)
                     locked, engine = [], common.engine()
                     spoken = engine.send
-                    with mock.patch.object(engine, "send", lambda *a: (locked.append(common.locked("answers")), spoken(*a))[1]):
+                    with mock.patch.object(engine, "send", lambda *a, **more: (locked.append(common.locked("answers")), spoken(*a, **more))[1]):
                         said = self.told()
                     told = want != "nothing"
                     asker = "coordinator" if "by" not in ask and chats else "designer d" if "designer d" in chats else "a chat that is gone"
@@ -241,7 +241,7 @@ class Due(World):
         kept = lambda: [x for x in sorted((self.work / "kit").glob("apart-*")) if "- a thing" in x.read_text(encoding="utf-8")]
         self.assertEqual(len(found := kept()), 1)
         self.calls.clear()
-        with mock.patch.object(common.engine(), "send", lambda *_: False):  # the command says a finding once, so it is kept till it is out
+        with mock.patch.object(common.engine(), "send", lambda *_, **__: False):  # the command says a finding once, so it is kept till it is out
             self.assertEqual((at(5 * 3600 - 300)[0], [x.name for x in kept()]), ([], [x.name for x in found]))
         said, n = at(5 * 3600)
         self.assertEqual((len(said), "- a thing" in said[0], n), (1, True, 4))

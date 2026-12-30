@@ -394,7 +394,8 @@ def _tell(n, me):
             does = "".join(f" {x['answer']} = {x['does']}." for x in says["answers"] or [])
             waits_ = f" Waits for it: {a['holds']}." if a.get("holds") not in (None, "none") else ""
             engine.send(chat, f"Question {n}{about} waits on the page{', in new words' * bool(says['again'])}: \"{question}\" {_holds(a, b)}.{does}{waits_} If it holds up work now, name it to the owner, "
-                        "as \"you\", with what each answer does; else it waits on the page. More than one open: `kit ask open`.", f"asked:{n}:{hashlib.sha256(f'{question}|{pick}|{does}|{waits_}'.encode()).hexdigest()[:12]}")
+                        "as \"you\", with what each answer does; else it waits on the page. More than one open: `kit ask open`.", f"asked:{n}:{hashlib.sha256(f'{question}|{pick}|{does}|{waits_}'.encode()).hexdigest()[:12]}",
+                        later=engine.holds(chat), by="ask")
 
 
 def done(n, words, me):

@@ -184,6 +184,19 @@ class Told(Owed):
             self.look(minutes)
             self.assertEqual(len(self.sent()), words, "what still stands comes again after two hours")
 
+    def test_in_a_long_turn_one_word_waits_and_not_one_for_each_news(self):
+        self.add("job")
+        self.world["sessions"][0].update(busy=True)
+        self.save()
+        self.look(40)
+        self.assertEqual([m.get("later") for m in self.load()["messages"][CHIEF] if m["who"] == "code"], [True])
+        for waits, words in ((True, 1), (False, 2)):
+            self.load()["queued"] = {CHIEF: [{"by": "watch", "at": self.iso()}, *[{"by": "owed", "at": self.iso()}] * waits]}
+            self.save()
+            self.add("job")
+            self.look(40)  # news, and long before what stands comes again
+            self.assertEqual(len(self.sent()), words)
+
     def test_what_was_told_is_remembered_while_the_coding_tool_is_closed(self):
         self.add("job")
         self.say("box 9 done")

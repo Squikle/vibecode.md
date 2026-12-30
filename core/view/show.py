@@ -67,12 +67,22 @@ def write(shelf, now):
     f["kept"] = [p.as_posix() for p in kept], bool(kept) and _seen(shelf.away)
     _tell(f, known, sessions, engine, _got(common.settings))
     f["chat"] = _got(_last, sessions, engine, instead=None)
+    rows = _got(_queued, engine, f["chat"]) if f["chat"] else []
+    f["queued"] = [] if isinstance(rows, Exception) else rows
+    f["trouble"] += [f"what waits for the coordinator cannot be read: {facts.reason(rows)}"] if isinstance(rows, Exception) else []
     try:
         data.write(f)
     except Exception as e:
         f["trouble"].append(f"now.json cannot be written: {facts.reason(e)}")
     page.save(live / "Now.md", page.page(f), shelf, now)
     return changed
+
+
+def _queued(engine, chat):
+    rows = engine.waiting(chat)
+    if rows is None:
+        common.refuse("this OpenCode does not say it", "tell the coordinator", 2)
+    return [{**x, "at": page.stamp(x["at"])} for x in rows]
 
 
 def _others(known, sessions, now):

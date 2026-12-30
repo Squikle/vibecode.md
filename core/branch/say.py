@@ -5,7 +5,8 @@ to a role that cannot run `kit say` itself. More than one at work fits: they are
 stopped is not woken: the tick would take the stop as over (`_goes_on` in `tick/run.py`). Nor one that rests for over `COLD_MIN`
 minutes, as it would read its whole chat anew, unless it is named by its id: an answer goes back by the id that the first line of
 each message names, however long it took. `--fyi`: nothing is wanted, so that line names no answer and a chat at rest is not
-woken. It reads the message with its next turn, and never if it has none: not for a stop or a changed order."""
+woken. It reads the message with its next turn, and never if it has none: not for a stop or a changed order.
+What goes to the coordinator waits until its turn has ended, also an answer: no agent can call its own news urgent."""
 import datetime
 import os
 import re
@@ -43,14 +44,16 @@ def say(to: str, text: str, fyi: bool = False) -> int:
         start.room(one["id"])
     short = mine[:SHORT] if sum(s["id"].startswith(mine[:SHORT]) for s in chats) == 1 else mine
     head = f"[{me['role']} {short}, an agent, {time.strftime('%H:%M')}" + ("]" if fyi else f". Answer: kit say {short} '<text>']")
+    later = engine.holds(one["id"])
     try:
-        sent = engine.send(one["id"], f"{head}\n{text}", f"say:{mine}:{time.time_ns()}", wake=not fyi)
+        sent = engine.send(one["id"], f"{head}\n{text}", f"say:{mine}:{time.time_ns()}", wake=not fyi, later=later, by=me["role"])
     except common.Refused as no:  # an answer that came too late, or broken: the message may be there all the same
         common.refuse(f"not known whether it reached {_name(one)}: {no}", "look into that chat before you say it again", 2)
     if not sent:
         common.refuse(f"{_name(one)} is gone", "ask who started you")
-    print(f"SAID to {_name(one)}. " + ("An answer comes into this chat as a message." if not fyi else "They read it before their next step."
-                                       if one["busy"] else "It waits for their next turn, unread if none comes."))
+    print(f"SAID to {_name(one)}. " + "They are at work and get it once that turn has ended. " * (later and one["busy"])
+          + ("An answer comes into this chat as a message." if not fyi else "It waits for their next turn, unread if none comes." if not one["busy"]
+             else "They read it before their next step." * (not later)).strip())
     print("Your final answer goes there too: if it has nothing newer, make it the one word: said" if me["parent"] == one["id"] else
           "If that was all you were woken for, end with the one word: said. A result your starter waits for still goes into your final answer.")
     return 0

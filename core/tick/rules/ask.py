@@ -13,7 +13,8 @@
 
 What became of its job changes nothing. An answer that was taken back leaves an open question: the same rows hold. `closed_at`
 says when, not whether. The record is read anew under the lock of the answers before anything is written, and that lock is held
-until the word is out: else an answer could come in between, and the chat would hear the pick last."""
+until the word is out: else an answer could come in between, and the chat would hear the pick last. The coordinator's can all the same: the word
+waits there until its turn has ended (`engine/turns.py`), and an answer does not. So the word itself says that the owner's words in that chat hold."""
 import re
 import time
 

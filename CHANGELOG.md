@@ -1412,6 +1412,18 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.11
+
+While the coordinator works, only you and a broken `main` get in, in the new kit, `core/`.
+
+- **What agents say and what the kit's own programs tell waits until the coordinator's turn has ended,** as the results of its agents do since v3.1.0.1. Then each has a turn of
+  its own, the oldest first. So does the notice that a job has stopped. A chat that rests is woken at once, as before.
+- **Your messages and answers never wait.** Nor does the notice that the tests of `main` are red, which code alone can give: an agent that calls its own news urgent waits too.
+- **`Now.md` has a line while something waits:** how many, since when and from whom.
+- **What it costs:** news comes later, at the latest when a long turn ends, and each has a turn of its own, where several could share one. The reminder of what you are
+  owed, the list of the day too, comes behind the next answer, no longer with your message.
+- **To switch it off,** also for the results of agents: a file `.work/one-at-a-time.off` in the hidden folder. It holds from the next message on.
+
 ## core v3.1.0.10
 
 The second half of the reworded lines: what the guard, the gate, the engine and the installer say, in the new kit, `core/`.

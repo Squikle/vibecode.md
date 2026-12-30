@@ -137,7 +137,7 @@ def _since(log, *whats):
 
 
 def _tell(w, found, news, odd):
-    """One line for the coordinator, that wakes nobody: a chat at rest reads it with the owner's next message. None goes out while one still
+    """One line for the coordinator, that wakes nobody: a chat at rest reads it behind its next turn, in one of its own. None goes out while one still
     lies there unread; after that what is new at once, and what stands every two hours."""
     for key, one in w.old.items():  # what was told stays known, also when this look cannot tell or cannot read
         if key == "owed-word" or key.startswith("owed-reply-") and w.now - one["at"] < TOLD_S:
@@ -147,6 +147,8 @@ def _tell(w, found, news, odd):
     memory, chat = w.first("owed-word", sid), w.b.sessions.get(sid) or {}
     sent, replies = memory.get("sent"), [(one, mark, n) for mark, n in odd if not (one := w.first(f"owed-reply-{mark}-{n}")).get("told")]
     if not news and not replies:
+        return
+    if any(x["by"] == "owed" for x in w.b.engine.waiting(sid) or ()):  # a long turn: the last word waits for its end
         return
     if sent and not (chat.get("busy") or chat.get("idle_since") and facts.seconds(chat["idle_since"]) > sent):
         return
@@ -162,7 +164,7 @@ def _tell(w, found, news, odd):
     if any(x["key"] == "owed-day" for x in found):
         text += f"\nThe list of the day is due: put what `{common.typed('kit owe --day')}` prints on top of your next answer to them"
     with contextlib.suppress(common.Refused):  # it did not go out: the next look tries again
-        if common.engine().send(sid, text, f"owed:{int(w.now)}", wake=False):
+        if common.engine().send(sid, text, f"owed:{int(w.now)}", wake=False, later=w.b.engine.holds(sid), by="owed"):
             memory.update(sent=w.now, news=sorted(news))
             for one, *_ in replies:
                 one["told"] = True

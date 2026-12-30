@@ -143,4 +143,4 @@ def hit(sid, calls, late):
 
 def tell(sid, text, key):
     """Wakes the session. The same key twice is one message, so a second run tells nobody again."""
-    return engine.send(sid, text, key)
+    return engine.send(sid, text, key, later=engine.holds(sid), by="restart")

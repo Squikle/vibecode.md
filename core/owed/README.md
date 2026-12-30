@@ -22,7 +22,7 @@ Each order and each yes gets a box: one statement, the numbers of the messages i
 
 - **What had somebody and lost them** (a job dropped, handed in or merged without it, a row gone) goes to nobody but a question to the owner, with a plan and a price, until their answer is found.
 - **Where a box stands is worked out at each look and stored nowhere.** Only `proved` is kept, with the day and the commit: from then on it is not looked at again, so a later rewording opens nothing.
-- **Nothing here wakes a chat but the end of a check of the answers.** The coordinator gets one line, which it reads with its next turn; the next one comes after it was at work: at once for something new, else every two hours.
+- **Nothing here wakes a chat but the end of a check of the answers.** The coordinator gets one line, which it reads in a turn of its own, behind the one that runs or the next one; another one comes after it was at work: at once for something new, else every two hours.
 - **A project with no box** has no list, no message and no refusal.
 
 **The check of the coordinator's long answers** starts by itself where the project has the file `.kit/answers-check.md`: the order for the checker, with a line `from: <YYYY-MM-DD HH:MM>`. Without the file nothing is counted. Ten long answers that nobody has checked start one fresh `auditor` with a list of them. An answer counts as checked by a line of the checker's own last answer, `- <mark>: ok` or `- <mark>: <the find>`; with nothing behind the mark, or `not checked`, it comes again in the next list. Due for an hour and not started: `owed-check` stands on the page, with the reason.

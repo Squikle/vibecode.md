@@ -525,7 +525,7 @@ class Core(Merging):
             speaks = ["core/roles/goal.py", "core/roles/spawn.py", "core/roles/start.py", "core/view/words.py", "core/pulls/look.py", "core/owed/answers.py",  # what it says every role reads
                       *(f"core/guard/{x}" for x in ("starts.mjs", "after-cut.js", "home-out.js", "nested-rules.js", "nested_rules.mjs", "alarm.js", "key-wall.js", "bans.mjs", "model-there.js", "push.mjs")),
                       "core/deploy/changed.py", "core/find/mask.py", "core/branch/asked.py", "core/branch/asks.py", "core/branch/merge_gate.py"]
-            lock = [*speaks, "core/roles/login_files.json", "core/common.py", "core/kit.py", "core/deploy/look.py", "core/deploy/stub.js", "core/roles/owner.py", "core/roles/roles.py", "core/engine/opencode.py", "core/engine/said.py",
+            lock = [*speaks, "core/roles/login_files.json", "core/common.py", "core/kit.py", "core/deploy/look.py", "core/deploy/stub.js", "core/roles/owner.py", "core/roles/roles.py", "core/engine/opencode.py", "core/engine/said.py", "core/engine/turns.py",
                     *(f"core/branch/{x}.py" for x in ("cli", "core_change", "mend", "merge", "ready", "records", "review", "shared", "state")),
                     *(f"core/guard/{x}" for x in ("calls.mjs", "forges.mjs", "git-guard.js", "git_argv.mjs", "git_guard.mjs", "lane.mjs", "level.py", "levels.json", "main_hook.mjs", "main_rule.mjs",
                                                   "outside.js", "outside.mjs", "program.mjs", "root.mjs"))]

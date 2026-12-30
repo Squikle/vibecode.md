@@ -59,7 +59,7 @@ class Pulls(scratch.Working):
         common.git("remote", "set-url", "--push", "origin", "https://git.example.com/shop/app.git")
         self.pulls = {n: self.pull(n, *one) for n, one in PULLS.items()}
         self.gh_says()
-        self.put("kit/fake.json", {"sessions": [{"id": "chat", "ours": False, "parent": None, "role": "coordinator", "closed": False}], "messages": {"chat": []}})
+        self.put("kit/fake.json", {"sessions": [{"id": "chat", "title": "The day", "ours": False, "parent": None, "role": "coordinator", "closed": False}], "messages": {"chat": []}})
 
     def tearDown(self):
         self.assertEqual([str(x) for x in self.temp.rglob("pwned")], [])

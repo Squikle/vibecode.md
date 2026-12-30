@@ -125,7 +125,7 @@ def serve(home):
 
     def up():
         with contextlib.suppress(common.Refused):
-            return engine._api("GET", "/api/session/active") is not None
+            return engine.lives() and engine._api("GET", "/api/session/active") is not None  # asked before it is written down, OpenCode starts another one, and this one ends
     if not b.until(up, 40):
         common._kill_tree(proc)
         raise SystemExit("the server does not start: " + (home / "server.log").read_text(errors="replace")[-800:])

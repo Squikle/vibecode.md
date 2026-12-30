@@ -78,10 +78,10 @@ SENT = '''
 _send = send
 
 
-def send(sid, text, key):
+def send(sid, text, key, **more):
     from roles import stand_in
     stand_in.rest("before sending")
-    ok = _send(sid, text, key)
+    ok = _send(sid, text, key, **more)
     stand_in.rest("sent")
     return ok
 '''  # a sender that can be told to linger, before or after its message is there

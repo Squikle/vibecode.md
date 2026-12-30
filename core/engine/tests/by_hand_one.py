@@ -1,6 +1,6 @@
-"""`one-at-a-time/index.js` in a second OpenCode with its own home and a model made here: `python3 -I -X utf8 <this file>`, no cost. Exit as `by_hand.py`.
+"""`one-at-a-time/index.js`, and what the kit's own senders do (`turns.py`), in a second OpenCode with its own home and a model made here: `python3 -I -X utf8 <this file>`, no cost. Exit as `by_hand.py`.
 `update_check.py` runs it on the next OpenCode: that hook is marked experimental there. The owner's OpenCode is not touched. Behind the file's name:
-`without`, the same with no plug-in, to see what it cures; the names of scenes, for those alone.
+`without`, the same with no plug-in and nothing sent as waiting, to see what it cures; the names of scenes, for those alone.
 A chat is told as a row: what went in, `a` for a step that called a tool, `A` for the answer that ended a turn."""
 import base64
 import contextlib
@@ -12,14 +12,18 @@ import subprocess
 import sys
 import threading
 import time
+import types
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[1]), str(HERE)]
 import by_hand as b  # noqa: E402
 import by_hand_own as own  # noqa: E402
 import common  # noqa: E402
+from branch import say  # noqa: E402
 from engine import opencode as engine  # noqa: E402
+from tick import run  # noqa: E402
 
 b.LLM, b.SERVER = 4278, 4279  # its own, so that it runs beside the other checks
 STEP_S = 0.6  # the made-up model thinks so long
@@ -193,6 +197,47 @@ def told(row):
     return " ".join(row)
 
 
+def agent_says(by, sid, words, *more):
+    """`kit say`, from the chat `by`."""
+    with mock.patch.dict(os.environ, {"OPENCODE_SESSION_ID": by}), contextlib.redirect_stdout(None):
+        say.say(sid, words, *more)
+
+
+def program_says(sid, key, words):
+    """A tick tells it, by the key that its rule gives it."""
+    done = run.Tick().do(types.SimpleNamespace(engine=engine, chat=sid), ("tell", words), f"{key}@{time.time_ns()}", words)
+    if done != (0, ""):
+        raise SystemExit(f"{key}: {done}")
+
+
+def senders(w):
+    """Each kind of news in one turn of 9 steps, by the code that sends it, and the user's words."""
+    by = w.chat("hello", "product")
+    w.rests(by)
+    sid = w.chat("WORK 9")
+    for step, act in enumerate((lambda: agent_says(by, sid, "SAY-agent"), lambda: program_says(sid, "watch:x:1", "SAY-program"), lambda: w.result(sid, "one"), lambda: program_says(sid, "breaker:a:c0de:idle", "SAY-stopped"),
+                                lambda: agent_says(by, sid, "SAY-fyi", True), lambda: w.user(sid, "USER-b")), 1):
+        w.steps(sid, step)
+        act()
+    b.check("what waits is counted, with who it is from, the oldest first", [x["by"] for x in engine.waiting(sid) or ()], ["product", "watch", "reader", "breaker", "product"])
+    row = w.rests(sid)
+    turn, after = row[:row.index("A")], row[row.index("A"):]
+    b.check(f"news of agents and programs in a turn: only the user's words go into it: {told(row)}", [x for x in turn if x != "a"], ["WORK 9", "USER-b"])
+    b.check("each of the others has a turn of its own behind it, the oldest first", after, ["A", "SAY-agent", "A", "SAY-program", "A", "RESULT-one", "A", "SAY-stopped", "A", "SAY-fyi", "A"])
+    b.check("and nothing waits any more", engine.waiting(sid), [])
+    program_says(sid, "watch:x:2", "SAY-rest")
+    b.check("news wakes a chat that rests", w.rests(sid)[-2:], ["SAY-rest", "A"])
+
+
+def main_broke(w):
+    sid = w.chat("WORK 5")
+    w.steps(sid, 1)
+    program_says(sid, "watch:x:1", "SAY-held")
+    program_says(sid, "breaker:main:c0de:red:1", "SAY-main")
+    row = w.rests(sid)
+    b.check(f"a broken main goes into the turn, what came before it waits on: {told(row)}", ("SAY-main" in row[:row.index("A")], row[row.index("A"):]), (True, ["A", "SAY-held", "A"]))
+
+
 def mix(w):
     """Two agents that OpenCode itself starts and reports, and a message of the user, in one turn of 8 steps."""
     sid = w.chat("WORK 8 kid=one kid=two")
@@ -290,11 +335,12 @@ def switch(w):
     w.steps(sid, 3)
     common.write(w.project / OFF, "")
     w.result(sid, "free")
+    program_says(sid, "watch:x:1", "SAY-free")
     w.steps(sid, 6)
     (w.project / OFF).unlink()
     w.result(sid, "again")
     row = w.rests(sid)
-    b.check(f"switched off between two steps, then on: only what came between goes in at once: {told(row)}", (row.index("RESULT-free") < row.index("A"), each_alone(row, "held", "again")), (True, True))
+    b.check(f"switched off between two steps, then on: only what came between goes in at once: {told(row)}", ([x in told(row[:row.index("A")]) for x in ("RESULT-free", "SAY-free")], each_alone(row, "held", "again")), ([True, True], True))
 
 
 def other(w):
@@ -329,15 +375,16 @@ def killed(w):
     sid = w.chat("WORK 9")
     w.steps(sid, 1)
     w.result(sid, "one", "two")
+    program_says(sid, "watch:x:1", "SAY-kept")
     w.steps(sid, 4)
     common._kill_tree(w.proc)
     time.sleep(1)
     w.start()
     row = w.rests(sid, 4)
-    b.check(f"the server is killed while two wait: the turn is taken up again, then each has its own: {told(row)}", (each_alone(row, "one", "two"), w.waiting(sid)), (True, 0))
+    b.check(f"the server is killed while three wait: the turn is taken up again, then each has its own: {told(row)}", (each_alone(row, "one", "two"), told(row).count("A SAY-kept A"), w.waiting(sid)), (True, 1, 0))
 
 
-SCENES = {f.__name__: f for f in (mix, rest, tail, halt, edge, cut, switch, other, broken, killed)}
+SCENES = {f.__name__: f for f in (senders, main_broke, mix, rest, tail, halt, edge, cut, switch, other, broken, killed)}
 
 
 def main(home, *words):
@@ -346,6 +393,9 @@ def main(home, *words):
         os.environ[f"XDG_{name}_HOME"] = str(home / name.lower())
     os.environ.update(OPENCODE_DISABLE_FREE_MODELS="1", OPENCODE_DISABLE_AUTOUPDATE="1", HTTPS_PROXY="http://127.0.0.1:9", HTTP_PROXY=f"http://127.0.0.1:{b.LLM}", NO_PROXY="")
     threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", b.LLM), Proxy).serve_forever, daemon=True).start()
+    engine._awake = lambda: None  # no guards in this home, and nothing here is about them
+    if "without" in words:
+        engine.holds = lambda sid: False
     world = World(home, "without" not in words)
     try:
         for name in [x for x in words if x in SCENES] or SCENES:

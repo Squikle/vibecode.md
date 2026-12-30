@@ -237,6 +237,6 @@ def _report(w, checks):
     first = mask.mask(first, line=False)[:FIRST_LINE]
     text = (f"The check of your answers to the owner ended by itself: {last['checked']} of {last['of']} were checked, {last['finds']} with a find. "
             + (f"The report: {page}. Its first line: \"{first}\"" if first else f"It wrote no report ({page})") + ". What it did not check stands in the next list.")
-    if w.b.engine.send(sid, text, f"answers-checked:{last['n']}"):
+    if w.b.engine.send(sid, text, f"answers-checked:{last['n']}", later=w.b.engine.holds(sid), by="answers"):
         last["told"] = True
         _change(last["n"], told=True)

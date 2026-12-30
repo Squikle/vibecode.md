@@ -2,7 +2,7 @@
 // OpenCode has the queue for it in its database: an item is `steer` (goes in before the next step, also in the middle of the work) or
 // `queue` (one for each turn that has ended, any `steer` first). It hands in each result as `steer`; before each step this moves those
 // that must wait to `queue`. So nothing is held here: a crash, a restart or a stop loses nothing, and without this file all is as before.
-// Only results are ever moved, never a message of the user. OpenCode ends the turn when a hook throws, so nothing here may throw.
+// Only results are ever moved, never a message of the user. What the kit itself sends goes into that queue at once (../turns.py). OpenCode ends the turn when a hook throws, so nothing here may throw.
 // Off, from the next step on: a file `.work/one-at-a-time.off` in the hidden folder.
 import { existsSync, readFileSync } from "node:fs"
 import { request } from "node:http"

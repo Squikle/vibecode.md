@@ -601,7 +601,7 @@ class Watched(Seen):  # one class: its scratch repository is made once
                 self.free = 12
                 self.put("kit/watch-seen.json", {})
                 self.put("kit/state.json", {"last_ok": self.iso(-1), "mode": {"all": "off", "watch": "live"}})
-                with mock.patch.object(common.engine(), "send", lambda *_: False):
+                with mock.patch.object(common.engine(), "send", lambda *_, **__: False):
                     self.tick(), self.tick()
                 self.free = then
                 said = [self.tick()[0] for _ in range(3)]
@@ -614,7 +614,7 @@ class Watched(Seen):  # one class: its scratch repository is made once
         self.free = 12
         self.put("kit/state.json", {"last_ok": self.iso(-1), "mode": {"all": "off", "watch": "live"}})
         with mock.patch("tick.run.mode", lambda rule: "live" if rule == "watch" else "off"):
-            with mock.patch.object(common.engine(), "send", lambda *_: False):
+            with mock.patch.object(common.engine(), "send", lambda *_, **__: False):
                 self.tick()
             self.sessions({})
             self.tick(), self.tick()

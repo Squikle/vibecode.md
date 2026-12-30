@@ -62,6 +62,17 @@ class View(Shop):
         self.assertIn("no garden", self.notes()["A herb page"].split("\n")[0])
         self.assertNotIn("sign of life", self.notes()["Paint the shed"])
 
+    def test_what_waits_for_the_coordinator_stands_on_the_page_while_it_waits(self):
+        self.commit()
+        chat = session("ses_mine", "coordinator")
+        for queued, want in (({"ses_mine": [{"by": "reviewer", "at": ago(minutes=4)}, {"by": "watch", "at": ago(minutes=1)}], "ses_other": [{"by": "x", "at": ago(minutes=9)}]}, "Waiting for the coordinator: 2, the oldest since 4 minutes (reviewer, watch)"),
+                             ({"ses_other": [{"by": "x", "at": ago(minutes=9)}]}, None), ({"ses_mine": [{"by": "x"}]}, "what waits for the coordinator cannot be read"),
+                             ({"ses_mine": None}, "what waits for the coordinator cannot be read")):
+            with self.subTest(queued):
+                self.world(chat, queued=queued)
+                self.view()
+                self.assertIn(want, self.page()) if want else self.assertNotIn("for the coordinator:", self.page())
+
     def test_a_stand_in_stands_beside_the_job(self):
         self.commit()
         self.batch("herbs", "A herb page")

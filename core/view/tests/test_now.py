@@ -102,6 +102,17 @@ class Page(unittest.TestCase):
         self.assertNotIn("Search by date", page)                     # merged yesterday
         self.assertIn("Remove the old board view (Old tests removed: Printing the old board: it is gone)", page)
 
+    def test_what_waits_for_the_coordinator_is_counted(self):
+        said = lambda *rows: next((x for x in now.page({**facts.collect(**day.facts()), "queued": [{"by": by, "at": day.NOW - timedelta(minutes=m)} for by, m in rows]}).splitlines() if "for the coordinator" in x), None)
+        for rows, want in (((), None), ((("reviewer", 4), ("watch", 2), ("reviewer", 1)), "3, the oldest since 4 minutes (reviewer, watch)"), ((("watch", 0),), "1, the oldest since 1 minute (watch)"),
+                           ((("a_b", 95),), "1, the oldest since 1 h 35 min (a\\_b)")):
+            with self.subTest(rows):
+                self.assertEqual(said(*rows), want and f"Waiting for the coordinator: {want}")
+        some = lambda *rows: now._news(f"Good until x\n{said(*rows)}\n- next")
+        self.assertEqual(some(("watch", 4)), some(("watch", 9)))  # only older: the open page stays still
+        self.assertNotEqual(some(("watch", 4)), some(("watch", 4), ("watch", 4)))
+        self.assertNotEqual(some(("watch", 4)), some(("reviewer", 4)))
+
     def test_no_id_no_sha_and_no_folder_reaches_the_page(self):
         batches = [*day.BATCHES, day.batch("ticket", "Ticket 1234567 fix", "building", "13:00")]
         cases = [(f"route: old-board at {day.HEAD[:12]} failed in ses_kit0a1b", '"Remove the old board view"', ["old-board", day.HEAD[:7], "ses_"]),

@@ -6,18 +6,19 @@
  "spend": {sid: as `spend()`}, "timer": true: there is one, "older_jobs": [names of the older kit's timers],
  "timers": [as `timers()` gives them, "off": true when it rests],
  "depth": how deep children start children, or null, "free_gb": free memory, or null, "unasked": as `unasked()` gives it,
- "waiting": [the chats with a message of the owner that they were not given yet], or null: nobody can say}"""
+ "waiting": [the chats with a message of the owner that they were not given yet], or null: nobody can say,
+ "queued": {sid: as `waiting()` gives them, or null: nobody can say}}. A message that was sent with `later` or `by` has these too."""
 import copy
 import datetime
 import hashlib
 import json
 
 import common
-from engine import said
+from engine import said, turns
 
 OWN = {"guarded": [".fake/plugins/"], "generated": [".fake/agents/", ".fake/wall.json"]}
 LOADS = [".fake/", "*/.fake/*"]
-EMPTY = {"sessions": [], "messages": {}, "models": None, "lists": [], "guards": [], "away": False, "spend": {}, "timer": False, "older_jobs": [], "timers": [], "depth": 3, "free_gb": 99, "unasked": [], "waiting": []}
+EMPTY = {"sessions": [], "messages": {}, "models": None, "lists": [], "guards": [], "away": False, "spend": {}, "timer": False, "older_jobs": [], "timers": [], "depth": 3, "free_gb": 99, "unasked": [], "waiting": [], "queued": {}}
 
 
 def _path():
@@ -48,7 +49,7 @@ def _asked(world):
     return world
 
 
-def _say(world, session, text, key, wake=True):
+def _say(world, session, text, key, wake=True, later=False, by=""):
     """Brings the session back and gives it the text, once per key. `wake` False: it starts no turn."""
     session["closed"] = False
     texts = world["messages"].setdefault(session["id"], [])
@@ -57,7 +58,7 @@ def _say(world, session, text, key, wake=True):
             return None if m["text"] == text else common.refuse(f"key {key!r} was sent with another text", "a new key", 2)
     at = _now()
     texts.append({"id": f"msg{len(texts) + 1}", "at": at, "who": "code", "text": text, "tools": [], "aborted": False,
-                  "failed": None, "key": key})
+                  "failed": None, "key": key, **({"later": True} if later else {}), **({"by": by} if by else {})})
     if wake:
         session.update(busy=True, idle_since=None, last=at, updated=at)
 
@@ -76,6 +77,14 @@ def messages(sid, since=None):
 def waits(sid):
     there = _load()["waiting"]
     return None if there is None else sid in there
+
+
+def waiting(sid):
+    return _load()["queued"].get(sid, [])
+
+
+def holds(sid):
+    return turns.holds(who, sid)
 
 
 def session_id(role, batch):
@@ -107,13 +116,13 @@ def start(role, batch, text, key, model, effort, agent=None):
     return sid
 
 
-def send(sid, text, key, wake=True):
+def send(sid, text, key, wake=True, later=False, by=""):
     with common.lock("fake"):
         _awake()
         world = _load()
         session = _find(world, sid)
         if session:
-            _say(world, session, text, key, wake)
+            _say(world, session, text, key, wake, later, by)
             common.write(_path(), world)
     return bool(session)
 

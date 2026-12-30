@@ -55,6 +55,7 @@ WHYS = (("the plan \\S+ is not checked yet", "its plan is not checked yet"), ("i
         ("its spec \\S+ is not there", "its description is missing"), (", which is no row, and nothing shows it as merged", ", which is nowhere in the backlog"),
         (", which is being built$", ", which is at work"), ("^it has no name: .*", "it has no name, the coordinator gives it one"))
 SPENDS = "Context "                     # what follows it in a line changes with every step: no news
+OLDEST = ", the oldest since "          # nor is the age behind this
 TIME = re.compile(r"(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(?::\d\d)?)(?:[.,]\d+)?\s*(?:([zZ])|([+-]\d\d):?(\d\d))?")
 
 
@@ -482,6 +483,15 @@ def no_test(b):
     return [f"Old tests removed: {'; '.join(whys)}" + (f"; and {more} more" if more else "")] if whys else []
 
 
+def queued(f):
+    """The line that says what waits until the coordinator's turn has ended, if something does."""
+    if not (rows := f.get("queued")):
+        return []
+    age = f["now"] - min(x["at"] for x in rows)
+    minutes = max(round(age.total_seconds() / 60), 1)
+    return ["", f"Waiting for the coordinator: {len(rows)}{OLDEST}{some(minutes, 'minute', 'minutes') if minutes < 60 else span(age)} ({clean(', '.join(dict.fromkeys(x['by'] for x in rows)))})"]
+
+
 def day_start(now):
     start = now.replace(hour=DAY_STARTS, minute=0, second=0, microsecond=0)
     return start if now >= start else start - timedelta(days=1)
@@ -557,6 +567,7 @@ def page(f):
     else:
         out = [f"Made {now:%a} {now.day} {now:%b}, {now:%H:%M}, and not kept up to date. Tell the coordinator, or run `{kit} tick once`."]
     out += ["", f"**{'. '.join(head)}.**"]
+    out += queued(f)
     out += kept_text(*f["kept"]) if f.get("kept") else []
     out += start_here(f) if f["first"] else []
     more = []
@@ -625,4 +636,4 @@ def save(path, text, shelf, now):
 
 
 def _news(text):
-    return re.sub(rf"(Last sign of life|\. {SPENDS}).*", "", text.partition("\n")[2])
+    return re.sub(rf"(Last sign of life|\. {SPENDS}).*|(?<={OLDEST})[^(]*", "", text.partition("\n")[2])

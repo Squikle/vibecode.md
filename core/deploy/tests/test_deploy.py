@@ -115,7 +115,7 @@ class Deploy(unittest.TestCase):
         self.kit = top / "the kit"
         self.kit.mkdir()
         git(self.kit, "init", "-q", "-b", "main")
-        for name in ("kit.py", "common.py", "selftest.py", "VERSION", "engine/fake.py", "engine/said.py", "deploy/stub.js", "view/mark/sign.tsx", "view/mark/on_core.js",
+        for name in ("kit.py", "common.py", "selftest.py", "VERSION", "engine/fake.py", "engine/said.py", "engine/turns.py", "deploy/stub.js", "view/mark/sign.tsx", "view/mark/on_core.js",
                      *(f"deploy/{at.name}" for at in (CORE / "deploy").glob("*.py"))):
             put(self.kit / "core" / name, (CORE / name).read_bytes().decode("utf-8"))
         put(self.kit / ".gitignore", "__pycache__/\n")

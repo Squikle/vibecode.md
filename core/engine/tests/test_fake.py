@@ -1,10 +1,13 @@
 """fake.py and said.py: what the other parts build against."""
+import contextlib
 import datetime
+import io
+import sqlite3
 import unittest
 from unittest import mock
 
 import common
-from engine import fake, said
+from engine import fake, said, turns
 from scratch import Project
 
 NOW = datetime.datetime(2026, 1, 10, 12, 0)
@@ -82,6 +85,21 @@ class Fake(Project):
         self.assertEqual((s["role"], s["batch"], s["ours"], s["busy"], s["closed"]), ("builder", "b1", True, True, False))
         self.rests(a)
         self.assertEqual((fake.send(a, "for later", "k3", wake=False), fake.sessions()[0]["busy"], fake.messages(a)[-1]["text"]), (True, False, "for later"))
+
+    def test_whose_news_waits(self):
+        chat = {"title": "x", "closed": False, "parent": None}
+        common.write(self.main / ".work/kit/fake.json", {"sessions": [{**chat, "id": sid, **more} for sid, more in {
+            "chief": {"role": "coordinator"}, "its child": {"role": "coordinator", "parent": "chief"}, "builder": {"role": "builder"}}.items()]})
+        every = "chief", "its child", "builder", "nobody"
+        self.assertEqual([sid for sid in every if fake.holds(sid)], ["chief"])
+        off = self.main / ".work" / turns.OFF
+        off.write_text("")
+        self.assertEqual([sid for sid in every if fake.holds(sid)], [])
+        off.unlink()
+        for error in (common.Refused("no database", "x"), sqlite3.OperationalError("locked"), OSError("gone"), ValueError("no JSON")):
+            with self.subTest(error=error), mock.patch.object(fake, "who", side_effect=error), contextlib.redirect_stderr(io.StringIO()) as said:
+                self.assertFalse(fake.holds("chief"))  # nobody can tell: at once, and it is said
+                self.assertIn("goes in at once", said.getvalue())
 
     def rests(self, sid):
         world = fake._load()

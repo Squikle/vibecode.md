@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 import common
-from engine import said
+from engine import said, turns
 
 OWN = {"guarded": [".opencode/plugins/", "opencode.json", "opencode.jsonc"], "generated": [".opencode/agents/", ".opencode/opencode.jsonc"]}
 # What OpenCode loads by itself, from each folder on the way up from where it was started: roles, commands, skills, plugins, settings,
@@ -54,6 +54,10 @@ SHUT = [("*_*", "*", "deny"), ("external_directory", "*", "allow"),
 
 class _Gone(common.Refused):
     """The session does not exist."""
+
+
+class _SaidNo(common.Refused):
+    """OpenCode answered, and did not do it."""
 
 
 def _exe():
@@ -163,7 +167,7 @@ def _api(method, path, body=None):
         text = (done.stdout + done.stderr).strip()
         if "SessionNotFound" in text or "AutomationNotFound" in text:
             raise _Gone(f"no {'timer' if path.startswith(AUTO) else 'session'} at {path}", "start it again", 2)
-        common.refuse(f"opencode api {method} {path.partition('?')[0]}: {text[:300]}", "is OpenCode running?", 2)
+        raise _SaidNo(f"opencode api {method} {path.partition('?')[0]}: {text[:300]}", "is OpenCode running?", 2)
     return out if isinstance(out, list) else out.get("data")
 
 
@@ -375,6 +379,23 @@ def waits(sid):
         return None
 
 
+def waiting(sid):
+    """[{"by", "at"}], the oldest first: what of agents and programs lies in this chat until its turn has ended. A result does so before `one-at-a-time/` has
+    moved it, too. None: this OpenCode does not say."""
+    try:
+        with database() as db:
+            rows = [(json.loads(r["payload"]).get("metadata") or {}, r["delivery"], r["time_created"]) for r in db.execute(
+                "select payload, delivery, time_created from session_inbox where session_id = ? and type = 'synthetic' order by time_created, enqueued_seq", (sid,))]
+        return [{"by": about.get("by") or about.get("agent") or "a program", "at": _iso(at)} for about, delivery, at in rows if delivery == "queue" or about.get("source") == "subagent"]
+    except (sqlite3.Error, ValueError, TypeError, AttributeError):  # as in `waits`
+        return None
+
+
+def holds(sid):
+    """Does news for this chat wait until its turn has ended? Who sends some asks this for `later`."""
+    return turns.holds(who, sid)
+
+
 def session_id(role, batch):
     return OURS + hashlib.sha256(f"{common.home().as_posix()}|{role}|{batch}".encode()).hexdigest()[:24]
 
@@ -384,10 +405,17 @@ def _awake():
         common.refuse(f"guard not loaded: {', '.join(gone)}", "wait a minute if it only now started, then kit status; still named there: tell the owner, a restart cuts every agent", 2)
 
 
-def _say(sid, text, key, wake=True):
+def _say(sid, text, key, wake=True, later=False, by=""):
     # The id makes a second send of one key the same message, and OpenCode answers with the first.
     name = "msg_kit" + hashlib.sha256(f"{sid}|{key}".encode()).hexdigest()[:24]
-    kept = _api("POST", f"/api/session/{sid}/synthetic", {"id": name, "text": text, "metadata": {"source": "kit"}, **({} if wake else {"resume": False})}) or {}
+    path, said = f"/api/session/{sid}/synthetic", {"id": name, "text": text, "metadata": {"source": "kit", **({"by": by} if by else {})}, **({} if wake else {"resume": False})}
+    try:
+        kept = _api("POST", path, {**said, "delivery": "queue"} if later else said) or {}
+    except _SaidNo as no:
+        if not later:
+            raise
+        print(f"kit: a message could not be sent as one that waits, so it goes in at once: {no.why}", file=sys.stderr)
+        kept = _api("POST", path, said) or {}
     if (kept.get("payload") or {}).get("text", text) != text:
         common.refuse(f"key {key!r} was sent with another text", "a new key", 2)
 
@@ -438,12 +466,13 @@ def start(role, batch, text, key, model, effort, agent=None):
     return sid
 
 
-def send(sid, text, key, wake=True):
-    """`wake` False: a chat at rest is left so and reads it with its next turn, one at work before its next step."""
+def send(sid, text, key, wake=True, later=False, by=""):
+    """`wake` False: a chat at rest is left so and reads it with its next turn, one at work before its next step. `later`: it waits until the turn has ended, and
+    has one of its own; a chat at rest is woken at once. `by`: who it is from, for `waiting`."""
     _awake()
     if not _archive(sid, False):  # an archived session would wake and stay out of his list
         return False
-    _say(sid, text, key, wake)
+    _say(sid, text, key, wake, later, by)
     return True
 
 

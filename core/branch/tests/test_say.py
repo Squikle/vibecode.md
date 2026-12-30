@@ -75,6 +75,17 @@ class Say(Working):
             code, said, got = self.say(to, "The lid is in.", "ses_me", "--fyi")
             self.assertEqual((code, got, words in said), (1, {}, True), said)
 
+    def test_what_goes_to_the_coordinator_waits_until_its_turn_has_ended(self):
+        kept = lambda sid: [(m.get("later", False), m["by"]) for m in self.record("kit/fake.json")["messages"][sid]]
+        for to, more, waits in (("coordinator", (), True), ("coordinator", ("--fyi",), True), ("kettle-2", (), False)):
+            with self.subTest(to=to, more=more):
+                sid, (code, said, _) = {"coordinator": "ses_lead"}.get(to, "ses_r2"), self.say(to, "URGENT: the lid is off", "ses_me", *more)
+                self.assertEqual((code, kept(sid), "once that turn has ended" in said), (0, [(waits, "builder")], waits), said)
+                self.assertNotIn("before their next step", said)
+        self.put("one-at-a-time.off", "")
+        self.assertIn("before their next step", self.say("coordinator", "x", "ses_me", "--fyi")[1])
+        self.assertEqual(kept("ses_lead"), [(False, "builder")])
+
     def test_the_sender_hears_how_to_end(self):
         self.assertIn("end with the one word: said. A result your starter waits for still goes", self.say("lid")[1])
         self.assertIn("Your final answer goes there too", self.say("ses_lead")[1])

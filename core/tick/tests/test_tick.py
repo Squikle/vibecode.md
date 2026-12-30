@@ -242,6 +242,38 @@ class Ticks(World):
         self.assertEqual([len(m) for m in self.read("kit/fake.json")["messages"].values()], [1])
         self.assertEqual([act["done"] for act in self.read("kit/state.json")["acts"].values()], [True])
 
+    def test_only_a_broken_main_goes_into_a_turn_of_the_coordinator(self):
+        self.sessions({"coordinator": {"busy": True}, "builder a": {}})
+        chief, builder = "ses_coordinator", fake.session_id("builder", "a")
+        for key, to, waits in (
+                ("breaker:main:<a2>:red:1", chief, False), ("breaker:main:unread:record", chief, True), ("breaker:main:<a2>:lost", chief, True), ("breaker:main:-:not-now", chief, True),
+                ("breaker:a:<a2>:red:7", chief, True), ("breaker:a:<a2>:idle", chief, True), ("watch:main-red:1", chief, True), ("error:-:breaker:main:<a2>:red:1", chief, True), ("route:a:<a2>:red:7", builder, False)):
+            with self.subTest(key):
+                key = self.fill(key)
+                b = types.SimpleNamespace(engine=fake, chat=chief)
+                self.assertEqual(run.Tick().do(b, ("send", to, key), f"{key}@{ago(0)}", "main is broken, urgent"), (0, ""))
+                last = self.read("kit/fake.json")["messages"][to][-1]
+                self.assertEqual((last.get("later", False), last["by"]), (waits, key.split(":")[0]))
+
+    def test_that_nothing_can_be_made_to_wait_is_a_problem_of_the_kit(self):
+        self.sessions({"coordinator": {"busy": True}})
+        tick, b = run.Tick(), types.SimpleNamespace(engine=fake, chat="ses_coordinator")
+        self.assertEqual((tick.do(b, ("tell", "x"), "watch:x:1@1", "x"), tick.errors), ((0, ""), {}))
+        with mock.patch.object(fake, "who", side_effect=common.Refused("no database", "x")):
+            self.assertEqual(tick.do(b, ("tell", "y"), "watch:x:2@1", "y"), (0, ""))
+        self.assertIn("no database", tick.errors["error:-:later"])
+        self.assertEqual(len(self.read("kit/fake.json")["messages"]["ses_coordinator"]), 2)
+
+    def test_the_rules_themselves_say_which_is_which(self):
+        self.batch("a", "gate-lost")
+        self.put("kit/state.json", {**self.read("kit/state.json"), "acts": {self.fill("regate:a:<a2>"): {"at": ago(5), "done": True, "tries": 1, "not_now": None, "what": "x", "state": "gate-lost"}}})
+        red = json.loads((HERE / "gate-red.json").read_text(encoding="utf-8"))
+        self.put("ci/<m2:8>.json", {**red, "sha": "<m2>"})
+        self.main({"done": [{"head": "<m2>", "base": "<m1>", "verdict": "NEW-RED", "at": "-1m"}]})
+        self.tick()
+        got = {m["text"].split(" at ")[0].split(":")[0]: m.get("later", False) for m in self.read("kit/fake.json")["messages"]["ses_coordinator"]}
+        self.assertEqual(got, {"main is red": False, "Batch a stopped": True})
+
     def test_a_second_tick_leaves_a_note_and_the_running_one_looks_again(self):
         note = self.work / "kit" / "again"
         seen, full_look = [], run.Tick.full_look
@@ -329,7 +361,7 @@ class Ticks(World):
         (self.work / "a/ready.json").write_text("{", encoding="utf-8")
         self.sessions({"coordinator": {}})
         tries, errors = [], []
-        with mock.patch.object(fake, "send", lambda sid, text, key: tries.append(text)):
+        with mock.patch.object(fake, "send", lambda sid, text, key, **_: tries.append(text)):
             for _ in range(5):
                 self.tick()
                 errors.append(self.read("kit/state.json")["last_error"])
@@ -388,7 +420,7 @@ class Ticks(World):
         """The others that stood in it are told by the next one, once."""
         for name, head in (("x", "<a1>"), ("y", "<a0>")):
             self.batch(name, "closed", 5, head=head)
-        with mock.patch.object(common.engine(), "send", lambda *_: False):
+        with mock.patch.object(common.engine(), "send", lambda *_, **__: False):
             self.tick(), self.tick()
         said = [self.tick()[0] for _ in range(3)]
         self.assertEqual([len(x) for x in said], [1, 0, 0], said)

@@ -1,6 +1,8 @@
 """`one-at-a-time/index.js`: what waits longer, for whom, and what happens when it cannot look. OpenCode here is a stand-in, its server too; that the real one
 does the rest was tried with `by_hand_one.py`."""
+import ast
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -114,6 +116,23 @@ class OneAtATime(unittest.TestCase):
                 self.assertLess(got["took"], 4000)
         got = self.run_it({"chat": "unknown", "note": ["unknown"], "waits": waits("r1")})
         self.assertEqual((got["out"], got["log"]), ([[]], ["[one-at-a-time] unknown: chat; what waits goes in at once"]))
+
+
+class Senders(unittest.TestCase):
+    def test_every_sender_says_whether_its_news_waits(self):
+        """A new one that forgets it would go into the middle of the coordinator's work."""
+        found = {}
+        for path in sorted(common.HERE.rglob("*.py")):
+            if "tests" in path.parts:
+                continue
+            for call in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "send" and re.search(r"engine(\(\))?$", ast.unparse(call.func.value)):
+                    said = next((ast.unparse(x.value) for x in call.keywords if x.arg == "later"), "at once")
+                    found.setdefault(path.relative_to(common.HERE).as_posix(), []).append("at once" if said == "at once" else "waits")
+        self.assertEqual(found, {
+            "branch/say.py": ["waits"], "owed/answers.py": ["waits"], "owed/look.py": ["waits"], "pulls/look.py": ["waits"], "restart/tool.py": ["waits"], "tick/run.py": ["waits"],
+            "view/ask.py": ["waits", "at once"],  # that a question waits on the page; the user's own answer
+            "branch/tell.py": ["at once"]})  # to builders and reviewers alone
 
 
 if __name__ == "__main__":

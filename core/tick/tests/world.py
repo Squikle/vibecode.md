@@ -94,8 +94,8 @@ class World(unittest.TestCase):
                 known[words] = git(args, *more, **kw)
             return known[words]
 
-        def sent(sid, text, key):
-            ok = send(sid, text, key)
+        def sent(sid, text, key, **more):
+            ok = send(sid, text, key, **more)
             self.calls.append(f"to {self.title(sid)}: {text}" + ("" if ok else " (gone)"))
             return ok
         for where, name, new in ((run, "kit", self.kit), (run, "limited", lambda: None), (run.backup, "due", lambda: None), (run, "_ran", self.ran), (facts, "has", lambda part: part in self.parts), (run, "_again", lambda: None), (fake, "send", sent), (common, "run", cached),
