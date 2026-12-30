@@ -68,10 +68,23 @@ console.log(JSON.stringify(got))"""
 TYPED = """integration: { list: async () => { asked.list = (asked.list ?? 0) + 1; if (asked.list <= typed?.hang) return new Promise(() => {}); if (!typed) throw new TypeError("no list"); const rows = [new Database().query(`select "id", "integration_id", "label", "value", "active" from "${typed.table ?? "credential"}"`)[typed.how ?? "values"]()].flat(); return typed.list ?? { data: [...new Set(rows.map((r) => r[1]))].map((id) => ({ id, connections: [{ type: "env", id }, ...rows.filter((r) => r[1] === id).map((r) => ({ type: "credential", id: r[0] }))] })) } },
   connection: { resolve: async (c) => { asked.maker = c.id; throw new TypeError("it does not renew") } } },
   event: { subscribe: async function* () { for (const type of typed?.events ?? []) { if (!typed.burst || !late) await pause(120); late++; yield { type } } } }"""
+# the clock of the wall and of the events, moved by hand: each timer runs in its turn, and what it began is done before the next one, however slow the computer is
+CLOCK = """const timers = []; let now = 0
+globalThis.setTimeout = (run, ms, ...x) => { const timer = { at: now + ms, run: () => run(...x) }; timers.push(timer); return timer }
+const pause = (ms) => new Promise((done) => setTimeout(done, ms)), MINUTE = 60e3  // longer than the wall waits for anything
+const pass = async (ms) => {
+  for (const end = now + ms; ;) {
+    await new Promise((done) => setImmediate(done))
+    const next = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0]
+    if (!next) { now = end; return }
+    timers.splice(timers.indexOf(next), 1); now = next.at; next.run()
+  }
+}
+"""
 # the wall whole on a made-up home: each text as a program printed it, then as the agent and the store get it
 OWNER = STANDS[:STANDS.index("const done =")].replace('readFileSync(0, "utf8")', 'JSON.parse(readFileSync(0, "utf8"))').replace("event: { subscribe: async function* () {} }", TYPED).replace(
-    "await m.default", 'const typed = JSON.parse(readFileSync(process.env.HOME + "/typed.json", "utf8")), pause = (ms) => new Promise((done) => setTimeout(done, ms)), asked = {}; let late = 0\nif (typed?.hang) { const wait = setTimeout; globalThis.setTimeout = (f, ms, ...x) => wait(f, ms >= 5000 ? 250 : ms, ...x) }\nglobalThis.rows = (sql) => /\\bfrom "credential/.test(sql) ? Object.entries(typed?.makers ?? {}).filter(([id]) => late || id !== "last").flatMap(([id, v]) => [v].flat().map((x, n) => [`cred_${id}${n}`, id, "a label", typed.column ? x.key : JSON.stringify(x.renewed ? x.renewed[Math.min(late, x.renewed.length - 1)] : x), 1])) : undefined\nawait m.default') + """const me = globalThis[Symbol.for("key-wall/3")], first = (await pause(60), await hooks["tool.execute.after"]({ status: "completed", tool: "shell", input: {}, result: { content: [{ type: "text", text: "a wall is there before the events" }] } }), me.wall)
-await pause(250 + 120 * (typed?.burst ? 1 : (typed?.events ?? []).length))
+    "await m.default", CLOCK + 'const typed = JSON.parse(readFileSync(process.env.HOME + "/typed.json", "utf8")), asked = {}; let late = 0\nglobalThis.rows = (sql) => /\\bfrom "credential/.test(sql) ? Object.entries(typed?.makers ?? {}).filter(([id]) => late || id !== "last").flatMap(([id, v]) => [v].flat().map((x, n) => [`cred_${id}${n}`, id, "a label", typed.column ? x.key : JSON.stringify(x.renewed ? x.renewed[Math.min(late, x.renewed.length - 1)] : x), 1])) : undefined\nawait m.default') + """const me = globalThis[Symbol.for("key-wall/3")], first = (await pass(60), await hooks["tool.execute.after"]({ status: "completed", tool: "shell", input: {}, result: { content: [{ type: "text", text: "a wall is there before the events" }] } }), me.wall)
+await pass(MINUTE)
 for (const text of key) {
   const e = { status: "completed", tool: "shell", input: {}, result: { content: [{ type: "text", text }] } }
   await hooks["tool.execute.after"](e)
