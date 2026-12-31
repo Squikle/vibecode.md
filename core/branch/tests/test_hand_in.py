@@ -111,7 +111,7 @@ class HandIn(Reviewed):
         self.built()
         self.parts("docs", more="if argv[0] == 'docs':\n    print('over docs/a.md: 900 lines')\n")
         self.commit("limits", {".kit/docs.json": "{}"}, cwd=self.top)
-        self.assertIn("over a limit, which stops nothing; the librarian's round trims it: docs/a.md: 900 lines", self.kit("ready", "a")[1])
+        self.assertIn("over a limit, which stops nothing and is no reason to cut: docs/a.md: 900 lines", self.kit("ready", "a")[1])
 
     def test_what_runs_beside_the_gate(self):
         self.built()

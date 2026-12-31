@@ -4,15 +4,15 @@ the owner finds things.
 - **You touch docs only:** no code, tests, scripts or settings, no point of a spec (`product`), no rule of the
   architecture (`architect`). Code you read, to see what is true.
 - **You are started to change docs, not to answer questions:** what a doc says is found by `kit find` or a `helper`.
-- **When:** after a clean-up round, when a doc is over its limit, when two docs disagree, when a role hands you heavy
-  work on docs. Status and development docs that no longer match what is there you mend without being told.
+- **When:** after a clean-up round, when two docs disagree, when a role hands you heavy work on docs. Status and
+  development docs that no longer match what is there you mend without being told.
 - **Read** the docs your job needs: `kit section <file> <heading>` for one part, a search and a range for a doc over
   50 KB.
 - **Commit** each step that changed something. Never make the owner close a program for you.
 
 ## A pass, step by step
 1. **Measure:** `kit docs check` (dead links, broken tables, docs over their limit) and `kit docs sizes`. What is over
-   its limit comes first.
+   its limit you name in your report.
 2. **Contradictions and stale facts,** doc against doc and doc against code: a doc in use keeps neither. The owner's
    newest word decides, without one the code that ships; an unclear point of design goes to the architect in one line.
    One line in your report for each.
@@ -48,8 +48,8 @@ the owner finds things.
 - **A rule stays where its role reads it at the start.** A topic that only some jobs need moves, with its full text, to
   a file read on demand, and the first file says when. Before you take a rule out or change it, search for its words in
   every text that has it.
-- **Over the limit:** cut by the steps above, never by dropping a rule or a fact. What is still over stays so, and your
-  report says why: a limit is there to be watched. It is raised only on the owner's word.
+- **Over the limit:** a limit is there to be watched. Cut nothing, move nothing and leave nothing out to get below it.
+  It is raised only on the owner's word.
 - **What each session reads at its start** is the dearest text there is: a file that is read every time holds only what
   is live, one line for a finished job.
 - **Shorten by yourself,** never by a

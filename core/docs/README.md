@@ -12,7 +12,7 @@
 **New or there before**
 - Held against the commit where this lane left `main`; `--staged` against the last commit. While a merge is under way also against what comes in. On `main` itself without a change nothing can be new, and the answer says so.
 - **One rule:** a fault was there before when `main` has as much of it. It is known by its words (a row by its first 80 characters), so the same words twice where they stood once is one new fault.
-- **A size is no fault:** a doc, a line or start reads over a limit are told as `over`, by `kit ready` too, and stop nothing. The librarian's round trims them.
+- **A size is no fault:** a doc, a line or start reads over a limit are told as `over`, by `kit ready` too, and stop nothing. Nobody cuts a doc to get below one.
 - A dead link, a broken row and a file without a row may also come from another doc: what left one in this lane and stands in another is no new fault. A renamed doc keeps its old ones.
 - A link that breaks because its goal went is new, also when its own doc was not touched. So is a doc that `.kit/docs.json` names in full and that is gone.
 - The answer names old faults and limits only for docs that the lane touched, five of each; the rest is a number, `--all` shows them.

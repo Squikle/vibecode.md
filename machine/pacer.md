@@ -104,7 +104,7 @@ Plan-agnostic rules for whoever reads the usage (the coordinator, you):
   --window-pct <N>` takes it).
 - **Token sums from OpenCode's database** are weighted by the API's price ratios: in + 1.25 cache write + 0.1 cache
   read + 5 out.
-- **The plan's tier; no chat asks for it:** `organization.rate_limit_tier` from `https://api.anthropic.com/api/oauth/profile` (same token
+- **The plan's tier, read by the pacer, never by a chat:** `organization.rate_limit_tier` from `https://api.anthropic.com/api/oauth/profile` (same token
   and `anthropic-beta` header as the usage read) beats a credentials file, which can be stale.
 - The kit's `scripts/metrics/` keeps these numbers with no model (README, section metrics).
 

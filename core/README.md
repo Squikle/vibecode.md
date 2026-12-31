@@ -32,7 +32,7 @@ You tell one chat what you want. Its agent, the coordinator, turns each wish int
    - macOS, Linux: `VIBECODE_MAIN=1 git pull --no-rebase --no-edit`; the step after a squash: `VIBECODE_MAIN=1 git reset --keep origin/main`
    - PowerShell: `$env:VIBECODE_MAIN='1'; git pull --no-rebase --no-edit; $env:VIBECODE_MAIN=$null`; the step after a squash: `$env:VIBECODE_MAIN='1'; git reset --keep origin/main; $env:VIBECODE_MAIN=$null`
 
-**Its tests:** `python3 -I -X utf8 <kit>/core/kit.py selftest`, 25 minutes or more; one part: `selftest find`, about 1 minute; single tests by their names: `selftest branch test_a test_b`. Three tests are one process, and as many of those run side by side as the computer has processors, less one of every 20 for you, but four at least.
+**Its tests:** `python3 -I -X utf8 <kit>/core/kit.py selftest`; its last line says how long it took; one part: `selftest find`, about 1 minute; single tests by their names: `selftest branch test_a test_b`. Three tests are one process, and as many of those run side by side as the computer has processors, less one of every 20 for you, but four at least.
 
 | Folder | Holds |
 |---|---|

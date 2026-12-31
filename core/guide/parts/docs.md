@@ -32,7 +32,7 @@ Tell the coordinator what you want; it enters both by a small job. By hand you c
 | `NEW docs/a.md:12: ... no file` | the link leads nowhere: mend it, or bring the file back |
 | `this row has 3 cells, its header 2` | a `\|` too many: inside backticks it parts cells too, so write `\\|` |
 | `is never closed` | a block of code or a comment without its end hides all text below it |
-| `over ... its limit is 30 KB` | nothing is stopped. Move the old parts to another file, and leave a link |
+| `over ... its limit is 30 KB` | nothing is stopped, and nothing has to be cut or moved for it |
 | `no line in docs/ARCHITECTURE.md` | a new source file: say there in one line what it is for |
 | `told ... which is gone here` | a doc names a file that this job moved or took away: correct it, or leave it if it tells of old times |
 

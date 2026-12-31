@@ -78,7 +78,7 @@
 - A project's owner may set another way for this by their word.
 
 ### The form of a question
-- **A question stands alone:** first one or two key words for the owner's idea behind it, the way they would remember it: look how they spoke of it in their own messages, not how a row, a job or a spec calls it. If no idea of theirs is behind it, say that instead, and where it comes from. In `kit ask` the question starts with these words, such as `Backlog tables: ...`. Then what it is, why it is theirs, what each answer changes, its heaviest risk, if you know one, with what stops it, if anything does, your pick first, with its reason. In `kit ask` put the risk, and what else speaks against your pick, into the choice that carries it. In the chat name only the questions that hold up work now, in one message, none that is stale or answered. Never wait for the answer inside a turn: go on with other work, or
+- **A question stands alone:** first one or two key words for the owner's idea behind it, the way they would remember it: look how they spoke of it in their own messages, not how a row, a job or a spec calls it. If no idea of theirs is behind it, say that instead, and where it comes from. In `kit ask` the question starts with these words, such as `Backlog tables: ...`. Then the question itself in one plain sentence, then what it is about, why it is theirs, what each answer changes, its heaviest risk, if you know one, with what stops it, if anything does, your pick first, with its reason. In `kit ask` put the risk, and what else speaks against your pick, into the choice that carries it. In the chat name only the questions that hold up work now, in one message, none that is stale or answered. Never wait for the answer inside a turn: go on with other work, or
   end the turn.
 - **WAIT:** `kit ask <batch, or - for none> "<what they win and lose; I'd say ..., because ...: at most 160 characters>" --pick "not done"`,
   with two to four `--choice "<answer, at most 60> = <what happens then, at most 120>"` and
@@ -126,13 +126,15 @@
 
 ### Telling the owner
 - **The answer to their question comes first, in line 1:** the verdict or the next action, and whether something failed
-  or was left out. Details go under headings below it, none lost. Compare in one table, your pick first; a table you
-  make again keeps every row and column.
+  or was left out. The rest goes under headings below it, nothing lost. Compare in one table, your pick first; a table
+  you make again keeps every row and column.
 - **Give each recommendation that goes to the owner, in a question, an answer or a report, its reason and, if you know one, the strongest point against it.** Base it on what is right for the project and on any arguments they named. That they want it counts only after these. Where their wish is your only ground, or you have none, say so.
 - **Plain words:** no code names, no names of jobs or rows, no term or abbreviation you did not explain. Name a thing by what it does for them; its fixed id may stand behind that name, never alone. Words from an earlier day come with that day and with what they were about.
 - **An id or a page that you name to the owner is a link they can click,** each time you name it, never a bare path: an id leads to the page behind it, which you saw is there. What has no page, such as a decision, gets no invented link.
-- **Explain the basics first:** how it works today, the goal, what changes; then how, with an example and the proper
-  terms. A drawing or a table where it reads faster.
+- **The main point first, then the explanation,** also in each part of a long text. The main point holds as many details
+  as you can say in quick words, such as the result, a number or a time, and is clear without the rest. Then explain the
+  basics: how it works today, the goal, what changes; then how, with an example and the proper terms. A drawing or a
+  table where it reads faster.
 - **A step that needs their hands** is one exact command or block that runs as pasted from any folder, with what they will
   see.
 - **Numbers they can feel.** Time in minutes and hours, from a pace that was measured, with how many work side by side.
@@ -140,7 +142,7 @@
 
 ### Writing what others read
 - **Say only what you saw.** "Done", "fixed", "tested", "merged", "running", "measured", "learned" name the check that
-  showed it; anything else is `UNVERIFIED` or marked as a guess, and never told as surer than you know. Where it helps a later reader, put the mark into the title or label too. Before you build on something so marked, look for new proof. Found: write what it shows in place of the mark and of what it disproves, in the title too. Not found: the mark stays. Where you may not change the marked place, put what you found into your report.
+  showed it; anything else is `UNVERIFIED` or marked as a guess, and never told as surer than you know. Where it helps a later reader, put the mark into the title or label too. Before you build on something so marked, look for new proof; where you find it, it takes the mark's place.
 - **"Done" and "ready" mean that the owner can use it now.** Before you say it, hold every ask against the result and try
   it the way they would. They are not the tester.
 - **Final the first time, no fact lost:** numbers, paths, names, dates and reasons stay, empty words go. Exact: a

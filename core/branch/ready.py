@@ -184,7 +184,7 @@ def sizes(tree: Path) -> None:
     """Docs of this job over their limit: said to who may trim them, and no reason to stop."""
     if shared.part("docs") and (common.desk(tree) / ".kit/docs.json").is_file():
         if over := [x[4:].strip() for x in shared.kit("docs", "check", cwd=tree).stdout.splitlines() if x.startswith("over ")]:
-            print(f"kit: over a limit, which stops nothing; the librarian's round trims it: {'; '.join(over)}", file=sys.stderr)
+            print(f"kit: over a limit, which stops nothing and is no reason to cut: {'; '.join(over)}", file=sys.stderr)
 
 
 def beside(batch: str, head: str) -> None:

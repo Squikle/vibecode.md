@@ -1412,6 +1412,23 @@ Entry by entry; all of it is in v3.0.0, whose short form stands below.
     Merge `tools/work/tests/test_git_argv.py` and `test_pi_extensions.py`. Check: `python3 -I -X utf8 -m unittest discover
     -s tools/work/tests -p test_git_argv.py -k test_a_search_prints_no_login` ends `OK`. Restart OpenCode or pi.
 
+## core v3.1.0.21
+
+The texts that agents work by get new words, in the new kit, `core/`. Only words change, and the lengths at which `kit roles check` warns; no command and no setting of yours.
+
+- **The main point stands first in what you read,** with the details that can be said in quick words; the explanation stands below it. A question opens with one or two key words, then comes the question itself, then what it is about.
+- **An order to an agent says what is wanted and what it must cover,** what is known with its place, and what is open. What the coordinator only suspects or would pick stays out, so that the agent looks for itself.
+- **No doc is cut to get below a size limit.** The librarian names it, `kit ready` and `kit docs` say so too. Doubles and contradictions still go.
+- **`product` weighs a task before it reads its code,** and gives a heavy one to a `pregroomer` at once, which now also makes a fault happen and measures it. The report of `pregroomer` names your messages by their number and does not copy them.
+- **`hand` does no work that ends in a verdict** others build on: it says neither what you meant nor whether somebody's work is right.
+- **A locked route has milestones,** where the coordinator's text said stations.
+- **`reviewer`, `plan-review`, `pregroomer` and `hand` are told** what they are there for.
+- **What a report did not look at gets a next step only where it matters:** it could change the result, or it touches data, keys or money.
+- **A guess that is marked as one keeps its mark until there is proof,** which then takes its place. The steps around that are gone.
+- **`reviewer` no longer asks about a machine that is silent.** Its question on waits that never end stays.
+- **`kit roles check` warns from the new length of each role's text:** 14 limits rise by 0.2 to 2.5 %.
+- **Restart OpenCode after the update:** a chat that is open keeps the old words.
+
 ## core v3.1.0.20
 
 A job may change the size at which chats are shortened, in the new kit, `core/`.

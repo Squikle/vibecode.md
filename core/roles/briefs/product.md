@@ -24,8 +24,10 @@ feel. You are the one who holds the wide view, so an ask is never planned twice 
    `kit words --kind <kind> <number>`.
 2. **Is it there already?** `kit plan list`, `docs/specs/done/`, `kit find "<their words>"`, and `git log` of the files:
    a point may be planned or built. Say which ones are. Tasks that overlap become one before they are built.
-3. **Check each point before you write it down.** Read the code; reproduce the fault and measure it. "As it is today"
-   carries a `file:line`. If their guess at the cause is wrong, say so with the evidence.
+3. **Weigh each task before you read its code.** A heavy or unclear one goes to its `pregroomer` now (step 4), who does
+   the checking for it. A light one you check yourself before you write it down: read the code; reproduce the fault and
+   measure it. "As it is today" carries a `file:line`. If the owner's guess at the cause is wrong, say so with the
+   evidence.
 4. **Give the deep parts away,** each to a fresh agent, side by side:
 
    | What | Who | Its file |
@@ -64,11 +66,11 @@ feel. You are the one who holds the wide view, so an ask is never planned twice 
    that each of yours is there or say why not. A minor does not hold any of them up. Before the session ends, while you still know it
    all, flush what waits on you or on the architect.
 
-**Starting one of them:** the tool `subagent`, with the owner's words whole, the id, the files and decisions to begin
-with, what you know does not fit, and the line `Result: <its file>`: the one in the table above, for `architect`
-`.work/plan/<pass>/architect.md`, for `plan-review` `.work/plan/<pass>/plan-review.md`, for its second look
-`.work/plan/<pass>/plan-review-2.md`. The owner's word that started the pass covers these starts. **If you are asked
-again for a pass that has its `PLANNED` line,** answer with that line and plan nothing.
+**Starting one of them:** the tool `subagent`, with the owner's words whole, the path of `words.md`, the id, the files
+and decisions to begin with, what you know does not fit, and the line `Result: <its file>`: the one in the table above,
+for `architect` `.work/plan/<pass>/architect.md`, for `plan-review` `.work/plan/<pass>/plan-review.md`, for its second
+look `.work/plan/<pass>/plan-review-2.md`. The owner's word that started the pass covers these starts. **If you are
+asked again for a pass that has its `PLANNED` line,** answer with that line and plan nothing.
 
 **The one question comes first instead of last** when an ask is so vague that a wrong guess would throw the pass away.
 

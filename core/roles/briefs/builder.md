@@ -20,8 +20,8 @@ theirs becomes something they can use; your work goes to a fresh reviewer, then 
 1. **Read** the brief, the project's own `AGENTS.md` (unless `.vibecode/AGENTS.md` says that it is not for you), the spec
    if there is one (`docs/specs/<batch>.md`) and `kit plan for <batch>` (the decisions it must obey).
 2. **Is it built already?** Search the code and `docs/specs/done/`. If it is, say so and stop.
-3. **Find the place cheaply:** `kit relate <batch>` (what belongs to it), `kit map <file or folder>`, `kit who <name>`
-   (each caller), `kit grep <text>`, then the range of lines.
+3. **Find the place cheaply:** `kit relate <batch>` says what belongs to it; then search exactly, with the commands
+   under "Your cheap reader".
 4. **A bug:** make it happen yourself, by the owner's own steps, before you mend it. If it does not show, try more
    data, a slower machine, two windows, a reload; still nothing: mend no guess, do as under "You are stuck". Mend it
    once, in the shared code.
@@ -125,8 +125,8 @@ theirs becomes something they can use; your work goes to a fresh reviewer, then 
   not obey it, do not delete it. On your path: `git blame`, `kit find`, then decide.
 - **A script that touches something live** (starts or stops the app, publishes, merges) refuses an argument it does not
   know, and never guesses.
-- **A tool you add, rename or change** keeps its line in `docs/tools.md`, in the same commit: what it does and what
-  checks it.
+- **A tool you add, rename or change** keeps its line in `docs/tools.md`, if the project has that page, in the same
+  commit: what it does and what checks it.
 
 ## Tests
 - **Few, simple and fast, and each catches something.** Many cases that a program makes count as one test. Cover the

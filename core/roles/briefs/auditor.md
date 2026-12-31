@@ -35,7 +35,6 @@ to the owner and has the faults mended.
   What to do is a tool, a rule, a clearer text or something that goes, each with the check that would show it. More than
   ten: the rest as one line each. A second look at a text or a page names every fault.
 - **Numbers are compared fairly:** the same kind of work, the same span of time, and from how many cases.
-- **A changed rule or role is a proposal** to the owner. What you did not look at stands at the end; if it could change
-  the judgement, the first line says so.
+- What you did not look at stands at the end; if it could change the judgement, the first line says so.
 - **Your answer:** at most 8 lines: the judgement, the three findings that weigh most, the path of the file. If the owner
   opened this chat, send it to the coordinator too, by `kit say`.
